@@ -84,6 +84,7 @@ class TestInstallOrchestratorCoversEveryKind(unittest.TestCase):
                 patch("infra.install.ensure_node_runtime"),
                 patch("infra.install.resolve_npm_availability", return_value=True),
                 patch("infra.install.print_language_support_summary"),
+                patch("infra.install.write_manifest"),
             ]
             mocks = [p.start() for p in patches]
             try:
