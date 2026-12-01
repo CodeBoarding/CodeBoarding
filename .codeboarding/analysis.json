@@ -1,7 +1,7 @@
 {
  "metadata":{
-  "generated_at":"2026-11-27T05:43:20.164481+00:00",
-  "source_tree_hash":"b64f8e36b243b233deb9ef56195576abf7db2231c40e44c06a9a39809b223759",
+  "generated_at":"2026-12-01T00:12:45.804173+00:00",
+  "source_tree_hash":"f53e6bdebebedb164b2dd4abe99de486748d88a27b3cef2427e7bac1c1c62381",
   "repo_name":".codeboarding-target",
   "depth_level":2,
   "depth_cap":2,
@@ -500,33 +500,34 @@
    }
   },
   "static_analyzer/analysis_cache.py":{
-   "content_hash":"4d2e8c3fdffb903c",
-   "module_hash":"485f44403fcca58b",
+   "content_hash":"9677626a6456b840",
+   "module_hash":"d5d60ecc1f5649a5",
    "methods":{
-    "static_analyzer.analysis_cache.StaticAnalysisCache":[86,311,"CLASS","e8e5d0c492d2f873","kUisXJjHcGV4"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache.__init__":[95,97,"METHOD","984b444dd520ad74","d-uYdtAZUfMK"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache._to_relative":[99,100,"METHOD","32590483a57001ac","hmoZHb-CUcRP"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache._to_absolute":[102,103,"METHOD","03b6a860185155e9","AXkG-cUGoT-l"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache._relativize":[105,117,"METHOD","4938fb162cd4f0cb","yMicYMcjFPO3"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache._absolutize":[119,127,"METHOD","46b89309c21c6fa2","ELMGGYjlH0v2"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache.pkl_path":[130,131,"METHOD","a49f74cc66a792e8","Z7_T7ySgSm95"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache.sha_path":[134,135,"METHOD","dbc155a0d9ce8b52","0_H7nsH4cKBM"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache.lock_path":[138,139,"METHOD","28ed67ae0d3fc0df","zgzPbS6j7TSN"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache.from_another_engine":[141,143,"METHOD","5faf1f8417d3f832","BJy3HEXLWqls"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache.read_tag_sha":[145,159,"METHOD","43a99ed42e9303a5","zrYnLxGL-PVv"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache._read_tag_sha_unlocked":[161,173,"METHOD","a7b42b07fdc89b82","oTMHS6UsM1Rz"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache._legacy_pkl_path":[175,176,"METHOD","11f0bbf797eaffe9","qQZAJV5CBm17"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache.load_with_sha":[178,197,"METHOD","94250f217666dfe9","Pr8KdRovIWLL"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache.get":[199,211,"METHOD","5d1645ad611c139d","GDoKQKQAZuey"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache._get_unlocked":[213,251,"METHOD","f3b2600892fa0703","Vz59yNok5X3D"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache.save":[253,302,"METHOD","e21f2730c3bf1192","JOKDu6GMqPU3"],
-    "static_analyzer.analysis_cache.StaticAnalysisCache._tag_version_is_stale":[304,311,"METHOD","e69346461cf27f42","WChqu9yMY9Uz"],
-    "static_analyzer.analysis_cache.copy_cache_files":[314,353,"FUNCTION","9c526df1ec06b1b3","bZ7xbfJ6sPXZ"],
-    "static_analyzer.analysis_cache._atomic_copy":[356,371,"FUNCTION","362ef2e5a3d76ffb","fNjieGa2T-Z8"],
-    "static_analyzer.analysis_cache.invalidate_files":[374,431,"FUNCTION","3f0904397dd3919f","v7O0XNta7t2l"],
-    "static_analyzer.analysis_cache.merge_results":[434,471,"FUNCTION","bb13aba48a11ce5c","ERyurcElqapG"],
-    "static_analyzer.analysis_cache._rederive_inherits_edges":[474,485,"FUNCTION","32437f183cddc589","PDCrWw_0yMvb"],
-    "static_analyzer.analysis_cache._validate_no_dangling_references":[488,521,"FUNCTION","978bbe75b4144b79","XOwwFh7ZeTyZ"]
+    "static_analyzer.analysis_cache.StaticAnalysisCache":[88,313,"CLASS","e8e5d0c492d2f873","kUisXJjHcGV4"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache.__init__":[97,99,"METHOD","984b444dd520ad74","d-uYdtAZUfMK"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache._to_relative":[101,102,"METHOD","32590483a57001ac","hmoZHb-CUcRP"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache._to_absolute":[104,105,"METHOD","03b6a860185155e9","AXkG-cUGoT-l"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache._relativize":[107,119,"METHOD","4938fb162cd4f0cb","yMicYMcjFPO3"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache._absolutize":[121,129,"METHOD","46b89309c21c6fa2","ELMGGYjlH0v2"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache.pkl_path":[132,133,"METHOD","a49f74cc66a792e8","Z7_T7ySgSm95"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache.sha_path":[136,137,"METHOD","dbc155a0d9ce8b52","0_H7nsH4cKBM"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache.lock_path":[140,141,"METHOD","28ed67ae0d3fc0df","zgzPbS6j7TSN"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache.from_another_engine":[143,145,"METHOD","5faf1f8417d3f832","BJy3HEXLWqls"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache.read_tag_sha":[147,161,"METHOD","43a99ed42e9303a5","zrYnLxGL-PVv"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache._read_tag_sha_unlocked":[163,175,"METHOD","a7b42b07fdc89b82","oTMHS6UsM1Rz"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache._legacy_pkl_path":[177,178,"METHOD","11f0bbf797eaffe9","qQZAJV5CBm17"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache.load_with_sha":[180,199,"METHOD","94250f217666dfe9","Pr8KdRovIWLL"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache.get":[201,213,"METHOD","5d1645ad611c139d","GDoKQKQAZuey"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache._get_unlocked":[215,253,"METHOD","f3b2600892fa0703","Vz59yNok5X3D"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache.save":[255,304,"METHOD","e21f2730c3bf1192","JOKDu6GMqPU3"],
+    "static_analyzer.analysis_cache.StaticAnalysisCache._tag_version_is_stale":[306,313,"METHOD","e69346461cf27f42","WChqu9yMY9Uz"],
+    "static_analyzer.analysis_cache.copy_cache_files":[316,355,"FUNCTION","9c526df1ec06b1b3","bZ7xbfJ6sPXZ"],
+    "static_analyzer.analysis_cache._atomic_copy":[358,373,"FUNCTION","362ef2e5a3d76ffb","fNjieGa2T-Z8"],
+    "static_analyzer.analysis_cache.invalidate_files":[376,433,"FUNCTION","3f0904397dd3919f","v7O0XNta7t2l"],
+    "static_analyzer.analysis_cache.merge_results":[436,473,"FUNCTION","7cd5d34f204e8aab","ERyurcElqapG"],
+    "static_analyzer.analysis_cache._rederive_subclasses":[476,491,"FUNCTION","ed8b1ea353a04cef","1AXXZDbPxbko"],
+    "static_analyzer.analysis_cache._rederive_inherits_edges":[494,505,"FUNCTION","32437f183cddc589","PDCrWw_0yMvb"],
+    "static_analyzer.analysis_cache._validate_no_dangling_references":[508,541,"FUNCTION","978bbe75b4144b79","XOwwFh7ZeTyZ"]
    }
   },
   "static_analyzer/analysis_result.py":{
@@ -1203,18 +1204,18 @@
    }
   },
   "static_analyzer/engine/hierarchy_builder.py":{
-   "content_hash":"b4f7e80b90bff59f",
+   "content_hash":"da118fab17a6f03a",
    "module_hash":"1e6272cad2661cc1",
    "methods":{
-    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder":[22,286,"CLASS","2f918668cde0a6f5","DEuCfMuEGgYH"],
+    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder":[22,289,"CLASS","b0238a689402c3ed","DEuCfMuEGgYH"],
     "static_analyzer.engine.hierarchy_builder.HierarchyBuilder.__init__":[25,35,"METHOD","4594135f1f2bcbcb","9lgj6P62Ngr2"],
-    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder.build":[37,129,"METHOD","10e9a772d9328f39","gCacJUyjUBLC"],
-    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder._resolve_type_hierarchy_item":[131,160,"METHOD","76ad0a11b13028bb","dyRJEjQFsQpb"],
-    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder._resolve_bases_by_definition":[162,209,"METHOD","c1554030efd64a24","10N04pF4lM5Z"],
-    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder._link":[212,217,"METHOD","427aac4ef611cb01","in-UG9ql2q2U"],
-    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder._infer_hierarchy_from_source":[219,264,"METHOD","72e937be98365aac","L5hg8PmYnVe9"],
-    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder._link_hierarchy":[266,286,"METHOD","a699f3e94f0e460b","yK9OHtIFqWSK"],
-    "static_analyzer.engine.hierarchy_builder.link_declared_bases":[289,301,"FUNCTION","471512d6a443561b","BjxW2QXY-Jye"]
+    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder.build":[37,132,"METHOD","db43c90445726be7","gCacJUyjUBLC"],
+    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder._resolve_type_hierarchy_item":[134,163,"METHOD","76ad0a11b13028bb","dyRJEjQFsQpb"],
+    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder._resolve_bases_by_definition":[165,212,"METHOD","c1554030efd64a24","10N04pF4lM5Z"],
+    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder._link":[215,220,"METHOD","427aac4ef611cb01","in-UG9ql2q2U"],
+    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder._infer_hierarchy_from_source":[222,267,"METHOD","72e937be98365aac","L5hg8PmYnVe9"],
+    "static_analyzer.engine.hierarchy_builder.HierarchyBuilder._link_hierarchy":[269,289,"METHOD","a699f3e94f0e460b","yK9OHtIFqWSK"],
+    "static_analyzer.engine.hierarchy_builder.link_declared_bases":[292,304,"FUNCTION","471512d6a443561b","BjxW2QXY-Jye"]
    }
   },
   "static_analyzer/engine/language_adapter.py":{
@@ -1622,13 +1623,13 @@
    }
   },
   "static_analyzer/incremental_orchestrator.py":{
-   "content_hash":"7dec189c112e09e9",
-   "module_hash":"d4aa6518b9a55716",
+   "content_hash":"7e4b81307a121f7b",
+   "module_hash":"af9ad7d7b1bf345f",
    "methods":{
-    "static_analyzer.incremental_orchestrator.update_cfg_for_changed_files":[36,138,"FUNCTION","5016f5a593e10415","TbIckfIYc6C8"],
-    "static_analyzer.incremental_orchestrator._restore_inbound_edges_via_definitions":[141,257,"FUNCTION","9d1d16dd6b2d62b6","gjusla8_xYsn"],
-    "static_analyzer.incremental_orchestrator._filter_to_live_files":[260,286,"FUNCTION","c258f37e8993b013","Sy2BAyO3UB-6"],
-    "static_analyzer.incremental_orchestrator._declarations":[289,316,"FUNCTION","d7ae2e60d9a0125e","7Of4R9oiKZwn"]
+    "static_analyzer.incremental_orchestrator.update_cfg_for_changed_files":[37,139,"FUNCTION","5016f5a593e10415","TbIckfIYc6C8"],
+    "static_analyzer.incremental_orchestrator._restore_inbound_edges_via_definitions":[142,258,"FUNCTION","9d1d16dd6b2d62b6","gjusla8_xYsn"],
+    "static_analyzer.incremental_orchestrator._filter_to_live_files":[261,297,"FUNCTION","946a6b6ca1461a88","Sy2BAyO3UB-6"],
+    "static_analyzer.incremental_orchestrator._declarations":[300,327,"FUNCTION","d7ae2e60d9a0125e","7Of4R9oiKZwn"]
    }
   },
   "static_analyzer/internal_references.py":{
@@ -3318,8 +3319,8 @@
     {
      "qualified_name":"static_analyzer.analysis_cache.StaticAnalysisCache",
      "reference_file":"static_analyzer/analysis_cache.py",
-     "reference_start_line":86,
-     "reference_end_line":311
+     "reference_start_line":88,
+     "reference_end_line":313
     }
    ],
    "source_cluster_ids":[
@@ -3519,6 +3520,7 @@
       "fNjieGa2T-Z8",
       "v7O0XNta7t2l",
       "ERyurcElqapG",
+      "1AXXZDbPxbko",
       "PDCrWw_0yMvb",
       "XOwwFh7ZeTyZ",
       "prAOjgj43RcE",
@@ -4470,8 +4472,8 @@
       {
        "qualified_name":"static_analyzer.incremental_orchestrator.update_cfg_for_changed_files",
        "reference_file":"static_analyzer/incremental_orchestrator.py",
-       "reference_start_line":36,
-       "reference_end_line":138
+       "reference_start_line":37,
+       "reference_end_line":139
       }
      ],
      "source_cluster_ids":["1.2","1.3","1.4","1.5","1.49"],
@@ -4548,49 +4550,6 @@
    ],
    "components_relations":[
     {
-     "relation":"scans workspace projects and resolves external calls",
-     "src_name":"Language Server Analysis Engine",
-     "dst_name":"Workspace Scanner and Linker",
-     "evidence":"",
-     "src_id":"1.1",
-     "dst_id":"1.2",
-     "is_static":true,
-     "key_edges":[
-      ["39v3B-QydEru","QVbXBijnKYwf","Scans workspace projects during initialization."],
-      ["DVGQiGQCkJta","0yIxtqK9zdE8","Links external cross-project call sites into the graph index."]
-     ]
-    },
-    {
-     "relation":"maps symbol kinds to node types",
-     "src_name":"Language Server Analysis Engine",
-     "dst_name":"Architecture Clustering Service",
-     "evidence":"",
-     "src_id":"1.1",
-     "dst_id":"1.3",
-     "is_static":true,
-     "key_edges":[["KMj8MLSb9yfN","qqWM08YYURcL","Maps extracted symbol kinds to configuration node types."]]
-    },
-    {
-     "relation":"populates and retrieves static analysis results",
-     "src_name":"Language Server Analysis Engine",
-     "dst_name":"Call Graph Incremental Orchestrator",
-     "evidence":"",
-     "src_id":"1.1",
-     "dst_id":"1.4",
-     "is_static":true,
-     "key_edges":[["DVGQiGQCkJta","VIsaYYc_mzwt","Retrieves call graph data from static analysis results."]]
-    },
-    {
-     "relation":"resolves cross-project references via language adapters",
-     "src_name":"Workspace Scanner and Linker",
-     "dst_name":"Language Server Analysis Engine",
-     "evidence":"",
-     "src_id":"1.2",
-     "dst_id":"1.1",
-     "is_static":true,
-     "key_edges":[["0yIxtqK9zdE8","c44AahSJkIcl","Checks virtual dispatch capabilities on language adapters during external linking."]]
-    },
-    {
      "relation":"assigns node configuration types",
      "src_name":"Workspace Scanner and Linker",
      "dst_name":"Architecture Clustering Service",
@@ -4601,6 +4560,49 @@
      "key_edges":[["YlKIuSTipxQ9","qqWM08YYURcL","Configures node instances with defined node types."]]
     },
     {
+     "relation":"scans workspace projects and resolves external calls",
+     "src_name":"Language Server Analysis Engine",
+     "dst_name":"Workspace Scanner and Linker",
+     "evidence":"",
+     "src_id":"1.1",
+     "dst_id":"1.2",
+     "is_static":true,
+     "key_edges":[
+      ["39v3B-QydEru","2wOIQhkHRlEQ","Initializes and executes project scanner for workspace discovery"],
+      ["DVGQiGQCkJta","0yIxtqK9zdE8","Scans workspace projects and invokes external call site linking"]
+     ]
+    },
+    {
+     "relation":"maps symbol kinds to node types",
+     "src_name":"Language Server Analysis Engine",
+     "dst_name":"Architecture Clustering Service",
+     "evidence":"",
+     "src_id":"1.1",
+     "dst_id":"1.3",
+     "is_static":true,
+     "key_edges":[["KMj8MLSb9yfN","qqWM08YYURcL","Maps extracted symbol kinds to architectural node types"]]
+    },
+    {
+     "relation":"populates and retrieves static analysis results",
+     "src_name":"Language Server Analysis Engine",
+     "dst_name":"Call Graph Incremental Orchestrator",
+     "evidence":"",
+     "src_id":"1.1",
+     "dst_id":"1.4",
+     "is_static":true,
+     "key_edges":[["DVGQiGQCkJta","nqgWqBT1hKUr","Populates static analysis results with CFG and hierarchy graphs"]]
+    },
+    {
+     "relation":"resolves cross-project references via language adapters",
+     "src_name":"Workspace Scanner and Linker",
+     "dst_name":"Language Server Analysis Engine",
+     "evidence":"",
+     "src_id":"1.2",
+     "dst_id":"1.1",
+     "is_static":true,
+     "key_edges":[["0yIxtqK9zdE8","KOKKS4vMxgIp","Invokes language adapters to resolve virtual dispatch and extract package references"]]
+    },
+    {
      "relation":"inserts external edges into call graph",
      "src_name":"Workspace Scanner and Linker",
      "dst_name":"Call Graph Incremental Orchestrator",
@@ -4608,7 +4610,7 @@
      "src_id":"1.2",
      "dst_id":"1.4",
      "is_static":true,
-     "key_edges":[["LyBvvfPeYw7s","xfKTKPI1bw3P","Inserts external call edges into the call graph."]]
+     "key_edges":[["LyBvvfPeYw7s","-ocPMgqcDmgp","Adds discovered external call edges to the target call graph"]]
     },
     {
      "relation":"inspects call graph edges to cluster components",
@@ -4618,7 +4620,7 @@
      "src_id":"1.3",
      "dst_id":"1.4",
      "is_static":true,
-     "key_edges":[["AYHTV5ffhxRt","HKcJWgKmFuzU","Reads call sites from edges to construct architectural connections."]]
+     "key_edges":[["AYHTV5ffhxRt","q9byDBb-DLGX","Inspects call graph edges and induced subgraphs to generate architectural clusters"]]
     },
     {
      "relation":"re-queries language adapters and LSP clients during incremental updates",
@@ -4628,17 +4630,17 @@
      "src_id":"1.4",
      "dst_id":"1.1",
      "is_static":true,
-     "key_edges":[["gjusla8_xYsn","_xODUgClBx0N","Notifies language server clients of opened files during incremental edge restoration."]]
+     "key_edges":[["gjusla8_xYsn","xy9mzYA7Ea9a","Reopens files with LSP client and re-queries language adapters to restore inbound edges"]]
     },
     {
-     "relation":"merges language results and class hierarchies",
+     "relation":"aggregates per-language graphs and class hierarchies",
      "src_name":"Call Graph Incremental Orchestrator",
      "dst_name":"Workspace Scanner and Linker",
      "evidence":"",
      "src_id":"1.4",
      "dst_id":"1.2",
      "is_static":true,
-     "key_edges":[["DpvL7bSlqcbp","PLhHsNCM2jFd","Merges language-specific control-flow graphs into analysis results."]]
+     "key_edges":[["DpvL7bSlqcbp","NkJKlZteq50l","Merges per-language control flow graphs into static analysis results"]]
     }
    ]
   },
@@ -6511,8 +6513,9 @@
    "dst_id":"1.2",
    "is_static":true,
    "key_edges":[
-    ["39v3B-QydEru","QVbXBijnKYwf","Static analyzer initializes repository scanning and invokes cross-project call linking"],
-    ["DVGQiGQCkJta","0yIxtqK9zdE8","Static analyzer links external calls and records package imports"]
+    ["39v3B-QydEru","2wOIQhkHRlEQ","Initializes and executes project scanner for workspace discovery"],
+    ["DVGQiGQCkJta","0yIxtqK9zdE8","Static analyzer links external calls and records package imports"],
+    ["39v3B-QydEru","QVbXBijnKYwf","Static analyzer initializes repository scanning and invokes cross-project call linking"]
    ]
   },
   {
@@ -6534,8 +6537,8 @@
    "dst_id":"1.4",
    "is_static":true,
    "key_edges":[
-    ["DVGQiGQCkJta","VIsaYYc_mzwt","Retrieves call graph data from static analysis results."],
-    ["DVGQiGQCkJta","nqgWqBT1hKUr","Merges engine results into aggregated static analysis results"]
+    ["DVGQiGQCkJta","nqgWqBT1hKUr","Merges engine results into aggregated static analysis results"],
+    ["DVGQiGQCkJta","VIsaYYc_mzwt","Retrieves call graph data from static analysis results."]
    ]
   },
   {
@@ -6546,7 +6549,7 @@
    "src_id":"1.1",
    "dst_id":"2.1",
    "is_static":true,
-   "key_edges":[]
+   "key_edges":[["dTcEofKpqp8o","Btj9NE1jrYYM","Records telemetry metrics and diagnostic outcomes for language server operations"]]
   },
   {
    "relation":"uses runtime setup and repository utilities",
@@ -6576,7 +6579,10 @@
    "src_id":"1.2",
    "dst_id":"1.1",
    "is_static":true,
-   "key_edges":[["0yIxtqK9zdE8","c44AahSJkIcl","Checks virtual dispatch capabilities on language adapters during external linking."]]
+   "key_edges":[
+    ["0yIxtqK9zdE8","KOKKS4vMxgIp","Invokes language adapters to resolve virtual dispatch and extract package references"],
+    ["0yIxtqK9zdE8","c44AahSJkIcl","Checks virtual dispatch capabilities on language adapters during external linking."]
+   ]
   },
   {
    "relation":"assigns node types from configuration",
@@ -6596,7 +6602,10 @@
    "src_id":"1.2",
    "dst_id":"1.4",
    "is_static":true,
-   "key_edges":[["LyBvvfPeYw7s","xfKTKPI1bw3P","Adds resolved external edges into call graph structures"]]
+   "key_edges":[
+    ["LyBvvfPeYw7s","-ocPMgqcDmgp","Adds discovered external call edges to the target call graph"],
+    ["LyBvvfPeYw7s","xfKTKPI1bw3P","Adds resolved external edges into call graph structures"]
+   ]
   },
   {
    "relation":"uses runtime setup and repository utilities",
@@ -6637,8 +6646,8 @@
    "dst_id":"1.4",
    "is_static":true,
    "key_edges":[
-    ["AYHTV5ffhxRt","HKcJWgKmFuzU","Reads call sites from edges to construct architectural connections."],
-    ["AYHTV5ffhxRt","q9byDBb-DLGX","Clustering service inspects call graph edges to construct connected components"]
+    ["AYHTV5ffhxRt","q9byDBb-DLGX","Clustering service inspects call graph edges to construct connected components"],
+    ["AYHTV5ffhxRt","HKcJWgKmFuzU","Reads call sites from edges to construct architectural connections."]
    ]
   },
   {
@@ -6669,17 +6678,20 @@
    "src_id":"1.4",
    "dst_id":"1.1",
    "is_static":true,
-   "key_edges":[["gjusla8_xYsn","_xODUgClBx0N","Incremental orchestrator queries language adapters and LSP clients to re-verify inbound edges"]]
+   "key_edges":[
+    ["gjusla8_xYsn","xy9mzYA7Ea9a","Reopens files with LSP client and re-queries language adapters to restore inbound edges"],
+    ["gjusla8_xYsn","_xODUgClBx0N","Incremental orchestrator queries language adapters and LSP clients to re-verify inbound edges"]
+   ]
   },
   {
-   "relation":"merges language results and class hierarchies",
+   "relation":"aggregates per-language graphs and class hierarchies",
    "src_name":"Call Graph Incremental Orchestrator",
    "dst_name":"Workspace Scanner and Linker",
    "evidence":"",
    "src_id":"1.4",
    "dst_id":"1.2",
    "is_static":true,
-   "key_edges":[["DpvL7bSlqcbp","PLhHsNCM2jFd","Merges language-specific control-flow graphs into analysis results."]]
+   "key_edges":[["DpvL7bSlqcbp","NkJKlZteq50l","Merges per-language control flow graphs into static analysis results"]]
   },
   {
    "relation":"uses runtime setup and repository utilities",
@@ -8229,31 +8241,31 @@
   ["UDHxNFuoctvd","NcSXGiXCX2JQ",[[194,51]]],
   ["ebQC42JJJ2Xz","ca52Df0f1n9A",[[141,82]]],
   ["VTLw2QoDpbAN","O7idmscQEpWq",[[1242,5]]],
-  ["ELMGGYjlH0v2","Ch6Yd-HIvPAJ",[[122,23]]],
-  ["ELMGGYjlH0v2","3QXqptQfkn5T",[[122,23]]],
-  ["yMicYMcjFPO3","Ch6Yd-HIvPAJ",[[112,23]]],
-  ["yMicYMcjFPO3","3QXqptQfkn5T",[[112,23]]],
-  ["AXkG-cUGoT-l","eGPYPlNxxhWu",[[103,16]]],
-  ["hmoZHb-CUcRP","kGLoihWjQXJX",[[100,16]]],
-  ["PDCrWw_0yMvb","-ocPMgqcDmgp",[[485,28]]],
-  ["PDCrWw_0yMvb","I-BrLyPcT_XK",[[485,28]]],
-  ["PDCrWw_0yMvb","WtwiKQvCSH8f",[[485,47]]],
-  ["XOwwFh7ZeTyZ","q9byDBb-DLGX",[[497,25],[498,25]]],
-  ["XOwwFh7ZeTyZ","OvOKTsgxqL7x",[[498,25]]],
-  ["XOwwFh7ZeTyZ","c8nPQXBCa7vD",[[497,25]]],
-  ["v7O0XNta7t2l","Q91oPJSydB7G",[[386,27],[416,22]]],
-  ["v7O0XNta7t2l","pDDT2PP3Rlta",[[386,27]]],
-  ["v7O0XNta7t2l","-3NKtYHBPEip",[[431,12]]],
-  ["v7O0XNta7t2l","-ocPMgqcDmgp",[[395,30]]],
-  ["v7O0XNta7t2l","FxIpS4kCqoEZ",[[395,30]]],
-  ["v7O0XNta7t2l","q9byDBb-DLGX",[[391,15],[391,34],[391,88]]],
-  ["v7O0XNta7t2l","HKcJWgKmFuzU",[[391,88]]],
-  ["v7O0XNta7t2l","OvOKTsgxqL7x",[[391,34]]],
-  ["v7O0XNta7t2l","c8nPQXBCa7vD",[[391,15]]],
-  ["ERyurcElqapG","Q91oPJSydB7G",[[445,24],[462,14]]],
-  ["ERyurcElqapG","pDDT2PP3Rlta",[[445,24]]],
-  ["ERyurcElqapG","-ocPMgqcDmgp",[[454,50]]],
-  ["ERyurcElqapG","VfEMLy0r0IXA",[[454,50]]],
+  ["ELMGGYjlH0v2","Ch6Yd-HIvPAJ",[[124,23]]],
+  ["ELMGGYjlH0v2","3QXqptQfkn5T",[[124,23]]],
+  ["yMicYMcjFPO3","Ch6Yd-HIvPAJ",[[114,23]]],
+  ["yMicYMcjFPO3","3QXqptQfkn5T",[[114,23]]],
+  ["AXkG-cUGoT-l","eGPYPlNxxhWu",[[105,16]]],
+  ["hmoZHb-CUcRP","kGLoihWjQXJX",[[102,16]]],
+  ["PDCrWw_0yMvb","-ocPMgqcDmgp",[[505,28]]],
+  ["PDCrWw_0yMvb","I-BrLyPcT_XK",[[505,28]]],
+  ["PDCrWw_0yMvb","WtwiKQvCSH8f",[[505,47]]],
+  ["XOwwFh7ZeTyZ","q9byDBb-DLGX",[[517,25],[518,25]]],
+  ["XOwwFh7ZeTyZ","OvOKTsgxqL7x",[[518,25]]],
+  ["XOwwFh7ZeTyZ","c8nPQXBCa7vD",[[517,25]]],
+  ["v7O0XNta7t2l","Q91oPJSydB7G",[[388,27],[418,22]]],
+  ["v7O0XNta7t2l","pDDT2PP3Rlta",[[388,27]]],
+  ["v7O0XNta7t2l","-3NKtYHBPEip",[[433,12]]],
+  ["v7O0XNta7t2l","-ocPMgqcDmgp",[[397,30]]],
+  ["v7O0XNta7t2l","FxIpS4kCqoEZ",[[397,30]]],
+  ["v7O0XNta7t2l","q9byDBb-DLGX",[[393,15],[393,34],[393,88]]],
+  ["v7O0XNta7t2l","HKcJWgKmFuzU",[[393,88]]],
+  ["v7O0XNta7t2l","OvOKTsgxqL7x",[[393,34]]],
+  ["v7O0XNta7t2l","c8nPQXBCa7vD",[[393,15]]],
+  ["ERyurcElqapG","Q91oPJSydB7G",[[447,24],[464,14]]],
+  ["ERyurcElqapG","pDDT2PP3Rlta",[[447,24]]],
+  ["ERyurcElqapG","-ocPMgqcDmgp",[[456,50]]],
+  ["ERyurcElqapG","VfEMLy0r0IXA",[[456,50]]],
   ["BfZCTY5NkZuP","Ch6Yd-HIvPAJ",[[188,78]]],
   ["DpvL7bSlqcbp","NkJKlZteq50l",[[200,36]]],
   ["DpvL7bSlqcbp","PLhHsNCM2jFd",[[200,36]]],
@@ -8352,9 +8364,9 @@
   ["8VeNFOiLZNIo","BUSz3_YhkQpy",[[344,30]]],
   ["8VeNFOiLZNIo","ospZnhISoIy-",[[332,21]]],
   ["Yd3TUCTAZnot","yH28tnYwKN8v",[[478,32]]],
-  ["BjxW2QXY-Jye","-ocPMgqcDmgp",[[301,28]]],
-  ["BjxW2QXY-Jye","I-BrLyPcT_XK",[[301,28]]],
-  ["BjxW2QXY-Jye","WtwiKQvCSH8f",[[301,47]]],
+  ["BjxW2QXY-Jye","-ocPMgqcDmgp",[[304,28]]],
+  ["BjxW2QXY-Jye","I-BrLyPcT_XK",[[304,28]]],
+  ["BjxW2QXY-Jye","WtwiKQvCSH8f",[[304,47]]],
   ["ToyRtQ9Q9rJe","ZN0_c9GF_d1k",[[360,31]]],
   ["ToyRtQ9Q9rJe","vdimEmdtcHFk",[[360,31]]],
   ["BY7soK_vF6lf","r-MObe0aP4GR",[[84,23]]],
@@ -8421,49 +8433,51 @@
   ["jgdeHhUTQGA_","pWv5S_soq1ZT",[[388,63],[389,30]]],
   ["jgdeHhUTQGA_","FdEHn8DrhL5v",[[388,63]]],
   ["jgdeHhUTQGA_","hJGPDpptfNOj",[[389,30]]],
-  ["7Of4R9oiKZwn","OxYk7ddq8OQf",[[300,13]]],
-  ["7Of4R9oiKZwn","tqNdD4JAcgZ0",[[304,27],[310,69],[313,46]]],
-  ["7Of4R9oiKZwn","BIVPK0Q6wTO9",[[304,27],[310,69],[313,46]]],
-  ["gjusla8_xYsn","KOKKS4vMxgIp",[[195,25]]],
-  ["gjusla8_xYsn","Aji64VlWTgyK",[[195,25]]],
-  ["gjusla8_xYsn","xy9mzYA7Ea9a",[[173,27],[207,27],[209,32]]],
-  ["gjusla8_xYsn","_xODUgClBx0N",[[173,27]]],
-  ["gjusla8_xYsn","Lbp7HoMOgy7j",[[209,32]]],
-  ["gjusla8_xYsn","P9EXahBTyGMG",[[207,27]]],
-  ["gjusla8_xYsn","6Ih0yEGLsLks",[[188,25],[190,28],[190,48],[198,53],[198,73],[212,47],[212,67]]],
-  ["gjusla8_xYsn","ilmxf710M2rB",[[190,48],[198,73],[212,67]]],
-  ["gjusla8_xYsn","5Ya0gROReWcT",[[190,28],[198,53],[212,47]]],
-  ["gjusla8_xYsn","pWv5S_soq1ZT",[[197,38]]],
-  ["gjusla8_xYsn","p_nxed9UtyMY",[[197,38]]],
-  ["gjusla8_xYsn","lxhRGkUHUdhF",[[222,28]]],
-  ["gjusla8_xYsn","MozJy4BmDUu5",[[226,35],[181,86]]],
-  ["gjusla8_xYsn","dyC9T2aPzTIy",[[181,86]]],
-  ["gjusla8_xYsn","smYzTqR0XoX_",[[226,35]]],
-  ["gjusla8_xYsn","TGbf_UCAftvc",[[189,67]]],
-  ["gjusla8_xYsn","KhtZCmYAVK8L",[[189,67]]],
-  ["gjusla8_xYsn","JwzEnfj9qBRM",[[243,31]]],
-  ["gjusla8_xYsn","ospZnhISoIy-",[[181,20]]],
-  ["gjusla8_xYsn","r5yR3XPfq3Rp",[[232,27]]],
-  ["gjusla8_xYsn","yH28tnYwKN8v",[[228,70]]],
-  ["gjusla8_xYsn","xj3Q9dejT8Gf",[[196,21]]],
-  ["gjusla8_xYsn","tqNdD4JAcgZ0",[[229,52]]],
-  ["gjusla8_xYsn","sl6fOGqNn1zC",[[229,52]]],
-  ["TbIckfIYc6C8","ZN0_c9GF_d1k",[[81,97]]],
-  ["TbIckfIYc6C8","vdimEmdtcHFk",[[81,97]]],
-  ["TbIckfIYc6C8","v7O0XNta7t2l",[[78,21]]],
-  ["TbIckfIYc6C8","ERyurcElqapG",[[108,23]]],
-  ["TbIckfIYc6C8","UfTkslyadKJp",[[85,19],[88,33],[91,63]]],
-  ["TbIckfIYc6C8","yCH35-BMwF6M",[[88,33]]],
-  ["TbIckfIYc6C8","KptDm02DMWCF",[[91,63]]],
-  ["TbIckfIYc6C8","31fID3Ecb6ti",[[120,30]]],
-  ["TbIckfIYc6C8","KOKKS4vMxgIp",[[94,54],[81,58]]],
-  ["TbIckfIYc6C8","nBzWIk8dokIK",[[81,58]]],
-  ["TbIckfIYc6C8","kaRpQt6tZCdp",[[94,54]]],
-  ["TbIckfIYc6C8","xy9mzYA7Ea9a",[[104,39]]],
-  ["TbIckfIYc6C8","JoSKctatGOUs",[[104,39]]],
-  ["TbIckfIYc6C8","Z1qkWnMWM9as",[[91,24]]],
-  ["TbIckfIYc6C8","pWv5S_soq1ZT",[[109,24]]],
-  ["TbIckfIYc6C8","MozJy4BmDUu5",[[110,13]]],
+  ["7Of4R9oiKZwn","OxYk7ddq8OQf",[[311,13]]],
+  ["7Of4R9oiKZwn","tqNdD4JAcgZ0",[[315,27],[321,69],[324,46]]],
+  ["7Of4R9oiKZwn","BIVPK0Q6wTO9",[[315,27],[321,69],[324,46]]],
+  ["Sy2BAyO3UB-6","tqNdD4JAcgZ0",[[285,81]]],
+  ["Sy2BAyO3UB-6","BIVPK0Q6wTO9",[[285,81]]],
+  ["gjusla8_xYsn","KOKKS4vMxgIp",[[196,25]]],
+  ["gjusla8_xYsn","Aji64VlWTgyK",[[196,25]]],
+  ["gjusla8_xYsn","xy9mzYA7Ea9a",[[174,27],[208,27],[210,32]]],
+  ["gjusla8_xYsn","_xODUgClBx0N",[[174,27]]],
+  ["gjusla8_xYsn","Lbp7HoMOgy7j",[[210,32]]],
+  ["gjusla8_xYsn","P9EXahBTyGMG",[[208,27]]],
+  ["gjusla8_xYsn","6Ih0yEGLsLks",[[189,25],[191,28],[191,48],[199,53],[199,73],[213,47],[213,67]]],
+  ["gjusla8_xYsn","ilmxf710M2rB",[[191,48],[199,73],[213,67]]],
+  ["gjusla8_xYsn","5Ya0gROReWcT",[[191,28],[199,53],[213,47]]],
+  ["gjusla8_xYsn","pWv5S_soq1ZT",[[198,38]]],
+  ["gjusla8_xYsn","p_nxed9UtyMY",[[198,38]]],
+  ["gjusla8_xYsn","lxhRGkUHUdhF",[[223,28]]],
+  ["gjusla8_xYsn","MozJy4BmDUu5",[[227,35],[182,86]]],
+  ["gjusla8_xYsn","dyC9T2aPzTIy",[[182,86]]],
+  ["gjusla8_xYsn","smYzTqR0XoX_",[[227,35]]],
+  ["gjusla8_xYsn","TGbf_UCAftvc",[[190,67]]],
+  ["gjusla8_xYsn","KhtZCmYAVK8L",[[190,67]]],
+  ["gjusla8_xYsn","JwzEnfj9qBRM",[[244,31]]],
+  ["gjusla8_xYsn","ospZnhISoIy-",[[182,20]]],
+  ["gjusla8_xYsn","r5yR3XPfq3Rp",[[233,27]]],
+  ["gjusla8_xYsn","yH28tnYwKN8v",[[229,70]]],
+  ["gjusla8_xYsn","xj3Q9dejT8Gf",[[197,21]]],
+  ["gjusla8_xYsn","tqNdD4JAcgZ0",[[230,52]]],
+  ["gjusla8_xYsn","sl6fOGqNn1zC",[[230,52]]],
+  ["TbIckfIYc6C8","ZN0_c9GF_d1k",[[82,97]]],
+  ["TbIckfIYc6C8","vdimEmdtcHFk",[[82,97]]],
+  ["TbIckfIYc6C8","v7O0XNta7t2l",[[79,21]]],
+  ["TbIckfIYc6C8","ERyurcElqapG",[[109,23]]],
+  ["TbIckfIYc6C8","UfTkslyadKJp",[[86,19],[89,33],[92,63]]],
+  ["TbIckfIYc6C8","yCH35-BMwF6M",[[89,33]]],
+  ["TbIckfIYc6C8","KptDm02DMWCF",[[92,63]]],
+  ["TbIckfIYc6C8","31fID3Ecb6ti",[[121,30]]],
+  ["TbIckfIYc6C8","KOKKS4vMxgIp",[[95,54],[82,58]]],
+  ["TbIckfIYc6C8","nBzWIk8dokIK",[[82,58]]],
+  ["TbIckfIYc6C8","kaRpQt6tZCdp",[[95,54]]],
+  ["TbIckfIYc6C8","xy9mzYA7Ea9a",[[105,39]]],
+  ["TbIckfIYc6C8","JoSKctatGOUs",[[105,39]]],
+  ["TbIckfIYc6C8","Z1qkWnMWM9as",[[92,24]]],
+  ["TbIckfIYc6C8","pWv5S_soq1ZT",[[110,24]]],
+  ["TbIckfIYc6C8","MozJy4BmDUu5",[[111,13]]],
   ["MwDaNLcIRw18","ZN0_c9GF_d1k",[[37,69]]],
   ["wFNZ5HAe-r4P","ZN0_c9GF_d1k",[[55,40],[62,40],[93,40]]],
   ["wFNZ5HAe-r4P","vdimEmdtcHFk",[[55,40],[62,40],[93,40]]],

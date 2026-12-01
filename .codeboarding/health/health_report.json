@@ -1,17 +1,17 @@
 {
   "repository_name": ".codeboarding-target",
-  "timestamp": "2026-11-27T05:43:17.018522+00:00",
-  "overall_score": 0.9969486404833837,
+  "timestamp": "2026-12-01T00:11:44.998462+00:00",
+  "overall_score": 0.9974622356495468,
   "check_summaries": [
     {
       "check_name": "function_size",
       "description": "Checks that functions/methods do not exceed line count thresholds",
       "languages": [],
       "check_type": "standard",
-      "total_entities_checked": 1646,
+      "total_entities_checked": 1647,
       "findings_count": 1,
       "warning_count": 1,
-      "score": 0.9993924665856622,
+      "score": 0.9993928354584092,
       "finding_groups": [
         {
           "severity": "warning",
@@ -34,10 +34,10 @@
       "description": "Detects unused imports, variables, functions, and dead code via LSP diagnostics",
       "languages": [],
       "check_type": "standard",
-      "total_entities_checked": 9,
-      "findings_count": 9,
+      "total_entities_checked": 8,
+      "findings_count": 8,
       "warning_count": 1,
-      "score": 0.55,
+      "score": 0.6,
       "finding_groups": [
         {
           "severity": "info",
@@ -84,13 +84,6 @@
               "file_path": "codeboarding_workflows/analysis.py",
               "line_start": 36,
               "line_end": 36,
-              "metric_value": 0.0
-            },
-            {
-              "entity_name": "[unused_variable] \"_old_dst_node\" is not accessed",
-              "file_path": "static_analyzer/incremental_orchestrator.py",
-              "line_start": 161,
-              "line_end": 161,
               "metric_value": 0.0
             }
           ]
@@ -159,12 +152,6 @@
     },
     {
       "file_path": "agents/retry.py",
-      "total_findings": 1,
-      "warning_findings": 0,
-      "composite_risk_score": 10.0
-    },
-    {
-      "file_path": "static_analyzer/incremental_orchestrator.py",
       "total_findings": 1,
       "warning_findings": 0,
       "composite_risk_score": 10.0
