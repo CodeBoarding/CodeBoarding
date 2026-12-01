@@ -234,6 +234,21 @@ class TestMergeResults(unittest.TestCase):
 
         self.assertEqual(merged.class_hierarchies["pkg.Base"]["subclasses"], [])
 
+    def test_a_base_named_twice_lists_its_child_once(self) -> None:
+        cached = _result(
+            CallGraph(language="python"),
+            source_files=["base.py", "child.py"],
+            class_hierarchies={
+                "pkg.Base": {"superclasses": [], "subclasses": []},
+                "pkg.Child": {"superclasses": ["pkg.Base", "pkg.Base"], "subclasses": []},
+            },
+        )
+        new = _result(CallGraph(language="python"), source_files=["other.py"])
+
+        merged = merge_results(_analysis_data(cached), new)
+
+        self.assertEqual(merged.class_hierarchies["pkg.Base"]["subclasses"], ["pkg.Child"])
+
 
 class TestWarmStartDeletion(unittest.TestCase):
     def test_deleted_changed_file_is_removed_from_cached_cfg(self) -> None:

@@ -481,10 +481,11 @@ def _rederive_subclasses(class_hierarchies: dict[str, Any]) -> dict[str, Any]:
     """
     subclasses: dict[str, list[str]] = {class_name: [] for class_name in class_hierarchies}
     for child in sorted(class_hierarchies):
-        for superclass in class_hierarchies[child].get("superclasses") or []:
-            children = subclasses.get(superclass)
-            if children is not None and child not in children:
-                children.append(child)
+        # Each child is visited once, so deduplicating its own bases keeps every list free of repeats
+        # without scanning the siblings already collected.
+        for superclass in dict.fromkeys(class_hierarchies[child].get("superclasses") or []):
+            if superclass in subclasses:
+                subclasses[superclass].append(child)
     return {
         class_name: {**info, "subclasses": subclasses[class_name]} for class_name, info in class_hierarchies.items()
     }
