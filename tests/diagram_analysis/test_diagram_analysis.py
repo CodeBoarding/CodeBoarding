@@ -47,7 +47,7 @@ from static_analyzer.clustering import (
     ClusterGroup,
     ClusterScopeResult,
 )
-from static_analyzer.clustering.names import ComponentRule, ScopeSpec, TreeSpec
+from static_analyzer.clustering.names.spec import ComponentRule, ScopeSpec, TreeSpec
 from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
 from static_analyzer.clustering.service import ClusteringService
 from static_analyzer.exceptions import StaticAnalysisFatalError

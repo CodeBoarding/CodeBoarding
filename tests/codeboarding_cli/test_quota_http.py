@@ -13,20 +13,17 @@ from pydantic import SecretStr
 from agents.agent_responses import AnalysisInsights, Component
 from agents.llm_errors import LLMQuotaError
 from agents.scope_analysis_agent import ScopeAnalysisAgent
-from agents.tree_planner_agent import BUDGET, TreePlannerAgent
 from codeboarding_cli.main import main
 from diagram_analysis.diagram_generator import DiagramGenerator
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
 from static_analyzer.clustering import ClusterGroup, ClusterScopeResult
-from static_analyzer.clustering.names import ROLE_WORDS, GroupingContext
-from static_analyzer.clustering.names.frontier import BOX, Candidate
 from static_analyzer.config import Language, NodeType
 from static_analyzer.node import Node
 
 
-@pytest.mark.parametrize("stage,remote", [("scope", False), ("planner", True)])
-def test_quota_logs_trace_then_guidance(tmp_path, capsys, caplog, stage, remote):
+@pytest.mark.parametrize("remote", [False, True])
+def test_quota_logs_trace_then_guidance(tmp_path, capsys, caplog, remote):
     error = {"type": "gha_proxy", "message": "Resource exhausted: token limit reached"}
     requests = []
 
@@ -66,15 +63,8 @@ def test_quota_logs_trace_then_guidance(tmp_path, capsys, caplog, stage, remote)
             max_retries=0,
         )
         generator.scope_analysis_agent = ScopeAnalysisAgent(Path("/repo"), static, model)
-        planner = TreePlannerAgent(model, draws=1)
-        candidates = [Candidate(f"box:Feature{i}", BOX, f"Feature{i}") for i in range(BUDGET + 1)]
-        context = GroupingContext(
-            "root", ROLE_WORDS, 300, "frontier", sizes={candidate.key: 30 for candidate in candidates}
-        )
 
         def run(*args, **kwargs):
-            if stage == "planner":
-                return planner.group(candidates, context)
             return generator._enrich_scope(scope, analysis, {"1"})
 
         target = "_process_one_remote" if remote else "_run_local"

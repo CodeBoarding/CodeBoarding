@@ -3,8 +3,8 @@
 from static_analyzer.cfg import CallGraph
 from pathlib import Path
 
-from static_analyzer.clustering.names import ComponentRule, ScopeSpec, TreeSpec, Trie, Unit
-from static_analyzer.clustering.names.inventory import TrieNode
+from static_analyzer.clustering.names.inventory import Trie, TrieNode, Unit
+from static_analyzer.clustering.names.spec import ComponentRule, ScopeSpec, TreeSpec
 from static_analyzer.config import NodeType
 from static_analyzer.node import Node
 
