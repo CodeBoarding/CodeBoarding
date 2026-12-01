@@ -315,6 +315,19 @@ LLM_PROVIDERS = {
             "max_retries": 0,
         },
     ),
+    "morse": LLMConfig(
+        chat_class=ChatOpenAI,
+        selection_envs=["MORSE_API_KEY"],
+        api_key_env="MORSE_API_KEY",
+        agent_model="z-ai/glm-5.3-flash-uncensored",
+        base_url_env="MORSE_BASE_URL",
+        default_base_url="https://inference.trymorse.ai/v1",
+        extra_args={
+            "max_tokens": None,
+            "timeout": LLMDefaults.REQUEST_TIMEOUT_SECONDS,
+            "max_retries": 0,
+        },
+    ),
     "litellm": LLMConfig(
         chat_class=ChatOpenAI,
         # Base URL only: a key alone must not select litellm, since there is no
