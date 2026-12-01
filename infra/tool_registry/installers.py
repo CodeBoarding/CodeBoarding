@@ -55,6 +55,9 @@ PACKAGE_MANAGER_TOOL_STAMP = ".codeboarding-tool.json"
 ARCHIVE_VERSION_STAMP = ".codeboarding-version"
 # Broken connections in a row that brought no new bytes before a download gives up.
 DOWNLOAD_MAX_FRUITLESS_ATTEMPTS = 5
+# Whole downloads tried before an empty or mismatching file fails the tool, and the pause before each retry.
+DOWNLOAD_VERIFY_ATTEMPTS = 3
+DOWNLOAD_RETRY_SECONDS = 2
 DOWNLOAD_PROGRESS_SECONDS = 30
 KOTLIN_LSP_PIN_TIMEOUT_SECONDS = 5
 
@@ -183,25 +186,33 @@ def _download_resuming(url: str, temp_dest: Path) -> None:
                 last_progress = time.monotonic()
 
 
-def download_asset(url: str, destination: Path, expected_sha256: str | None = None) -> bool:
-    """Download *url* to *destination* via temp-file + rename. Verifies SHA256 if provided."""
+def download_asset(url: str, destination: Path, expected_sha256: str | None = None) -> None:
+    """Download *url* to *destination* via temp-file + rename, verifying SHA256 if provided.
+
+    An empty or mismatching download is fetched again from scratch, and raises ``ValueError`` after the last attempt.
+    Why: a CDN occasionally serves a bad copy that the next request gets right.
+    """
     destination.parent.mkdir(parents=True, exist_ok=True)
     temp_dest = destination.with_suffix(destination.suffix + ".download")
-    try:
-        _download_resuming(url, temp_dest)
-        if temp_dest.stat().st_size == 0:
+    for attempt in range(1, DOWNLOAD_VERIFY_ATTEMPTS + 1):
+        try:
+            _download_resuming(url, temp_dest)
+            problem = ""
+            if temp_dest.stat().st_size == 0:
+                problem = f"empty download for {destination.name}"
+            elif expected_sha256:
+                actual = hashlib.sha256(temp_dest.read_bytes()).hexdigest()
+                if actual != expected_sha256:
+                    problem = f"SHA256 mismatch for {destination.name}: expected {expected_sha256}, got {actual}"
+            if not problem:
+                os.replace(temp_dest, destination)
+                return
+        finally:
             temp_dest.unlink(missing_ok=True)
-            return False
-        if expected_sha256:
-            actual = hashlib.sha256(temp_dest.read_bytes()).hexdigest()
-            if actual != expected_sha256:
-                temp_dest.unlink(missing_ok=True)
-                raise ValueError(f"SHA256 mismatch for {destination.name}: expected {expected_sha256}, got {actual}")
-        os.replace(temp_dest, destination)
-        return True
-    except Exception:
-        temp_dest.unlink(missing_ok=True)
-        raise
+        if attempt == DOWNLOAD_VERIFY_ATTEMPTS:
+            raise ValueError(f"{problem} (after {attempt} attempts)")
+        logger.warning("%s; downloading again (attempt %d of %d)", problem, attempt + 1, DOWNLOAD_VERIFY_ATTEMPTS)
+        time.sleep(DOWNLOAD_RETRY_SECONDS * attempt)
 
 
 # -- Native binary installer --------------------------------------------------
@@ -211,15 +222,17 @@ def install_native_tools(
     target_dir: Path,
     deps: list[ToolDependency],
     on_progress: ProgressCallback | None = None,
-) -> None:
-    """Download native binaries from their configured sources.
+) -> dict[str, Exception]:
+    """Download native binaries from their configured sources; returns the error each failed tool failed with, by key.
 
     Supports both pre-extracted binaries (default, e.g. ``tokei``,
     ``gopls``) and compressed-binary assets (``rust-analyzer``); the
     archive format is inferred from the asset filename suffix.
+    A tool with no build for this host is skipped, not failed.
     """
     system = platform.system()
     suffix = PLATFORM_SUFFIX.get(system)
+    failed: dict[str, Exception] = {}
     try:
         bin_dir = platform_bin_dir(target_dir)
     except RuntimeError:
@@ -231,7 +244,7 @@ def install_native_tools(
             system,
             platform.machine(),
         )
-        return
+        return failed
     bin_dir.mkdir(parents=True, exist_ok=True)
 
     downloadable = [d for d in deps if isinstance(d.source, GitHubToolSource)]
@@ -291,25 +304,21 @@ def install_native_tools(
         try:
             if compressed:
                 archive_path = bin_dir / asset_name
-                if not download_asset(url, archive_path, expected_sha256=expected_hash):
-                    logger.warning("  %s: download failed (empty file)", dep.binary_name)
-                    archive_path.unlink(missing_ok=True)
-                    continue
                 try:
+                    download_asset(url, archive_path, expected_sha256=expected_hash)
                     _extract_compressed_binary(archive_path, source.archive_inner_path, binary_path)
                 finally:
                     archive_path.unlink(missing_ok=True)
             else:
-                if not download_asset(url, binary_path, expected_sha256=expected_hash):
-                    logger.warning("  %s: download failed (empty file)", dep.binary_name)
-                    binary_path.unlink(missing_ok=True)
-                    continue
+                download_asset(url, binary_path, expected_sha256=expected_hash)
             if system != "Windows":
                 os.chmod(binary_path, 0o755)
             logger.info("  %s: downloaded successfully", dep.binary_name)
-        except Exception:
+        except Exception as error:
             logger.exception("  %s: download failed", dep.binary_name)
             binary_path.unlink(missing_ok=True)
+            failed[dep.key] = error
+    return failed
 
 
 # -- Package-manager installer (dotnet tool, cargo install, ...) --------------
@@ -377,14 +386,15 @@ def install_package_manager_tools(
     on_progress: ProgressCallback | None = None,
     manager_overrides: dict[str, str] | None = None,
     env: dict[str, str] | None = None,
-) -> None:
-    """Install each dep by invoking its declared package manager.
+) -> dict[str, Exception]:
+    """Install each dep by invoking its declared package manager; returns the error each failed tool failed with, by key.
 
     Warn-and-skip when the package manager binary is absent — the LSP
     adapter's ``get_lsp_command`` surfaces the actionable error at
     analysis time (mirrors the ``install_node_tools`` npm-missing path).
     """
     pm_deps = [d for d in deps if isinstance(d.source, PackageManagerToolSource)]
+    failed: dict[str, Exception] = {}
     try:
         pm_root = platform_bin_dir(target_dir) / "pm-tools"
     except RuntimeError:
@@ -393,7 +403,7 @@ def install_package_manager_tools(
             platform.system(),
             platform.machine(),
         )
-        return
+        return failed
     for i, dep in enumerate(pm_deps, 1):
         if on_progress:
             on_progress(dep.binary_name, i, len(pm_deps))
@@ -435,22 +445,18 @@ def install_package_manager_tools(
                 # make the next run skip install and report a
                 # stale binary as healthy.
                 shutil.rmtree(install_dir, ignore_errors=True)
-                logger.warning(
-                    "  %s: %s install failed (exit %d): %s",
-                    dep.binary_name,
-                    source.manager_binary,
-                    result.returncode,
-                    (result.stderr or result.stdout)[-500:],
+                failed[dep.key] = RuntimeError(
+                    f"{source.manager_binary} install failed (exit {result.returncode}): "
+                    f"{(result.stderr or result.stdout)[-500:]}"
                 )
+                logger.warning("  %s: %s", dep.binary_name, failed[dep.key])
                 continue
             if not binary_path.exists():
                 shutil.rmtree(install_dir, ignore_errors=True)
-                logger.warning(
-                    "  %s: %s install reported success but %s is missing",
-                    dep.binary_name,
-                    source.manager_binary,
-                    binary_path,
+                failed[dep.key] = RuntimeError(
+                    f"{source.manager_binary} install reported success but {binary_path} is missing"
                 )
+                logger.warning("  %s: %s", dep.binary_name, failed[dep.key])
                 continue
             if platform.system() != "Windows":
                 os.chmod(binary_path, 0o755)
@@ -458,10 +464,13 @@ def install_package_manager_tools(
             logger.info("  %s: installed via %s", dep.binary_name, source.manager_binary)
         except subprocess.TimeoutExpired:
             shutil.rmtree(install_dir, ignore_errors=True)
-            logger.warning("  %s: %s install timed out after 600s", dep.binary_name, source.manager_binary)
-        except OSError:
+            failed[dep.key] = RuntimeError(f"{source.manager_binary} install timed out after 600s")
+            logger.warning("  %s: %s", dep.binary_name, failed[dep.key])
+        except OSError as error:
             shutil.rmtree(install_dir, ignore_errors=True)
+            failed[dep.key] = error
             logger.exception("  %s: %s install could not be invoked", dep.binary_name, source.manager_binary)
+    return failed
 
 
 # -- Node / npm installer -----------------------------------------------------
@@ -471,12 +480,12 @@ def install_node_tools(
     target_dir: Path,
     deps: list[ToolDependency],
     on_progress: ProgressCallback | None = None,
-) -> None:
-    """Install Node.js tools via npm."""
+) -> dict[str, Exception]:
+    """Install Node.js tools via npm; returns the error each failed tool failed with, by key."""
     npm_command = preferred_npm_command(target_dir)
     if not npm_command:
         logger.warning("npm not found. Skipping Node.js tool installation.")
-        return
+        return {}
 
     # Collect all npm packages from all node deps
     all_packages: list[str] = []
@@ -484,7 +493,7 @@ def install_node_tools(
         all_packages.extend(dep.npm_packages)
 
     if not all_packages:
-        return
+        return {}
 
     env = npm_subprocess_env(target_dir)
     if on_progress:
@@ -504,10 +513,11 @@ def install_node_tools(
             env=env,
         )
         logger.info("Node.js packages installed successfully")
-    except subprocess.CalledProcessError:
-        logger.exception("Node.js package installation failed")
-    except Exception:
-        logger.exception("Node.js package installation failed")
+    except Exception as error:
+        logger.exception("Node.js package installation failed: %s", (getattr(error, "stderr", None) or "")[-500:])
+        # One npm install covers every Node tool, so they fail together.
+        return {dep.key: error for dep in deps if dep.npm_packages}
+    return {}
 
 
 # -- Archive installer (JDTLS, kotlin-lsp) ------------------------------------
@@ -611,8 +621,11 @@ def install_archive_tool(
     target_dir: Path,
     dep: ToolDependency,
     on_progress: ProgressCallback | None = None,
-) -> None:
-    """Download and extract a compressed tar or zip (``.zip``, ``.sit``) tool archive."""
+) -> dict[str, Exception]:
+    """Download and extract a compressed tar or zip (``.zip``, ``.sit``) tool archive.
+
+    Returns ``{dep.key: error}`` when the install failed, else nothing; no build for this host is a skip.
+    """
     assert dep.source, f"{dep.key}: source required for archive tools"
     assert dep.archive_subdir, f"{dep.key}: archive_subdir required for archive tools"
 
@@ -622,7 +635,7 @@ def install_archive_tool(
     extract_dir = target_dir / "bin" / dep.archive_subdir
     if archive_tool_is_installed(target_dir, dep):
         logger.info("%s already installed", dep.key)
-        return
+        return {}
 
     logger.info("Downloading %s...", dep.key)
     if dep.license_url:
@@ -636,7 +649,7 @@ def install_archive_tool(
         asset_name = overrides.get((platform.system(), platform.machine()), "") if overrides else ""
         if overrides and not asset_name:
             logger.warning("%s has no build for %s/%s", dep.key, platform.system(), platform.machine())
-            return
+            return {}
         if isinstance(dep.source, GitHubToolSource) and not asset_name:
             asset_name = dep.source.asset_template
         expected_hash = dep.source.sha256.get(asset_name)
@@ -649,11 +662,7 @@ def install_archive_tool(
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True, exist_ok=True)
     try:
-        if not download_asset(url, archive_path, expected_sha256=expected_hash):
-            logger.warning("%s download failed (empty file)", dep.key)
-            shutil.rmtree(staging, ignore_errors=True)
-            return
-
+        download_asset(url, archive_path, expected_sha256=expected_hash)
         if is_zip:
             _extract_zip(archive_path, staging)
         else:
@@ -666,10 +675,12 @@ def install_archive_tool(
         shutil.rmtree(staging, ignore_errors=True)
         (extract_dir / ARCHIVE_VERSION_STAMP).write_text(archive_stamp(dep.source))
         logger.info("%s installed successfully", dep.key)
-    except Exception:
+        return {}
+    except Exception as error:
         logger.exception("%s installation failed", dep.key)
         archive_path.unlink(missing_ok=True)
         shutil.rmtree(staging, ignore_errors=True)
+        return {dep.key: error}
 
 
 def _read_stamp(stamp: Path) -> str | None:
@@ -713,8 +724,8 @@ def _extract_zip(archive_path: Path, destination: Path) -> None:
 # -- Top-level install_tools orchestrator -------------------------------------
 
 
-def install_tools(target_dir: Path) -> None:
-    """Download and install all registered tools to target_dir.
+def install_tools(target_dir: Path) -> dict[str, Exception]:
+    """Download and install all registered tools to target_dir; returns the error each failed tool failed with, by key.
 
     Layout:
         <target_dir>/bin/<platform>/   — native binaries
@@ -728,14 +739,16 @@ def install_tools(target_dir: Path) -> None:
     archive_deps = [d for d in TOOL_REGISTRY if d.kind is ToolKind.ARCHIVE]
     pm_deps = [d for d in TOOL_REGISTRY if d.kind is ToolKind.PACKAGE_MANAGER]
 
+    failed: dict[str, Exception] = {}
     if native_deps:
-        install_native_tools(target_dir, native_deps)
+        failed |= install_native_tools(target_dir, native_deps)
     if node_deps:
-        install_node_tools(target_dir, node_deps)
+        failed |= install_node_tools(target_dir, node_deps)
     for dep in archive_deps:
-        install_archive_tool(target_dir, dep)
+        failed |= install_archive_tool(target_dir, dep)
     if pm_deps:
-        install_package_manager_tools(target_dir, pm_deps)
+        failed |= install_package_manager_tools(target_dir, pm_deps)
+    return failed
 
 
 # -- Embedded Node.js runtime bootstrap ---------------------------------------

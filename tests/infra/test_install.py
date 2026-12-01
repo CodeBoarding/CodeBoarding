@@ -1,3 +1,4 @@
+import contextlib
 import gzip
 import io
 import json
@@ -7,6 +8,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
@@ -61,12 +63,11 @@ class TestResolveMissingNpm(unittest.TestCase):
 
 
 class TestMain(unittest.TestCase):
-    @patch("infra.install.write_manifest")
-    @patch("infra.install.run_install")
+    @patch("infra.install.run_install", return_value={})
     @patch("infra.install.acquire_lock")
     @patch("infra.install.setup_logging")
     def test_setup_configures_logging_before_reporting_progress(
-        self, mock_setup_logging: Mock, mock_acquire_lock: Mock, mock_run_install: Mock, mock_write_manifest: Mock
+        self, mock_setup_logging: Mock, mock_acquire_lock: Mock, mock_run_install: Mock
     ) -> None:
         """Why: without a configured handler the INFO-level progress of setup would be dropped."""
         events = Mock()
@@ -338,7 +339,6 @@ class TestMainCliLock(unittest.TestCase):
     """
 
     @patch("infra.install.io.TextIOWrapper")
-    @patch("infra.install.write_manifest")
     @patch("infra.install.run_install")
     @patch("infra.install.acquire_lock")
     @patch("infra.install.get_servers_dir")
@@ -349,7 +349,6 @@ class TestMainCliLock(unittest.TestCase):
         mock_get_servers_dir,
         mock_acquire_lock,
         mock_run_install,
-        mock_write_manifest,
         mock_text_io_wrapper,
     ):
         # parse_args returns the defaults ``main()`` would build from sys.argv.
@@ -370,8 +369,12 @@ class TestMainCliLock(unittest.TestCase):
             # Track call order so we can assert _acquire_lock fires BEFORE run_install.
             call_order: list[str] = []
             mock_acquire_lock.side_effect = lambda _fd: call_order.append("acquire")
-            mock_run_install.side_effect = lambda **_kwargs: call_order.append("run_install")
-            mock_write_manifest.side_effect = lambda _deps: call_order.append("write_manifest")
+
+            def run_install(**_kwargs: object) -> dict[str, str]:
+                call_order.append("run_install")
+                return {}
+
+            mock_run_install.side_effect = run_install
 
             install.main()
 
@@ -385,35 +388,33 @@ class TestMainCliLock(unittest.TestCase):
         # (any truthy arg — the real lock fd isn't accessible here).
         mock_acquire_lock.assert_called_once()
 
-        # And it happened before run_install, which happened before
-        # write_manifest.  Both must be inside the lock's critical section.
-        self.assertEqual(call_order, ["acquire", "run_install", "write_manifest"])
+        # And it happened before run_install, which records the manifest inside the lock's critical section.
+        self.assertEqual(call_order, ["acquire", "run_install"])
 
 
 class TestEnsureToolsOnDemand(unittest.TestCase):
     """An analysis installs what its repository's languages need: the base tools and those languages' servers."""
 
     def test_languages_get_the_base_tools_and_only_their_servers(self):
-        installs, recorded, node, _ = self._ensure({"python"})
+        installs, node, _ = self._ensure({"python"})
         self.assertEqual(installs, [["tokei", "python"]])
-        self.assertEqual(recorded, installs)
         node.assert_called_once()
 
     def test_languages_without_node_servers_need_no_node_runtime(self):
-        installs, _, node, _ = self._ensure({"go", "kotlin"})
+        installs, node, _ = self._ensure({"go", "kotlin"})
         self.assertEqual(installs, [["tokei", "go", "kotlin"]])
         node.assert_not_called()
 
     def test_no_languages_installs_only_the_base_tools(self):
-        installs, _, _, _ = self._ensure(())
+        installs, _, _ = self._ensure(())
         self.assertEqual(installs, [["tokei"]])
 
     def test_without_languages_every_tool_is_installed(self):
-        installs, _, _, _ = self._ensure()
+        installs, _, _ = self._ensure()
         self.assertEqual(installs, [[d.key for d in install.TOOL_REGISTRY]])
 
     def test_tools_already_current_are_not_installed_again(self):
-        installs, _, _, needs_install = self._ensure({"typescript"}, needs=False)
+        installs, _, needs_install = self._ensure({"typescript"}, needs=False)
         self.assertEqual(installs, [])
         needs_install.assert_called_once_with({"typescript"})
 
@@ -479,9 +480,8 @@ class TestEnsureToolsOnDemand(unittest.TestCase):
 
     def _ensure(
         self, languages=install.ALL_LANGUAGE_KEYS, needs: bool = True, **kwargs
-    ) -> tuple[list[list[str]], list[list[str]], Mock, Mock]:
+    ) -> tuple[list[list[str]], Mock, Mock]:
         installs: list[list[str]] = []
-        recorded: list[list[str]] = []
         with (
             tempfile.TemporaryDirectory() as tmp,
             patch("infra.install.get_servers_dir", return_value=Path(tmp)),
@@ -489,10 +489,97 @@ class TestEnsureToolsOnDemand(unittest.TestCase):
             patch("infra.install.needs_install", return_value=needs) as needs_install,
             patch("infra.install.ensure_node_runtime") as node,
             patch("infra.install.run_install", side_effect=lambda **kw: installs.append([d.key for d in kw["deps"]])),
-            patch("infra.install.write_manifest", side_effect=lambda deps: recorded.append([d.key for d in deps])),
         ):
             install.ensure_tools(languages=languages, **kwargs)
-        return installs, recorded, node, needs_install
+        return installs, node, needs_install
+
+
+class TestFailedTools(unittest.TestCase):
+    """Setup stops on a failed base tool, but a failed language server only warns: the repository may not need it."""
+
+    def test_a_failed_tokei_fails_setup_and_analysis_and_stays_out_of_the_manifest(self):
+        with self._setup(failing="tokei") as (servers, binaries):
+            with self.assertRaises(SystemExit) as raised:
+                self._main()
+            self.assertIn("tokei failed to install: SHA256 mismatch for tokei", str(raised.exception.code))
+            # The download's own error stays reachable for a traceback.
+            self.assertIsInstance(getattr(raised.exception.__cause__, "__cause__", None), ValueError)
+            self.assertEqual(set(self._recorded(servers)), {"go"})
+            self.assertTrue((binaries / f"gopls{install.exe_suffix()}").exists())
+            # The next analysis retries tokei, and stops on it rather than later on a missing executable.
+            with self.assertRaisesRegex(install.ToolInstallError, "tokei failed to install"):
+                install.ensure_tools(languages={"go"})
+
+    def test_a_failed_language_server_warns_and_installs_the_rest(self):
+        with self._setup(failing="gopls") as (servers, binaries):
+            with self.assertLogs("infra.install", level="WARNING") as logs:
+                self._main()
+            warning = "\n".join(logs.output)
+            self.assertIn("gopls (go): SHA256 mismatch for gopls", warning)
+            self.assertIn("Setup complete, except for go", warning)
+            self.assertEqual(set(self._recorded(servers)), {"tokei"})
+            self.assertTrue((binaries / f"tokei{install.exe_suffix()}").exists())
+            self.assertTrue(install.needs_install({"go"}))
+
+    def test_a_windows_binary_that_cannot_run_is_a_failed_install(self):
+        statuses = {"tokei": install.BinaryStatus.LOAD_ERROR, "gopls": install.BinaryStatus.MISSING_VCPP}
+        for vcpp_fixes_it in (False, True):
+            with self.subTest(vcpp_fixes_it=vcpp_fixes_it), tempfile.TemporaryDirectory() as tmp:
+                checks: list[str] = []
+
+                def verify(binary: Path) -> install.BinaryStatus:
+                    checks.append(binary.stem)
+                    if vcpp_fixes_it and checks.count(binary.stem) > 1:
+                        return install.BinaryStatus.OK
+                    return statuses[binary.stem]
+
+                with (
+                    patch("platform.system", return_value="Windows"),
+                    patch("infra.install.install_native_tools", return_value={}),
+                    patch("infra.install.verify_binary", side_effect=verify),
+                    patch("infra.install.resolve_missing_vcpp", return_value=vcpp_fixes_it),
+                ):
+                    binaries = install.platform_bin_dir(Path(tmp))
+                    binaries.mkdir(parents=True)
+                    for name in statuses:
+                        (binaries / f"{name}.exe").write_bytes(b"binary")
+                    failed = install.download_binaries(Path(tmp), deps=install.required_tools({"go"}))
+                self.assertEqual(set(failed), {"tokei"} if vcpp_fixes_it else {"tokei", "go"})
+                self.assertIn("could not be loaded", str(failed["tokei"]))
+
+    @contextlib.contextmanager
+    def _setup(self, failing: str) -> Iterator[tuple[Path, Path]]:
+        def download(_url: str, destination: Path, **_kwargs: object) -> None:
+            if destination.stem == failing:
+                raise ValueError(f"SHA256 mismatch for {failing}: expected a, got b (after 3 attempts)")
+            destination.write_bytes(b"binary")
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("infra.install.get_servers_dir", return_value=Path(tmp)),
+            patch("infra.tool_registry.manifest.get_servers_dir", return_value=Path(tmp)),
+            patch("infra.install.DEFAULT_LANGUAGE_KEYS", frozenset({"go"})),
+            patch("infra.install.setup_logging"),
+            patch("infra.install.ensure_config_template"),
+            patch("infra.install.install_pre_commit_hooks"),
+            patch("infra.install.verify_binary", return_value=install.BinaryStatus.OK),
+            patch("infra.tool_registry.installers.download_asset", side_effect=download),
+        ):
+            yield Path(tmp), install.platform_bin_dir(Path(tmp))
+
+    @staticmethod
+    def _main() -> None:
+        with (
+            patch.object(sys, "argv", ["codeboarding-setup"]),
+            patch.object(sys, "stdout"),
+            patch.object(sys, "stderr"),
+            patch("infra.install.io.TextIOWrapper"),
+        ):
+            install.main()
+
+    @staticmethod
+    def _recorded(servers: Path) -> dict[str, str]:
+        return json.loads((servers / "installed.json").read_text())["tools"]
 
 
 class TestEnsureLanguageServers(unittest.TestCase):
@@ -564,6 +651,31 @@ class TestRunInstallSelection(unittest.TestCase):
         self.assertEqual([d.key for d in native.call_args.args[1]], ["tokei", "go"])
         for untouched in (node, npm, node_tools, archive, package_manager, grammars, summary):
             untouched.assert_not_called()
+
+    def test_a_directory_other_than_the_servers_directory_leaves_the_manifest_alone(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("infra.install.ensure_config_template"),
+            patch("infra.install.install_native_tools", return_value={}),
+            patch("infra.install.install_pre_commit_hooks"),
+            patch("infra.install.write_manifest") as manifest,
+        ):
+            install.run_install(target_dir=Path(tmp), deps=install.required_tools(()))
+        manifest.assert_not_called()
+
+    def test_node_servers_fail_when_npm_is_unavailable(self):
+        selected = [d for d in install.TOOL_REGISTRY if d.key == "python"]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("infra.install.ensure_config_template"),
+            patch("infra.install.ensure_node_runtime"),
+            patch("infra.install.resolve_npm_availability", return_value=False),
+            patch("infra.install.install_pre_commit_hooks"),
+            self.assertLogs("infra.install", level="WARNING") as logs,
+        ):
+            failed = install.run_install(target_dir=Path(tmp), deps=selected)
+        self.assertEqual(set(failed), {"python"})
+        self.assertIn("pyright-langserver (python): npm is unavailable", "\n".join(logs.output))
 
     def test_kotlin_brings_its_grammar(self):
         selected = [d for d in install.TOOL_REGISTRY if d.key in ("tokei", "kotlin")]
