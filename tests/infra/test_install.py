@@ -502,6 +502,8 @@ class TestFailedTools(unittest.TestCase):
             with self.assertRaises(SystemExit) as raised:
                 self._main()
             self.assertIn("tokei failed to install: SHA256 mismatch for tokei", str(raised.exception.code))
+            # The download's own error stays reachable for a traceback.
+            self.assertIsInstance(getattr(raised.exception.__cause__, "__cause__", None), ValueError)
             self.assertEqual(set(self._recorded(servers)), {"go"})
             self.assertTrue((binaries / f"gopls{install.exe_suffix()}").exists())
             # The next analysis retries tokei, and stops on it rather than later on a missing executable.
@@ -518,6 +520,32 @@ class TestFailedTools(unittest.TestCase):
             self.assertEqual(set(self._recorded(servers)), {"tokei"})
             self.assertTrue((binaries / f"tokei{install.exe_suffix()}").exists())
             self.assertTrue(install.needs_install({"go"}))
+
+    def test_a_windows_binary_that_cannot_run_is_a_failed_install(self):
+        statuses = {"tokei": install.BinaryStatus.LOAD_ERROR, "gopls": install.BinaryStatus.MISSING_VCPP}
+        for vcpp_fixes_it in (False, True):
+            with self.subTest(vcpp_fixes_it=vcpp_fixes_it), tempfile.TemporaryDirectory() as tmp:
+                checks: list[str] = []
+
+                def verify(binary: Path) -> install.BinaryStatus:
+                    checks.append(binary.stem)
+                    if vcpp_fixes_it and checks.count(binary.stem) > 1:
+                        return install.BinaryStatus.OK
+                    return statuses[binary.stem]
+
+                with (
+                    patch("platform.system", return_value="Windows"),
+                    patch("infra.install.install_native_tools", return_value={}),
+                    patch("infra.install.verify_binary", side_effect=verify),
+                    patch("infra.install.resolve_missing_vcpp", return_value=vcpp_fixes_it),
+                ):
+                    binaries = install.platform_bin_dir(Path(tmp))
+                    binaries.mkdir(parents=True)
+                    for name in statuses:
+                        (binaries / f"{name}.exe").write_bytes(b"binary")
+                    failed = install.download_binaries(Path(tmp), deps=install.required_tools({"go"}))
+                self.assertEqual(set(failed), {"tokei"} if vcpp_fixes_it else {"tokei", "go"})
+                self.assertIn("could not be loaded", str(failed["tokei"]))
 
     @contextlib.contextmanager
     def _setup(self, failing: str) -> Iterator[tuple[Path, Path]]:
@@ -575,12 +603,6 @@ class TestEnsureLanguageServers(unittest.TestCase):
 class TestRunInstallSelection(unittest.TestCase):
     """``run_install`` hands each installer only the selected tools."""
 
-    def setUp(self):
-        # Keeps the real ~/.codeboarding manifest out of reach.
-        manifest = patch("infra.install.write_manifest")
-        manifest.start()
-        self.addCleanup(manifest.stop)
-
     def test_unsupported_native_platform_still_finishes_setup(self) -> None:
         with (
             tempfile.TemporaryDirectory() as tmp,
@@ -629,6 +651,31 @@ class TestRunInstallSelection(unittest.TestCase):
         self.assertEqual([d.key for d in native.call_args.args[1]], ["tokei", "go"])
         for untouched in (node, npm, node_tools, archive, package_manager, grammars, summary):
             untouched.assert_not_called()
+
+    def test_a_directory_other_than_the_servers_directory_leaves_the_manifest_alone(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("infra.install.ensure_config_template"),
+            patch("infra.install.install_native_tools", return_value={}),
+            patch("infra.install.install_pre_commit_hooks"),
+            patch("infra.install.write_manifest") as manifest,
+        ):
+            install.run_install(target_dir=Path(tmp), deps=install.required_tools(()))
+        manifest.assert_not_called()
+
+    def test_node_servers_fail_when_npm_is_unavailable(self):
+        selected = [d for d in install.TOOL_REGISTRY if d.key == "python"]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("infra.install.ensure_config_template"),
+            patch("infra.install.ensure_node_runtime"),
+            patch("infra.install.resolve_npm_availability", return_value=False),
+            patch("infra.install.install_pre_commit_hooks"),
+            self.assertLogs("infra.install", level="WARNING") as logs,
+        ):
+            failed = install.run_install(target_dir=Path(tmp), deps=selected)
+        self.assertEqual(set(failed), {"python"})
+        self.assertIn("pyright-langserver (python): npm is unavailable", "\n".join(logs.output))
 
     def test_kotlin_brings_its_grammar(self):
         selected = [d for d in install.TOOL_REGISTRY if d.key in ("tokei", "kotlin")]

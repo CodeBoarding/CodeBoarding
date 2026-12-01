@@ -322,8 +322,8 @@ def get_platform_bin_dir(servers_dir: Path) -> Path:
 
 def install_node_servers(
     target_dir: Path, on_progress: ProgressCallback | None = None, deps: Collection[ToolDependency] = TOOL_REGISTRY
-) -> dict[str, str]:
-    """Install the selected Node.js servers using npm; returns the reason each failed tool failed, by key."""
+) -> dict[str, Exception]:
+    """Install the selected Node.js servers using npm; returns the error each failed tool failed with, by key."""
     logger.info("Step: Node.js servers installation started")
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -490,8 +490,8 @@ def download_binaries(
     auto_install_vcpp: bool = False,
     on_progress: ProgressCallback | None = None,
     deps: Collection[ToolDependency] = TOOL_REGISTRY,
-) -> dict[str, str]:
-    """Download the selected native binaries; returns the reason each failed tool failed, by key."""
+) -> dict[str, Exception]:
+    """Download the selected native binaries; returns the error each failed tool failed with, by key."""
     logger.info("Step: Binary download started")
     native_deps = [d for d in deps if d.kind is ToolKind.NATIVE]
     failed = install_native_tools(target_dir, native_deps, on_progress=on_progress)
@@ -499,8 +499,7 @@ def download_binaries(
     # Verify downloaded binaries actually work (catch missing DLL issues on Windows)
     if platform.system() == "Windows":
         bin_dir = get_platform_bin_dir(target_dir)
-        vcpp_failures: list[str] = []
-        load_errors: list[str] = []
+        vcpp_failures: list[ToolDependency] = []
         for dep in native_deps:
             binary_path = bin_dir / f"{dep.binary_name}.exe"
             if not binary_path.exists():
@@ -510,24 +509,21 @@ def download_binaries(
                 logger.info("  %s: verification passed", dep.binary_name)
             elif status == BinaryStatus.MISSING_VCPP:
                 logger.warning("  %s: verification failed - missing Visual C++ runtime", dep.binary_name)
-                vcpp_failures.append(dep.binary_name)
+                vcpp_failures.append(dep)
             else:
                 logger.warning("  %s: verification failed - binary could not be loaded", dep.binary_name)
                 logger.warning("    The binary may be corrupted or blocked by antivirus software.")
-                logger.warning("    Try deleting %s and re-running setup.", binary_path)
-                load_errors.append(dep.binary_name)
+                logger.warning("    It will be downloaded again on the next run.")
+                failed[dep.key] = RuntimeError(f"{binary_path} could not be loaded (corrupted or blocked by antivirus)")
 
-        if vcpp_failures and resolve_missing_vcpp(auto_install_vcpp=auto_install_vcpp):
-            for name in vcpp_failures:
-                binary_path = bin_dir / f"{name}.exe"
-                if verify_binary(binary_path) == BinaryStatus.OK:
-                    logger.info("  %s: verification passed after VC++ install", name)
-
-        if load_errors:
-            logger.warning(
-                "  %s could not be loaded. Language support for those tools will be unavailable.",
-                ", ".join(load_errors),
-            )
+        vcpp_installed = bool(vcpp_failures) and resolve_missing_vcpp(auto_install_vcpp=auto_install_vcpp)
+        for dep in vcpp_failures:
+            if vcpp_installed and verify_binary(bin_dir / f"{dep.binary_name}.exe") == BinaryStatus.OK:
+                logger.info("  %s: verification passed after VC++ install", dep.binary_name)
+            else:
+                failed[dep.key] = RuntimeError(
+                    f"{dep.binary_name} needs the Visual C++ runtime (vcruntime140.dll); install it from {VCREDIST_URL}"
+                )
 
     logger.info("Step: Binary download finished")
     return failed
@@ -535,10 +531,10 @@ def download_binaries(
 
 def download_jdtls(
     target_dir: Path, on_progress: ProgressCallback | None = None, deps: Collection[ToolDependency] = TOOL_REGISTRY
-) -> dict[str, str]:
-    """Download the selected archive tools; returns the reason each failed tool failed, by key."""
+) -> dict[str, Exception]:
+    """Download the selected archive tools; returns the error each failed tool failed with, by key."""
     logger.info("Step: JDTLS download started")
-    failed: dict[str, str] = {}
+    failed: dict[str, Exception] = {}
     for dep in deps:
         if dep.kind is ToolKind.ARCHIVE:
             failed |= install_archive_tool(target_dir, dep, on_progress=on_progress)
@@ -549,8 +545,8 @@ def download_jdtls(
 
 def install_package_manager_lsp_servers(
     target_dir: Path, on_progress: ProgressCallback | None = None, deps: Collection[ToolDependency] = TOOL_REGISTRY
-) -> dict[str, str]:
-    """Install the selected package-manager servers; returns the reason each failed tool failed, by key.
+) -> dict[str, Exception]:
+    """Install the selected package-manager servers; returns the error each failed tool failed with, by key.
 
     Skips cleanly when the package manager itself is absent — the adapter raises a meaningful error
     at analysis time.
@@ -714,7 +710,7 @@ def run_install(
     auto_install_vcpp: bool = False,
     on_progress: ProgressCallback | None = None,
     deps: Collection[ToolDependency] = TOOL_REGISTRY,
-) -> dict[str, str]:
+) -> dict[str, Exception]:
     """Core installation logic — callable programmatically or via CLI.
 
     Downloads the selected tools (every registered tool by default) to
@@ -722,7 +718,7 @@ def run_install(
     already-installed tools are skipped.
 
     Records only the tools that installed in the manifest, so the next run retries the rest. Raises
-    ``ToolInstallError`` when a base tool failed; any other failed tool is logged and returned with its reason.
+    ``ToolInstallError`` when a base tool failed; any other failed tool is logged and returned with its error.
     Why: a missing language server must not block a repository that does not use that language.
 
     The ``on_progress`` callback receives ``(tool_name, step, total)`` where
@@ -756,9 +752,13 @@ def run_install(
 
     tracker = unified_progress if on_progress else None
 
-    failed: dict[str, str] = {}
+    failed: dict[str, Exception] = {}
     if npm_available:
         failed |= install_node_servers(target, on_progress=tracker, deps=selected)
+    else:
+        failed |= {
+            dep.key: RuntimeError("npm is unavailable, so Node.js servers cannot be installed") for dep in node_deps
+        }
 
     if native_count:
         try:
@@ -782,22 +782,24 @@ def run_install(
     if {dep.key for dep in TOOL_REGISTRY if not dep.on_demand} <= {dep.key for dep in selected}:
         print_language_support_summary(npm_available, target)
 
-    write_manifest([dep for dep in selected if dep.key not in failed])
+    # The manifest describes the servers directory, not a directory a caller installs into instead.
+    if target == get_servers_dir().resolve():
+        write_manifest([dep for dep in selected if dep.key not in failed])
     names = {dep.key: dep.binary_name for dep in selected}
-    mandatory = {key: reason for key, reason in failed.items() if key in BASE_TOOL_KEYS}
+    mandatory = {key: error for key, error in failed.items() if key in BASE_TOOL_KEYS}
     if mandatory:
         raise ToolInstallError(
-            "; ".join(f"{names[key]} failed to install: {reason}" for key, reason in mandatory.items())
+            "; ".join(f"{names[key]} failed to install: {error}" for key, error in mandatory.items())
             + ". Every analysis needs it; check the network and run again to retry."
-        )
+        ) from next(iter(mandatory.values()))
     if failed:
         lsp_servers = VSCODE_CONFIG.get("lsp_servers", {})
         logger.warning(
             "These tools failed to install and will be retried on the next run; analysis of their languages is "
             "unavailable until then:\n%s",
             "\n".join(
-                f"  - {names[key]} ({', '.join(lsp_servers.get(key, {}).get('languages') or [key])}): {reason}"
-                for key, reason in failed.items()
+                f"  - {names[key]} ({', '.join(lsp_servers.get(key, {}).get('languages') or [key])}): {error}"
+                for key, error in failed.items()
             ),
         )
     return failed

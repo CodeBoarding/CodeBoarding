@@ -222,8 +222,8 @@ def install_native_tools(
     target_dir: Path,
     deps: list[ToolDependency],
     on_progress: ProgressCallback | None = None,
-) -> dict[str, str]:
-    """Download native binaries from their configured sources; returns the reason each failed tool failed, by key.
+) -> dict[str, Exception]:
+    """Download native binaries from their configured sources; returns the error each failed tool failed with, by key.
 
     Supports both pre-extracted binaries (default, e.g. ``tokei``,
     ``gopls``) and compressed-binary assets (``rust-analyzer``); the
@@ -232,7 +232,7 @@ def install_native_tools(
     """
     system = platform.system()
     suffix = PLATFORM_SUFFIX.get(system)
-    failed: dict[str, str] = {}
+    failed: dict[str, Exception] = {}
     try:
         bin_dir = platform_bin_dir(target_dir)
     except RuntimeError:
@@ -317,7 +317,7 @@ def install_native_tools(
         except Exception as error:
             logger.exception("  %s: download failed", dep.binary_name)
             binary_path.unlink(missing_ok=True)
-            failed[dep.key] = str(error)
+            failed[dep.key] = error
     return failed
 
 
@@ -386,15 +386,15 @@ def install_package_manager_tools(
     on_progress: ProgressCallback | None = None,
     manager_overrides: dict[str, str] | None = None,
     env: dict[str, str] | None = None,
-) -> dict[str, str]:
-    """Install each dep by invoking its declared package manager; returns the reason each failed tool failed, by key.
+) -> dict[str, Exception]:
+    """Install each dep by invoking its declared package manager; returns the error each failed tool failed with, by key.
 
     Warn-and-skip when the package manager binary is absent — the LSP
     adapter's ``get_lsp_command`` surfaces the actionable error at
     analysis time (mirrors the ``install_node_tools`` npm-missing path).
     """
     pm_deps = [d for d in deps if isinstance(d.source, PackageManagerToolSource)]
-    failed: dict[str, str] = {}
+    failed: dict[str, Exception] = {}
     try:
         pm_root = platform_bin_dir(target_dir) / "pm-tools"
     except RuntimeError:
@@ -445,7 +445,7 @@ def install_package_manager_tools(
                 # make the next run skip install and report a
                 # stale binary as healthy.
                 shutil.rmtree(install_dir, ignore_errors=True)
-                failed[dep.key] = (
+                failed[dep.key] = RuntimeError(
                     f"{source.manager_binary} install failed (exit {result.returncode}): "
                     f"{(result.stderr or result.stdout)[-500:]}"
                 )
@@ -453,7 +453,9 @@ def install_package_manager_tools(
                 continue
             if not binary_path.exists():
                 shutil.rmtree(install_dir, ignore_errors=True)
-                failed[dep.key] = f"{source.manager_binary} install reported success but {binary_path} is missing"
+                failed[dep.key] = RuntimeError(
+                    f"{source.manager_binary} install reported success but {binary_path} is missing"
+                )
                 logger.warning("  %s: %s", dep.binary_name, failed[dep.key])
                 continue
             if platform.system() != "Windows":
@@ -462,11 +464,11 @@ def install_package_manager_tools(
             logger.info("  %s: installed via %s", dep.binary_name, source.manager_binary)
         except subprocess.TimeoutExpired:
             shutil.rmtree(install_dir, ignore_errors=True)
-            failed[dep.key] = f"{source.manager_binary} install timed out after 600s"
+            failed[dep.key] = RuntimeError(f"{source.manager_binary} install timed out after 600s")
             logger.warning("  %s: %s", dep.binary_name, failed[dep.key])
         except OSError as error:
             shutil.rmtree(install_dir, ignore_errors=True)
-            failed[dep.key] = f"{source.manager_binary} install could not be invoked: {error}"
+            failed[dep.key] = error
             logger.exception("  %s: %s install could not be invoked", dep.binary_name, source.manager_binary)
     return failed
 
@@ -478,8 +480,8 @@ def install_node_tools(
     target_dir: Path,
     deps: list[ToolDependency],
     on_progress: ProgressCallback | None = None,
-) -> dict[str, str]:
-    """Install Node.js tools via npm; returns the reason each failed tool failed, by key."""
+) -> dict[str, Exception]:
+    """Install Node.js tools via npm; returns the error each failed tool failed with, by key."""
     npm_command = preferred_npm_command(target_dir)
     if not npm_command:
         logger.warning("npm not found. Skipping Node.js tool installation.")
@@ -512,10 +514,9 @@ def install_node_tools(
         )
         logger.info("Node.js packages installed successfully")
     except Exception as error:
-        logger.exception("Node.js package installation failed")
+        logger.exception("Node.js package installation failed: %s", (getattr(error, "stderr", None) or "")[-500:])
         # One npm install covers every Node tool, so they fail together.
-        reason = f"npm install failed: {getattr(error, 'stderr', None) or error}"
-        return {dep.key: reason[-500:] for dep in deps if dep.npm_packages}
+        return {dep.key: error for dep in deps if dep.npm_packages}
     return {}
 
 
@@ -620,10 +621,10 @@ def install_archive_tool(
     target_dir: Path,
     dep: ToolDependency,
     on_progress: ProgressCallback | None = None,
-) -> dict[str, str]:
+) -> dict[str, Exception]:
     """Download and extract a compressed tar or zip (``.zip``, ``.sit``) tool archive.
 
-    Returns ``{dep.key: reason}`` when the install failed, else nothing; no build for this host is a skip.
+    Returns ``{dep.key: error}`` when the install failed, else nothing; no build for this host is a skip.
     """
     assert dep.source, f"{dep.key}: source required for archive tools"
     assert dep.archive_subdir, f"{dep.key}: archive_subdir required for archive tools"
@@ -679,7 +680,7 @@ def install_archive_tool(
         logger.exception("%s installation failed", dep.key)
         archive_path.unlink(missing_ok=True)
         shutil.rmtree(staging, ignore_errors=True)
-        return {dep.key: str(error)}
+        return {dep.key: error}
 
 
 def _read_stamp(stamp: Path) -> str | None:
@@ -723,8 +724,8 @@ def _extract_zip(archive_path: Path, destination: Path) -> None:
 # -- Top-level install_tools orchestrator -------------------------------------
 
 
-def install_tools(target_dir: Path) -> dict[str, str]:
-    """Download and install all registered tools to target_dir; returns the reason each failed tool failed, by key.
+def install_tools(target_dir: Path) -> dict[str, Exception]:
+    """Download and install all registered tools to target_dir; returns the error each failed tool failed with, by key.
 
     Layout:
         <target_dir>/bin/<platform>/   — native binaries
@@ -738,7 +739,7 @@ def install_tools(target_dir: Path) -> dict[str, str]:
     archive_deps = [d for d in TOOL_REGISTRY if d.kind is ToolKind.ARCHIVE]
     pm_deps = [d for d in TOOL_REGISTRY if d.kind is ToolKind.PACKAGE_MANAGER]
 
-    failed: dict[str, str] = {}
+    failed: dict[str, Exception] = {}
     if native_deps:
         failed |= install_native_tools(target_dir, native_deps)
     if node_deps:
