@@ -246,7 +246,11 @@ def refresh_edges_from_calls(
         calls = live_calls(edge.source.qualified_name, edge.target.qualified_name)
         if not calls:
             return edge
-        call = next((call for call in calls if files(call) == files(edge)), calls[0])
+        # A lone call with the same names is this edge's call even after its definition moved
+        # files. Among several (one per language CFG) only a file match is safe to copy from.
+        call = next((call for call in calls if files(call) == files(edge)), calls[0] if len(calls) == 1 else None)
+        if call is None:
+            return edge
         return edge.model_copy(
             update={
                 "source": _with_span_of(edge.source, call.source),

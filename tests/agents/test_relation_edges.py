@@ -182,3 +182,23 @@ def test_cfg_call_lookup_resolves_aliases_and_ignores_self_calls():
     assert not lookup.has_call("ns.Parser.parse", "Parser.parse")
     assert lookup.has_symbol("Parser.parse")
     assert not lookup.has_symbol("missing.symbol")
+
+
+def test_refresh_keeps_edge_when_several_calls_match_none_of_its_files(tmp_path):
+    edge = RelationEdge(
+        source=SourceCodeReference(qualified_name="a.f", reference_file="a.py", reference_start_line=1),
+        target=SourceCodeReference(qualified_name="b.g", reference_file="b.py", reference_start_line=5),
+    )
+    relation = Relation(relation="calls", src_name="A", dst_name="B", all_edges=[edge], key_edges=[edge])
+
+    def other_call(src_file: str, dst_file: str) -> RelationEdge:
+        return RelationEdge(
+            source=SourceCodeReference(qualified_name="a.f", reference_file=src_file, reference_start_line=40),
+            target=SourceCodeReference(qualified_name="b.g", reference_file=dst_file, reference_start_line=50),
+        )
+
+    calls = [other_call("x.ts", "y.ts"), other_call("x.go", "y.go")]
+    refreshed = refresh_edges_from_calls([relation], lambda _s, _t: calls, tmp_path)
+
+    assert refreshed[0].all_edges == [edge]
+    assert refreshed[0].key_edges == [edge]
