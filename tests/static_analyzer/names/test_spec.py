@@ -1,7 +1,7 @@
 from infra.clustering_ids import ROOT_SCOPE_ID
-from static_analyzer.clustering.names.root import draft_root
 from static_analyzer.clustering.names.spec import SPEC_VERSION, ComponentRule, ScopeSpec, TreeSpec
-from tests.static_analyzer.names.conftest import units_from_layout
+from static_analyzer.clustering.names.split import Facts, split_scope
+from tests.static_analyzer.names.conftest import graph_from_layout, units_from_layout
 
 
 def layout() -> dict[str, list[str]]:
@@ -15,7 +15,8 @@ def layout() -> dict[str, list[str]]:
 class TestTreeSpecRoundTrip:
     def test_a_drafted_tree_survives_json(self):
         spec = TreeSpec()
-        spec.set_scope(draft_root(units_from_layout(layout(), "csharp"), {}))
+        facts = Facts.of({"csharp": graph_from_layout(layout(), "csharp")}, {})
+        spec.set_scope(split_scope(ROOT_SCOPE_ID, units_from_layout(layout(), "csharp"), facts))
         spec.set_scope(
             ScopeSpec("1", [ComponentRule("1.1", "a.cs", prefixes=(("src", "a.cs"),), origin="files")], rung="files")
         )
@@ -23,14 +24,14 @@ class TestTreeSpecRoundTrip:
         assert raw["version"] == SPEC_VERSION
         assert TreeSpec.from_dict(raw).to_dict() == raw
 
-    def test_prefixes_and_terms_are_preserved(self):
+    def test_prefixes_guests_and_fallbacks_are_preserved(self):
         rule = ComponentRule(
             "1",
-            "Ordering",
+            "Order* (2 folders)",
             prefixes=(("Ordering",), ("OrderProcessor",)),
-            terms=("order",),
+            guests=(("Tiny",),),
             fallback_prefixes=((),),
-            origin="grouped",
+            origin="folders",
         )
         assert ComponentRule.from_dict(rule.to_dict()) == rule
 

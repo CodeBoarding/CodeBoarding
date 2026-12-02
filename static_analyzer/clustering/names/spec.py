@@ -11,14 +11,13 @@ from infra.clustering_ids import ROOT_SCOPE_ID, CodeBoardingClusterIds, ScopeId
 Prefix = tuple[str, ...]
 
 
-FRONTIER = "frontier"
 FILES = "files"
 FOLDERS = "folders"
 NAMES = "names"
 CALLS = "calls"
 LEAF = "leaf"
-"""How a scope was split, recorded on it: the top level by the frontier or its files, every
-scope below it by the first split of ``split.py`` its evidence supports."""
+"""How a scope was split, recorded on it: every scope, the top level included, by the first split
+of ``split.py`` its evidence supports."""
 
 KEYED_RUNGS = frozenset({FILES, NAMES, CALLS})
 """Splits whose rules own files by their key rather than directories by their position: replay
@@ -27,32 +26,31 @@ matches the key only there."""
 
 @dataclass(frozen=True)
 class ComponentRule:
-    """What a component owns: prefixes of the trie, words of the names, and a last resort.
+    """What a component owns: prefixes of the trie, guest folders, and a last resort.
 
-    Replay tries the longest matching ``prefixes`` entry, then a weighted vote over
-    ``terms`` (top level only), then the longest matching ``fallback_prefixes`` entry.
+    Replay tries the longest matching ``prefixes`` or ``guests`` entry, then the longest
+    matching ``fallback_prefixes`` entry.
     """
 
     component_id: str
     name: str
     prefixes: tuple[Prefix, ...] = ()
-    terms: tuple[str, ...] = ()
+    guests: tuple[Prefix, ...] = ()
+    """Folders a folder split moved in from tiny siblings: placed like prefixes, but they never
+    shape a split below, at any depth."""
     fallback_prefixes: tuple[Prefix, ...] = ()
-    origin: str = "frontier"
+    origin: str = ""
 
     @property
     def is_fallback_only(self) -> bool:
-        """A rule that claims units only as a last resort: loose files, a layer's residue."""
-        return not self.prefixes and not self.terms
+        """A rule that claims units only as a last resort: the loose files an update brought."""
+        return not self.prefixes and not self.guests
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.component_id, "name": self.name, "origin": self.origin}
-        if self.prefixes:
-            out["prefixes"] = [list(prefix) for prefix in self.prefixes]
-        if self.terms:
-            out["terms"] = list(self.terms)
-        if self.fallback_prefixes:
-            out["fallback_prefixes"] = [list(prefix) for prefix in self.fallback_prefixes]
+        for key in ("prefixes", "guests", "fallback_prefixes"):
+            if getattr(self, key):
+                out[key] = [list(prefix) for prefix in getattr(self, key)]
         return out
 
     @classmethod
@@ -61,9 +59,9 @@ class ComponentRule:
             component_id=str(raw.get("id", "")),
             name=str(raw.get("name", "")),
             prefixes=tuple(tuple(prefix) for prefix in raw.get("prefixes", ())),
-            terms=tuple(raw.get("terms", ())),
+            guests=tuple(tuple(prefix) for prefix in raw.get("guests", ())),
             fallback_prefixes=tuple(tuple(prefix) for prefix in raw.get("fallback_prefixes", ())),
-            origin=str(raw.get("origin", "frontier")),
+            origin=str(raw.get("origin", "")),
         )
 
 
@@ -119,8 +117,9 @@ class ScopeSpec:
         )
 
 
-SPEC_VERSION = 5
-"""5: every scope below the top level split by ``split.py``. 2: ``last_id`` per scope."""
+SPEC_VERSION = 6
+"""6: the top level split by ``split.py`` too; guest folders recorded. 5: every scope below the top
+level split by ``split.py``. 2: ``last_id`` per scope."""
 
 
 @dataclass
