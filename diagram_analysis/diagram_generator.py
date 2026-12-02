@@ -1515,19 +1515,10 @@ class DiagramGenerator:
             )
             # Same reason as the per-scope path: preservation re-injects baseline edges after
             # the grounding filters ran, so the assembled list is filtered once more.
-            # keep_relation_edge rejects a CFG edge whose C++ name is an alias or a display[usr]
-            # key the reference list does not store. Check the CFG for those calls.
-            resolver = StaticReferenceResolver(self.repo_location, self.static_analysis)
-
-            def keep_preserved_edge(edge: RelationEdge) -> bool:
-                return resolver.keep_relation_edge(edge) or has_call(
-                    edge.source.qualified_name, edge.target.qualified_name
-                )
-
             global_relations = prune_ungrounded_edges(
                 refresh_edges_from_calls(global_relations, live_calls, self.repo_location),
                 ownership.owner_of,
-                keep_preserved_edge,
+                StaticReferenceResolver(self.repo_location, self.static_analysis).keep_relation_edge,
                 self._changed_members,
             )
         root_analysis.components_relations = global_relations

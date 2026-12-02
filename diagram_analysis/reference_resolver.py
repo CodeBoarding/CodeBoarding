@@ -237,10 +237,15 @@ class StaticReferenceResolver:
         return f"{node.fully_qualified_name}:{node.file_path}:{node.line_start}:{node.line_end}"
 
     def keep_relation_edge(self, edge: RelationEdge) -> bool:
-        """Keep relation edges with at least one real, non-self endpoint."""
+        """Keep relation edges with at least one real, non-self endpoint.
+
+        A C++ CFG edge can name an alias or a display[usr] key that the reference
+        list does not store, so an edge the references reject is still kept when
+        the CFG holds that exact call between two different symbols.
+        """
         source_node = self.resolve_node(edge.source)
         target_node = self.resolve_node(edge.target)
-        return not (
+        resolved = not (
             (source_node is None and target_node is None)
             or (
                 source_node is not None
@@ -248,6 +253,21 @@ class StaticReferenceResolver:
                 and self.node_identity(source_node) == self.node_identity(target_node)
             )
         )
+        return resolved or self.has_static_call(edge.source.qualified_name, edge.target.qualified_name)
+
+    def has_static_call(self, source_name: str, target_name: str) -> bool:
+        """Return true when a CFG holds a non-self call from source to target, aliases included."""
+        if not source_name or not target_name:
+            return False
+        for lang in self.static_analysis.get_languages():
+            try:
+                cfg = self.static_analysis.get_cfg(lang)
+            except ValueError:
+                continue
+            static_edge = cfg.get_edge(source_name, target_name)
+            if static_edge is not None and static_edge.get_source() != static_edge.get_destination():
+                return True
+        return False
 
     def reference_file_exists(self, reference_file: str) -> bool:
         """Return true for absolute paths or paths relative to the analyzed repo."""
