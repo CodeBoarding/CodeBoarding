@@ -4,9 +4,9 @@ from dataclasses import replace
 
 import pytest
 
-from infra.clustering_ids import ROOT_SCOPE_ID
 from static_analyzer.clustering.names.frontier import BOX, LOOSE, Candidate
-from static_analyzer.clustering.names.replay import replay
+from static_analyzer.clustering.names.inventory import Unit
+from static_analyzer.clustering.names.replay import Partition, replay
 from static_analyzer.clustering.names.root import (
     BUDGET,
     CAP_SHARE,
@@ -21,11 +21,11 @@ from static_analyzer.clustering.names.root import (
     _rules_from_groups,
     draft_root,
 )
-from static_analyzer.clustering.names.spec import FILES, FRONTIER
+from static_analyzer.clustering.names.spec import FILES, FRONTIER, ScopeSpec
 from tests.static_analyzer.names.conftest import rule_of, units_from_layout
 
 
-def draft(units, links=None):
+def draft(units: list[Unit], links: dict[tuple[str, str], int] | None = None) -> tuple[ScopeSpec, Partition]:
     scope = draft_root(units, links or {})
     return scope, replay(units, scope)
 
@@ -56,7 +56,7 @@ def eshop() -> dict[str, list[str]]:
     )
 
 
-def names_of(scope) -> list[str]:
+def names_of(scope: ScopeSpec) -> list[str]:
     return [rule.name for rule in scope.rules]
 
 

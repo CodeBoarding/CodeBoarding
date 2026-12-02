@@ -1,7 +1,6 @@
 import pytest
 
 from static_analyzer.clustering.names.tokens import (
-    ROLE_WORDS,
     distinctive_word,
     humanize,
     identifier_path_names,
@@ -81,18 +80,18 @@ class TestSegments:
 
 class TestRoleWords:
     def test_layers_are_role_named(self):
-        assert is_role_named("Application", ROLE_WORDS)
-        assert is_role_named("ViewModels", ROLE_WORDS)
-        assert is_role_named("IntegrationEvents", ROLE_WORDS)
+        assert is_role_named("Application")
+        assert is_role_named("ViewModels")
+        assert is_role_named("IntegrationEvents")
 
     def test_a_feature_is_not(self):
-        assert not is_role_named("Ordering", ROLE_WORDS)
-        assert not is_role_named("Catalog.API", ROLE_WORDS)
+        assert not is_role_named("Ordering")
+        assert not is_role_named("Catalog.API")
 
     def test_a_ubiquitous_word_does_not_count_against_a_role_name(self):
         """``Beacon.Api`` is a layer once every sibling carries ``Beacon``."""
-        assert is_role_named("Beacon.Api", ROLE_WORDS, frozenset({"beacon"}))
-        assert not is_role_named("Beacon.Api", ROLE_WORDS)
+        assert is_role_named("Beacon.Api", frozenset({"beacon"}))
+        assert not is_role_named("Beacon.Api")
 
 
 class TestUbiquitousWords:
@@ -116,12 +115,12 @@ class TestUbiquitousWords:
 
 class TestDistinctiveWord:
     def test_skips_role_and_ubiquitous_words(self):
-        assert distinctive_word("Ordering.API", ROLE_WORDS) == "order"
-        assert distinctive_word("OrderProcessor", ROLE_WORDS) == "order"
-        assert distinctive_word("Modulify.Catalog", ROLE_WORDS, frozenset({"modulify"})) == "catalog"
+        assert distinctive_word("Ordering.API") == "order"
+        assert distinctive_word("OrderProcessor") == "order"
+        assert distinctive_word("Modulify.Catalog", frozenset({"modulify"})) == "catalog"
 
     def test_a_name_made_of_role_words_has_none(self):
-        assert distinctive_word("WebApp", ROLE_WORDS) == ""
+        assert distinctive_word("WebApp") == ""
 
 
 # Component names that shipped in CodeBoarding PR comments and committed analyses, Sep-Oct 2026.

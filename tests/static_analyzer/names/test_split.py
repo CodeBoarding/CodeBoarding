@@ -6,27 +6,31 @@ from static_analyzer.clustering.names.replay import replay
 import random
 
 from static_analyzer.clustering.names.spec import CALLS, FILES, FOLDERS, NAMES, ScopeSpec
-from static_analyzer.clustering.names.split import Facts, split_scope
+from static_analyzer.clustering.names.inventory import Unit
+from static_analyzer.clustering.names.split import Facts, Symbol, split_scope
 from tests.static_analyzer.names.conftest import unit
 
 
-def build(files: dict[str, int], links: dict[tuple[str, str], int] | None = None):
+def build(files: dict[str, int], links: dict[tuple[str, str], int] | None = None) -> tuple[list[Unit], Facts]:
     """``files``: path -> functions in it (none: one data class). Every symbol calls the next one in
     its file, and each link between two files is one call between their first symbols."""
-    units, file_of, callees, functions = [], {}, {}, {}
+    units: list[Unit] = []
+    file_of: dict[Symbol, str] = {}
+    callees: dict[Symbol, list[Symbol]] = {}
+    functions: dict[str, int] = {}
     for path, count in files.items():
         stem = Path(path).stem
-        names = [f"{stem}.f{i}()" for i in range(count)] or [f"{stem}.Model"]
+        names = [("python", f"{stem}.f{i}()") for i in range(count)] or [("python", f"{stem}.Model")]
         for name in names:
             file_of[name] = path
         for a, b in zip(names, names[1:]):
             callees.setdefault(a, []).append(b)
         functions[path] = count
-        units.append(unit(path, *names))
-    first = {u.unit_id: sorted(u.names)[0] for u in units}
-    for (a, b), weight in (links or {}).items():
-        callees.setdefault(first[a], []).extend([first[b]] * weight)
-    sorted_callees = {a: tuple(sorted(bs)) for a, bs in callees.items()}
+        units.append(unit(path, *(name for _, name in names)))
+    first = {u.unit_id: ("python", sorted(u.names)[0]) for u in units}
+    for (caller, called), weight in (links or {}).items():
+        callees.setdefault(first[caller], []).extend([first[called]] * weight)
+    sorted_callees = {symbol: tuple(sorted(targets)) for symbol, targets in callees.items()}
     return units, Facts(functions, file_of, sorted_callees, dict(links or {}))
 
 
@@ -56,6 +60,14 @@ class TestWhenAComponentStaysClosed:
     def test_children_are_weighed_by_functions_so_data_only_folders_stay_closed(self):
         units, facts = build({f"models/{d}/m{i}.cs": 0 for d in ("account", "manage") for i in range(4)})
         assert split_scope("1", units, facts).is_leaf
+
+    def test_scraps_beside_one_folder_leave_the_other_splits_to_try(self):
+        """Two big files in x/ are a fan; a one-function y/ beside them is no folder split."""
+        units, facts = build({"x/a.py": 20, "x/b.py": 20})
+        assert split_scope("1", units, facts).rung == FILES
+        units, facts = build({"x/a.py": 20, "x/b.py": 20, "y/c.py": 1})
+        scope = split_scope("1", units, facts)
+        assert scope.rung == FILES and not replay(units, scope).unplaced
 
     def test_one_file_stays_closed_however_large(self):
         """A box is a file or a group of whole files: clusters and incremental updates work per file."""
@@ -112,6 +124,14 @@ class TestGuests:
         alone = split_scope("1", *build(own))
         with_guest = split_scope("1", units, facts, guests=(("tools",),))
         assert names_of(with_guest)[: len(alone.rules)] == names_of(alone)
+
+    def test_a_guest_cannot_lift_a_child_to_the_size_that_opens_the_split(self):
+        """Own files of 8 and 7 functions stay closed, whatever a one-function guest beside the 7 adds."""
+        units, facts = build(
+            {"svc/a/p.py": 8, "svc/b/q.py": 7, "tools/t.py": 1}, links={("tools/t.py", "svc/b/q.py"): 1}
+        )
+        scope = split_scope("1", units, facts, guests=(("tools",),))
+        assert scope.is_leaf and scope.leaf_reason.startswith("one part")
 
     def test_a_guest_follows_its_links_and_its_folder_is_recorded_once(self):
         units, facts = build(

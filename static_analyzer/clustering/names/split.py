@@ -60,36 +60,44 @@ grab bag."""
 Group = tuple[str, list[Unit], tuple[Prefix, ...]]
 """A child: its label, its units and the prefixes (folders, or file keys in a keyed rung) that claim them."""
 
+Symbol = tuple[str, str]
+"""``(language, qualified name)``: a name is unique within one language's graph only."""
+
 
 @dataclass(frozen=True)
 class Facts:
     """What the splits weigh, read once from the whole repository's graphs."""
 
     functions: Mapping[str, int]
-    """File -> functions and methods it declares."""
-    file_of: Mapping[str, str]
-    callees: Mapping[str, tuple[str, ...]]
+    """File -> functions and methods it declares. Types count for nothing: a folder of interfaces,
+    records or DTOs weighs 0, so it never opens on its own."""
+    file_of: Mapping[Symbol, str]
+    callees: Mapping[Symbol, tuple[Symbol, ...]]
     """Symbol -> the symbols it calls, inherits from or references by type, once per edge, sorted."""
     links: Mapping[tuple[str, str], int]
-    """The same edges between two files, keyed ``(calling file, called file)``."""
+    """The same edges between two files, keyed ``(calling file, called file)``, in sorted order:
+    Louvain breaks ties by insertion order, which must follow the code, not how the graph was built."""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "links", dict(sorted(self.links.items())))
 
     @classmethod
     def of(cls, graphs: Mapping[str, CallGraph], links: Mapping[tuple[str, str], int]) -> Facts:
         functions: Counter[str] = Counter()
-        file_of: dict[str, str] = {}
-        callees: dict[str, list[str]] = defaultdict(list)
-        for graph in graphs.values():
+        file_of: dict[Symbol, str] = {}
+        callees: dict[Symbol, list[Symbol]] = defaultdict(list)
+        for language, graph in graphs.items():
             for name, node in graph.nodes.items():
                 if not node.file_path:
                     continue
-                file_of[name] = node.file_path
+                file_of[(language, name)] = node.file_path
                 if node.type in CALLABLE_TYPES:
                     functions[node.file_path] += 1
             for edge in graph.edges:
-                callees[edge.get_source()].append(edge.get_destination())
+                callees[(language, edge.get_source())].append((language, edge.get_destination()))
             for ref in graph.reference_edges:
                 if ref.kind in (EdgeKind.INHERITS, EdgeKind.TYPEREF):
-                    callees[ref.src].append(ref.dst)
+                    callees[(language, ref.src)].append((language, ref.dst))
         kept = {a: tuple(sorted(b for b in bs if b in file_of and b != a)) for a, bs in callees.items() if a in file_of}
         return cls(functions, file_of, kept, links)
 
@@ -119,11 +127,11 @@ def split_scope(scope_id: ScopeId, units: Iterable[Unit], facts: Facts, guests: 
         reason = "one file" if len(scope.units) == 1 else "no split has evidence"
         return ScopeSpec(scope_id, rung=LEAF, leaf_reason=reason)
     rung, groups = picked
-    groups = scope.with_guests(rung, groups)
     sizes = sorted((scope.weight(members) for _, members, _ in groups), reverse=True)
     if sizes[1] < PART_FUNCTIONS:
         reason = f"one part: the {rung} split's second-largest child holds {sizes[1]} functions"
         return ScopeSpec(scope_id, rung=LEAF, leaf_reason=reason)
+    groups = scope.with_guests(rung, groups)
     spec = ScopeSpec(scope_id, rung=rung)
     for label, _, prefixes in groups:
         spec.rules.append(ComponentRule(spec.next_id(), label, prefixes=prefixes, origin=rung))
@@ -138,13 +146,13 @@ class _Scope:
         # A component made only of guests has no files of its own to keep them out of.
         self.units, self.guests = (own, moved) if own else (moved, [])
         self.facts = facts
-        self.symbols = {name for unit in self.units for name in unit.names}
+        self.symbols = {(unit.language, name) for unit in self.units for name in unit.names}
         self.inside = [(a, b) for a in sorted(self.symbols) for b in facts.callees.get(a, ()) if b in self.symbols]
 
     def weight(self, units: Iterable[Unit]) -> int:
         return sum(self.facts.functions.get(unit.unit_id, 0) for unit in units)
 
-    def lift(self, assign: Mapping[str, int]) -> float | None:
+    def lift(self, assign: Mapping[Symbol, int]) -> float | None:
         """1 - observed share of edges crossing children / the share a random split of the same sizes would cross."""
         inside = [(a, b) for a, b in self.inside if a in assign and b in assign]
         if len(inside) < MIN_EDGES:
@@ -157,9 +165,9 @@ class _Scope:
         cross = sum(1 for a, b in inside if assign[a] != assign[b]) / len(inside)
         return round(1 - cross / expected, 3)
 
-    def by_file(self, groups: list[Group]) -> dict[str, int]:
+    def by_file(self, groups: list[Group]) -> dict[Symbol, int]:
         index = {unit.unit_id: i for i, (_, members, _) in enumerate(groups) for unit in members}
-        return {name: index[file] for name in self.symbols if (file := self.facts.file_of.get(name)) in index}
+        return {symbol: index[file] for symbol in self.symbols if (file := self.facts.file_of.get(symbol)) in index}
 
     def choose(self) -> tuple[str, list[Group]] | None:
         """The first split the evidence supports, in a fixed order with fixed thresholds."""
@@ -246,16 +254,16 @@ class _Scope:
         keys = sorted(groups)
         tiny = [k for k in keys if k and not k.endswith("/") and len(groups[k]) == 1 and self.weight(groups[k]) <= TINY]
         hosts = [k for k in keys if k not in tiny]
-        if len(hosts) >= 2:
-            loose = next((k for k in hosts if not k or k.endswith("/")), None)
-            for k in tiny:
-                index = follow(groups[k], [groups[h] for h in hosts], self.facts.links)
-                target = hosts[index] if index is not None else loose
-                if target is not None:
-                    groups[target].extend(groups.pop(k))
-                    prefixes[target].extend(prefixes.pop(k))
-        if len(groups) < 2:
+        if len(hosts) < 2:
+            # Scraps beside one folder are no split of it: the files may still split another way.
             return None
+        loose = next((k for k in hosts if not k or k.endswith("/")), None)
+        for k in tiny:
+            index = follow(groups[k], [groups[h] for h in hosts], self.facts.links)
+            target = hosts[index] if index is not None else loose
+            if target is not None:
+                groups[target].extend(groups.pop(k))
+                prefixes[target].extend(prefixes.pop(k))
         named: list[Group] = []
         for key, members in groups.items():
             label = f"{key}/" if key and not key.endswith("/") else f"files in {key or 'this folder'}"
@@ -302,9 +310,7 @@ class _Scope:
         files = {unit.unit_id: unit for unit in self.units}
         graph = nx.Graph()
         graph.add_nodes_from(sorted(files))
-        # Edges in one fixed order: Louvain breaks ties by insertion order, and the links' order
-        # depends on how the graph was built, not on the code.
-        for (a, b), w in sorted(self.facts.links.items()):
+        for (a, b), w in self.facts.links.items():
             if a in files and b in files:
                 if graph.has_edge(a, b):
                     graph[a][b]["weight"] += w

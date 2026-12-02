@@ -54,23 +54,28 @@ Each scope takes the first split below that holds, and draws it only when at lea
 its children hold `PART_FUNCTIONS` (8) functions; otherwise it stays closed. There is no
 size threshold on the scope itself: a scope of 15 functions or fewer can never show two such
 parts, and a scope of any size that splits into one part and scraps stays whole. A scope no
-split holds for stays closed too. Sizes are always functions: a file holding only data
-weighs nothing.
+split holds for stays closed too. Sizes are always functions, methods and constructors: a
+file holding only types weighs nothing. In C#, Java and TypeScript a folder of interfaces,
+records or DTOs therefore never opens on its own (a `models/` with three sub-folders of 20 type
+files stays one box); the box still opens when such a folder sits beside code.
 
 | # | Split | Taken when | Rule owns |
 |---|---|---|---|
-| 1 | Sub-folders | two or more children below the folder the files share; a folder with 80% of the functions is opened in place; a one-file folder with ≤ 2 functions joins the sibling it links to most (or the loose files). Labels are the path below the shared folder, so two folders of one name stay apart | folders |
+| 1 | Sub-folders | two or more children below the folder the files share, not counting one-file folders of ≤ 2 functions (beside a single folder they are no split, and the splits below are tried); a folder with 80% of the functions is opened in place; a one-file folder with ≤ 2 functions joins the sibling it links to most (or the loose files). Labels are the path below the shared folder, so two folders of one name stay apart | folders |
 | 2 | File-name families (first non-role word, or last word; a word every file carries is ignored) | families of two or more files, three on average, holding ≥ 60% of the functions, and calls stay inside them ≥ 0.2 better than random (or, with no telling calls, do not contradict them); the rest is "Other files" | file keys |
 | 3 | Groups of files that call each other (Louvain, seed 0, over the links in a fixed order) | they hold ≥ 75% of the functions and keep calls inside at least 0.2 better than random **and** 0.15 better than the best name split; a file no group takes is its own box | file keys |
 | 4 | One box per file | a folder nothing above explains, with two or more files of more than 2 functions; a file of ≤ 2 functions joins the file it links to most, or "small files" | file keys |
 
 "Better than random" is the lift: 1 − (share of edges crossing children) / (share a random
 split of the same sizes would cross), over calls, inheritance and type references between
-the scope's symbols, needing at least 5 edges.
+the scope's symbols, needing at least 5 edges. Symbols are keyed by language and name, so two
+languages' symbols of one name never meet. The lift still counts calls inside one file, which
+no split of whole files can cut, so it passes most splits; computing it over cross-file edges
+and refitting the thresholds is open.
 
 **Guests.** A folder split moves a tiny folder's file into the sibling it links to most; one
 level down, and at every level below, that file is a guest. Guests never shape a split: the
-split is drawn over the scope's own files, then each guest folder joins the child it shares
+split is chosen and its sizes checked over the scope's own files, then each guest folder joins the child it shares
 the most links with (the first, heaviest, child without any) and the child's rule records it.
 A scope finds its guests from the stored spec: at the nearest folder split above it, a unit is
 at home in the rule whose own folder (its first prefix) is the longest one holding it.
@@ -89,10 +94,17 @@ cap bounds what is materialised, never what a split may do.
 **Incremental run.** The stored spec is replayed over the live graph. In a split of folders
 (and at the top level) a group of two or more new files leaving every prefix a rule owns
 becomes a new rule with a fresh id, and a lone new file goes to the loose files. In a split
-that owns files (names, calls, one box per file) a new file joins the child it shares the
-most links with, whose rule records its key, or else the loose files. A rule that claims
-nothing is retired with the scopes below it; a split left with fewer than two parts closes;
-a scope the baseline never reached is drafted now. A baseline whose `tree_spec` is
+that owns files (names, calls, one box per file) a new file no key claims joins the named
+child it shares the most links with, whose rule records its key, or else the loose files; the
+loose files' fallback never keeps a later new file from its links. A rule that claims
+nothing is retired with the scopes below it; a scope the baseline never reached is drafted
+now.
+
+**A split left with one part closes.** Whenever a scope is read (an update, an expand on
+demand, or a parent checking whether a child opens, at the depth cap too), a split that now
+places the files in fewer than two parts is recorded as a leaf. Incremental runs never draft
+a scope again, so a closed box does not reopen and a leaf does not split as it grows; only a
+full run draws the tree afresh. A baseline whose `tree_spec` is
 missing or of another `SPEC_VERSION` (now 5) raises `IncrementalCacheMissingError`, so the
 first run after an upgrade is a full one.
 

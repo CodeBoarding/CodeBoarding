@@ -375,7 +375,29 @@ class TestIncrementalOnSplitsBelowTheTop(unittest.TestCase):
         self.assertEqual([rule.origin for rule in root.rules], [NAMES, NAMES])
         self.assertIn(key("PdfOutline"), rule_of(root, "2").prefixes)
 
-    def test_a_split_left_with_one_part_after_an_update_closes(self):
+    def test_a_new_file_the_loose_files_would_catch_still_follows_its_links(self):
+        """Once a split of files has loose files, their fallback must not keep new files from their links."""
+        old = self.files("conv", "DocxReader", "DocxWriter", "PdfReader", "PdfWriter", "Notes")
+        key = lambda stem: ("src", "conv", f"{stem}.cs")  # noqa: E731
+        rules = [
+            ComponentRule("1", "docx files", prefixes=(key("DocxReader"), key("DocxWriter")), origin=NAMES),
+            ComponentRule("2", "pdf files", prefixes=(key("PdfReader"), key("PdfWriter")), origin=NAMES),
+            ComponentRule("3", "Loose files in src.conv", fallback_prefixes=(("src", "conv"),), origin="loose"),
+        ]
+        spec = TreeSpec(scopes={ROOT_SCOPE_ID: ScopeSpec(ROOT_SCOPE_ID, rules, rung=NAMES)})
+        new = old | self.files("conv", "PdfOutline", "Scratch")
+        analysis = analysis_for(graph("csharp", new, [("X.PdfOutline.m0()", "X.PdfReader.m0()")]))
+        analysis.incremental_base_results = analysis_for(graph("csharp", old))
+        service = ClusteringService(repo_dir=REPO)
+        hierarchy = service.build_incremental_hierarchy(analysis, 1, spec, {}, REPO, REPO)
+        root = scope_of(service.spec, ROOT_SCOPE_ID)
+        self.assertIn(key("PdfOutline"), rule_of(root, "2").prefixes)
+        self.assertTrue(rule_of(root, "3").is_fallback_only, "an unlinked new file leaves the loose files a fallback")
+        loose = next(group for group in hierarchy.groups if group.group_id == "3")
+        self.assertEqual({name.split(".")[1] for name in loose.qualified_names}, {"Notes", "Scratch"})
+
+    def one_part_left(self) -> tuple[dict[str, list[str]], dict[str, list[str]], TreeSpec]:
+        """app/ was split into a/ and b/; every file of b/ has since been deleted."""
         old = self.files("app/a", "A1", "A2", "A3") | self.files("app/b", "B1", "B2", "B3")
         new = self.files("app/a", "A1", "A2", "A3")
         spec = TreeSpec(
@@ -393,13 +415,32 @@ class TestIncrementalOnSplitsBelowTheTop(unittest.TestCase):
                 ),
             }
         )
-        analysis = analysis_for(graph("csharp", new))
-        analysis.incremental_base_results = analysis_for(graph("csharp", old))
+        return old, new, spec
+
+    def test_a_split_left_with_one_part_after_an_update_closes(self):
+        old, new, spec = self.one_part_left()
+        for max_depth in (2, 1):
+            analysis = analysis_for(graph("csharp", new))
+            analysis.incremental_base_results = analysis_for(graph("csharp", old))
+            service = ClusteringService(repo_dir=REPO)
+            hierarchy = service.build_incremental_hierarchy(
+                analysis, max_depth, TreeSpec.from_dict(spec.to_dict()), {}, REPO, REPO
+            )
+            self.assertTrue(scope_of(service.spec, "1").is_leaf, f"max_depth={max_depth}")
+            app = next(group for group in hierarchy.groups if group.group_id == "1")
+            self.assertEqual((app.expandable, app.children), (False, None), f"max_depth={max_depth}")
+
+    def test_a_split_left_with_one_part_closes_when_expanded_on_demand(self):
+        """No baseline here: the box is read against today's files all the same."""
+        _, new, spec = self.one_part_left()
         service = ClusteringService(repo_dir=REPO)
-        hierarchy = service.build_incremental_hierarchy(analysis, 2, spec, {}, REPO, REPO)
+        self.assertEqual(service.build_scope_hierarchy({"csharp": graph("csharp", new)}, 1, "1", spec).groups, [])
         self.assertTrue(scope_of(service.spec, "1").is_leaf)
-        app = next(group for group in hierarchy.groups if group.group_id == "1")
-        self.assertEqual((app.expandable, app.children), (False, None))
+        _, new, spec = self.one_part_left()
+        top = ClusteringService(repo_dir=REPO).build_scope_hierarchy(
+            {"csharp": graph("csharp", new)}, 1, ROOT_SCOPE_ID, spec
+        )
+        self.assertFalse(next(group for group in top.groups if group.group_id == "1").expandable)
 
 
 class TestScopeHierarchy(unittest.TestCase):

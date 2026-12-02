@@ -185,21 +185,15 @@ class ClusteringService:
         max_depth: int,
         *,
         baseline: _Baseline | None = None,
+        opened: tuple[ScopeSpec, Partition] | None = None,
     ) -> ClusterScopeResult:
-        scope = self._scope_rules(scope_id, units)
+        """The scope's groups and, down to ``max_depth``, theirs. ``opened`` is the scope already
+        read by its parent, which reads each child to tell whether it opens."""
         result = ClusterScopeResult(scope_id=scope_id, graphs_by_language=dict(graphs))
-        if scope.is_leaf:
+        opened = opened or self._open(scope_id, units, baseline)
+        if opened is None:
             return result
-        partition = replay(units, scope)
-        if baseline is not None:
-            partition = self._admit_new_scopes(scope, units, partition, baseline)
-            self._retire_empty_rules(scope, partition)
-            if not is_root(scope_id) and sum(1 for rule in scope.rules if partition.size(rule.component_id)) < 2:
-                # A split is two parts or more; one left after an update is no split, so the box closes.
-                self.spec.set_scope(ScopeSpec(scope_id, rung=LEAF, leaf_reason="one part left after an update"))
-                for rule in scope.rules:
-                    self._drop_scopes_below(rule.component_id)
-                return result
+        scope, partition = opened
         result.leaf_clusters_by_language = self._leaf_clusters(graphs)
         leaf_by_unit = {
             file_path: cluster_id
@@ -240,16 +234,41 @@ class ClusteringService:
         for group in result.groups:
             child_graphs = self._induced_graphs(partition.members.get(group.group_id, []), graphs)
             child_units = units_from_graphs(child_graphs, self._repo_dir)
-            child = self._scope_rules(group.group_id, child_units)
-            group.expandable = not child.is_leaf and bool(child_units)
-            if not group.expandable or depth >= max_depth:
+            child = self._open(group.group_id, child_units, baseline) if child_units else None
+            group.expandable = child is not None
+            if child is None or depth >= max_depth:
                 continue
             children = self._materialize(
-                child_graphs, child_units, group.group_id, depth + 1, max_depth, baseline=baseline
+                child_graphs, child_units, group.group_id, depth + 1, max_depth, baseline=baseline, opened=child
             )
             group.expandable = bool(children.groups)
             group.children = children if children.groups else None
         return result
+
+    def _open(
+        self, scope_id: ScopeId, units: list[Unit], baseline: _Baseline | None
+    ) -> tuple[ScopeSpec, Partition] | None:
+        """The scope's rules and where they place ``units``; ``None`` for a closed box.
+
+        A box is closed when its spec calls it a leaf, or when its split places the units in fewer
+        than two parts: a split is two parts or more. Files deleted since the split was drawn
+        leave it with one, whichever path reads it (an update, an expand on demand, a parent
+        checking whether a child opens), and the box then closes for good. Incremental runs never
+        draft a scope again, so a closed box does not reopen and a leaf does not split as it grows.
+        """
+        scope = self._scope_rules(scope_id, units)
+        if scope.is_leaf:
+            return None
+        partition = replay(units, scope)
+        if baseline is not None:
+            partition = self._admit_new_scopes(scope, units, partition, baseline)
+            self._retire_empty_rules(scope, partition)
+        if not is_root(scope_id) and sum(1 for rule in scope.rules if partition.size(rule.component_id)) < 2:
+            self.spec.set_scope(ScopeSpec(scope_id, rung=LEAF, leaf_reason="one part left after an update"))
+            for rule in scope.rules:
+                self._drop_scopes_below(rule.component_id)
+            return None
+        return scope, partition
 
     def _scope_units(self, units: list[Unit], scope_id: ScopeId) -> list[Unit]:
         """The units a scope holds: every unit at the root, else its rule's members in the parent's replay."""
@@ -345,14 +364,20 @@ class ClusteringService:
     ) -> Partition:
         """A split of files by name, calls or one box per file owns files, not folders: a new file
         joins the child it shares the most links with, which records its key; one with no link
-        joins the loose files."""
-        fresh = [unit for unit in partition.unplaced if baseline.is_new(unit)]
+        joins the loose files.
+
+        Why every new file no key claims, and not only the unplaced ones: once the loose files
+        exist, their fallback catches each later new file before its links are read.
+        """
+        fresh = [unit for unit in units if baseline.is_new(unit) and partition.placed_by.get(unit.unit_id) != PREFIX]
         if not fresh:
             return partition
         rules = list(scope.rules)
+        named = [index for index, rule in enumerate(rules) if not rule.is_fallback_only]
         for unit in fresh:
-            index = follow([unit], [partition.members.get(rule.component_id, []) for rule in rules], self._links)
-            if index is not None:
+            found = follow([unit], [partition.members.get(rules[i].component_id, []) for i in named], self._links)
+            if found is not None:
+                index = named[found]
                 rules[index] = replace(rules[index], prefixes=rules[index].prefixes + (unit.key,))
         scope.rules[:] = rules
         partition = replay(units, scope)

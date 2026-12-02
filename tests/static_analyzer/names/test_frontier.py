@@ -116,17 +116,24 @@ class TestThresholds:
         assert "box:top/big" not in keys(stepped) and "box:top/big/alpha" in keys(stepped)
 
     def test_a_node_is_layered_at_the_role_share_and_not_below_it(self):
-        def layout(role_units: int, feature_units: int) -> dict[str, list[str]]:
+        """Six files in layers, Orders and Basket recurring in each: the features are the boxes at
+        6 of 10 files, the layers and Billing at 6 of 11."""
+
+        def layout(feature_units: int) -> dict[str, list[str]]:
             out = {
-                f"X/{layer}/Thing/{i}.cs": [f"X.{layer}.Thing.T{i}"]
+                f"X/{layer}/{feature}/T.cs": [f"X.{layer}.{feature}.T"]
                 for layer in ("Api", "Domain", "Infrastructure")
-                for i in range(role_units)
+                for feature in ("Orders", "Basket")
             }
             out |= {f"X/Billing/{i}.cs": [f"X.Billing.B{i}"] for i in range(feature_units)}
             return out
 
-        layered = walk(Trie(units_from_layout(layout(2, 4), "csharp")))
-        plain = walk(Trie(units_from_layout(layout(2, 5), "csharp")))
+        layered = walk(Trie(units_from_layout(layout(4), "csharp")))
+        assert sorted(c.key for c in layered if c.kind == FEATURE) == ["feature:X:basket", "feature:X:order"]
+        assert not any(c.kind == BOX for c in layered)
+        plain = walk(Trie(units_from_layout(layout(5), "csharp")))
+        assert not any(c.kind == FEATURE for c in plain)
+        assert sorted(keys(plain)) == ["box:X/Api", "box:X/Billing", "box:X/Domain", "box:X/Infrastructure"]
         assert 6 / 10 >= ROLE_SHARE > 6 / 11
 
     def test_a_child_is_stepped_through_at_nearly_all_and_boxed_below_it(self):

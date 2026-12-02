@@ -14,7 +14,7 @@ from infra.clustering_ids import ROOT_SCOPE_ID
 from static_analyzer.clustering.names.frontier import BOX, FILE, LOOSE, RESIDUAL, Candidate, walk
 from static_analyzer.clustering.names.inventory import Trie, Unit, common_prefix
 from static_analyzer.clustering.names.replay import replay
-from static_analyzer.clustering.names.spec import FILES, FRONTIER, LEAF, ComponentRule, Prefix, ScopeSpec
+from static_analyzer.clustering.names.spec import FILES, FRONTIER, LEAF, ComponentRule, ScopeSpec
 from static_analyzer.clustering.names.tokens import (
     ROLE_WORDS,
     distinctive_word,
@@ -95,7 +95,7 @@ def _kinship(candidates: Sequence[Candidate]) -> list[CandidateGroup]:
     by_word: dict[str, list[Candidate]] = {}
     solo: list[Candidate] = []
     for candidate in candidates:
-        word = distinctive_word(candidate.label, ROLE_WORDS, ubiquitous) if candidate.label else ""
+        word = distinctive_word(candidate.label, ubiquitous) if candidate.label else ""
         if word:
             by_word.setdefault(word, []).append(candidate)
         else:
@@ -314,11 +314,12 @@ def candidate_name(candidate: Candidate) -> str:
 def draft_root(units: Sequence[Unit], links: Links) -> ScopeSpec:
     """The top level's rules: the directory frontier, else the files, else the frontier as one box."""
     frontier = _frontier_rules(units, links)
-    for rung, rules in ((FRONTIER, frontier), (FILES, _file_rules(units, links))):
-        settled = _settle(units, rules, rung, guard=rung != FRONTIER)
-        if settled is not None:
-            return settled
-    settled = _settle(units, frontier, FRONTIER, guard=False, min_rules=1) if units else None
+    settled = _settle(units, frontier, FRONTIER, guard=False)
+    if settled is None:
+        # Only now: the files' fold weighs every pair of files, quadratic in the repository.
+        settled = _settle(units, _file_rules(units, links), FILES, guard=True)
+    if settled is None and units:
+        settled = _settle(units, frontier, FRONTIER, guard=False, min_rules=1)
     return settled or ScopeSpec(ROOT_SCOPE_ID, rung=LEAF, leaf_reason=f"nothing splits {len(units)} units")
 
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from static_analyzer.clustering.names.inventory import Trie, TrieNode
 from static_analyzer.clustering.names.spec import Prefix
-from static_analyzer.clustering.names.tokens import ROLE_WORDS, distinctive_word, is_role_named, stems, ubiquitous_words
+from static_analyzer.clustering.names.tokens import distinctive_word, is_role_named, stems, ubiquitous_words
 
 NEARLY_ALL = 0.8
 """A child holding this share of its parent is stepped through whatever it is called: ``src``,
@@ -63,7 +63,7 @@ def _visit(node: TrieNode, out: list[Candidate]) -> None:
         return
     ubiquitous = ubiquitous_words(name for name, _ in children)
     stepped = {name for name, child in children if child.count >= NEARLY_ALL * node.count}
-    role_children = [child for name, child in children if is_role_named(name, ROLE_WORDS, ubiquitous)]
+    role_children = [child for name, child in children if is_role_named(name, ubiquitous)]
     role_units = sum(child.count for child in role_children)
     if not stepped and len(role_children) >= MIN_LAYERS and node.count and role_units / node.count >= ROLE_SHARE:
         _layered(node, ubiquitous, out)
@@ -151,7 +151,7 @@ def _feature_directories(node: TrieNode, ubiquitous: frozenset[str]) -> list[tup
     """
     found: list[tuple[str, TrieNode]] = []
     for name, child in sorted(node.children.items()):
-        if is_role_named(name, ROLE_WORDS, ubiquitous):
+        if is_role_named(name, ubiquitous):
             found.extend(_feature_directories(child, ubiquitous))
         else:
             found.append((name, child))
@@ -171,7 +171,7 @@ def _loose(node: TrieNode) -> Candidate:
 def _feature_stem(name: str, ubiquitous: frozenset[str]) -> str:
     """The word a directory is about: its first word that is neither a role nor the product's name."""
     words = stems(name)
-    return distinctive_word(name, ROLE_WORDS, ubiquitous) or (words[0] if words else name.casefold())
+    return distinctive_word(name, ubiquitous) or (words[0] if words else name.casefold())
 
 
 def _dotted(path: Prefix) -> str:

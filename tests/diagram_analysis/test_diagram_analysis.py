@@ -1093,17 +1093,27 @@ class TestDiagramGenerator(unittest.TestCase):
         )
         graph = CallGraph(language="python")
         graph.add_node(Node("pkg.persisted.run", NodeType.FUNCTION, str(self.repo_location / "persisted.py"), 1, 4))
+        graph.add_node(Node("pkg.helper.run", NodeType.FUNCTION, str(self.repo_location / "helper.py"), 1, 4))
         graph.add_node(Node("pkg.other.run", NodeType.FUNCTION, str(self.repo_location / "other.py"), 1, 4))
         gen.static_analysis = StaticAnalysisResults()
         gen.static_analysis.add_cfg(Language.PYTHON, graph)
-        # The service replays from the root down, so the spec carries the root that places persisted.py in 2.
-        # Both files sit at the repository root, so a rule owns one by its file key, as the files rung does.
+        # The service replays from the root down, so the spec carries the root that places persisted.py
+        # and helper.py in 2. The files sit at the repository root, so a rule owns one by its file key, as
+        # the files rung does; 2 splits into one box per file, a split being two parts or more.
+        persisted, helper = ("persisted.py",), ("helper.py",)
         gen.tree_spec = TreeSpec(
             scopes={
                 ROOT_SCOPE_ID: ScopeSpec(
-                    ROOT_SCOPE_ID, [ComponentRule("2", "Persisted", prefixes=(("persisted.py",),))], rung="files"
+                    ROOT_SCOPE_ID, [ComponentRule("2", "Persisted", prefixes=(persisted, helper))], rung="files"
                 ),
-                "2": ScopeSpec("2", [ComponentRule("2.1", "Persisted", prefixes=(("persisted.py",),))], rung="files"),
+                "2": ScopeSpec(
+                    "2",
+                    [
+                        ComponentRule("2.1", "Persisted", prefixes=(persisted,)),
+                        ComponentRule("2.2", "Helper", prefixes=(helper,)),
+                    ],
+                    rung="files",
+                ),
             }
         )
         component = Component(
@@ -1129,8 +1139,8 @@ class TestDiagramGenerator(unittest.TestCase):
         scope = gen._build_component_scope(component, hierarchy_depth=4)
 
         self.assertEqual(scope.scope_id, "2")
-        self.assertEqual(set(scope.graphs_by_language["python"].nodes), {"pkg.persisted.run"})
-        self.assertEqual([group.group_id for group in scope.groups], ["2.1"])
+        self.assertEqual(set(scope.graphs_by_language["python"].nodes), {"pkg.persisted.run", "pkg.helper.run"})
+        self.assertEqual([group.group_id for group in scope.groups], ["2.1", "2.2"])
 
     def test_build_component_scope_reports_a_leaf_by_decision(self):
         gen = DiagramGenerator(
