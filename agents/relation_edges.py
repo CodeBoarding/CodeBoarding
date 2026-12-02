@@ -3,14 +3,11 @@
 from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING
 
 from agents.agent_responses import AnalysisInsights, Relation, RelationEdge, SourceCodeReference
 from infra.clustering_ids import is_self_or_descendant
 from infra.repo_utils.path_utils import normalize_repo_path
-
-if TYPE_CHECKING:
-    from static_analyzer.cfg.call_graph import CallGraph
+from static_analyzer.cfg.call_graph import CallGraph
 
 _NO_NAME_OVERRIDES: Mapping[str, str] = MappingProxyType({})
 
@@ -18,7 +15,7 @@ _NO_NAME_OVERRIDES: Mapping[str, str] = MappingProxyType({})
 class CfgCallLookup:
     """Call and symbol lookups across every language CFG, aliases resolved by the graph."""
 
-    def __init__(self, cfgs: Iterable["CallGraph"]):
+    def __init__(self, cfgs: Iterable[CallGraph]):
         self._cfgs = tuple(cfgs)
 
     def live_calls(self, source_name: str, target_name: str) -> list[RelationEdge]:
