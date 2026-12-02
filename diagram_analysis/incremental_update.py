@@ -19,7 +19,7 @@ from agents.component_ownership import ComponentOwnershipIndex
 from agents.content_hash import SourceCache
 from agents.file_index_models import FileMethodGroup, MethodEntry
 from agents.incremental_results import ScopeRelationContext, ScopeUpdateResult
-from agents.relation_edges import index_relation_endpoints, preserve_unchanged_relations
+from agents.relation_edges import CfgCallLookup, index_relation_endpoints, preserve_unchanged_relations
 from agents.scope_ids import ROOT_SCOPE_ID
 from infra.clustering_ids import CodeBoardingClusterIds
 from diagram_analysis.file_index import build_file_methods_from_nodes, build_files_index
@@ -305,18 +305,7 @@ class IncrementalUpdater:
                 )
             }
             commit_changed = changed_component_ids | (set(context.changed_ids) - live_ids)
-            cfgs = self.static_analysis.available_cfgs().values()
-
-            def has_call(source_name: str, target_name: str) -> bool:
-                # Two aliases of one node resolve to a self-call, which backs no relation.
-                for cfg in cfgs:
-                    edge = cfg.get_edge(source_name, target_name)
-                    if edge is not None and edge.get_source() != edge.get_destination():
-                        return True
-                return False
-
-            def has_symbol(name: str) -> bool:
-                return any(cfg.has_node(name) for cfg in cfgs)
+            cfg_lookup = CfgCallLookup(self.static_analysis.available_cfgs().values())
 
             for relation in scope.components_relations:
                 # Carry the baseline forward when regenerated component ids changed but names did not.
@@ -330,10 +319,10 @@ class IncrementalUpdater:
                 baseline_by_pair,
                 commit_changed,
                 live_ids,
-                has_call,
+                cfg_lookup.has_call,
                 changed_members,
                 gated_members,
-                has_symbol=has_symbol,
+                has_symbol=cfg_lookup.has_symbol,
                 owner_of=ComponentOwnershipIndex.from_analysis(scope).owner_of,
             )
             # Preservation runs after the grounding filters and re-injects baseline edges, so

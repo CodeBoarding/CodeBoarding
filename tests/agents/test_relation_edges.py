@@ -2,7 +2,14 @@ from pathlib import Path
 
 from agents.agent_responses import AnalysisInsights, Relation, RelationEdge, SourceCodeReference
 from agents.file_index_models import FileEntry, MethodEntry
-from agents.relation_edges import _edge_touches_changed_method, index_relation_endpoints, refresh_edges_from_calls
+from agents.relation_edges import (
+    CfgCallLookup,
+    _edge_touches_changed_method,
+    index_relation_endpoints,
+    refresh_edges_from_calls,
+)
+from static_analyzer.cfg.call_graph import CallGraph
+from static_analyzer.node import Node
 from static_analyzer.config import NodeType
 
 
@@ -157,3 +164,21 @@ def _located_edge(source_file: str, target_file: str, line: int) -> RelationEdge
             reference_end_line=line,
         ),
     )
+
+
+def test_cfg_call_lookup_resolves_aliases_and_ignores_self_calls():
+    cfg = CallGraph(language="cpp")
+    cfg.add_node(Node("ns.Engine.run", NodeType.FUNCTION, "engine.cpp", 1, 5))
+    cfg.add_node(Node("ns.Parser.parse", NodeType.FUNCTION, "parser.cpp", 1, 5))
+    cfg.add_node(Node("Parser.parse", NodeType.FUNCTION, "parser.cpp", 1, 5))
+    cfg.add_edge("ns.Engine.run", "Parser.parse")
+    cfg.add_edge("ns.Parser.parse", "Parser.parse")
+    lookup = CfgCallLookup([cfg])
+
+    assert lookup.has_call("ns.Engine.run", "Parser.parse")
+    assert [edge.target.qualified_name for edge in lookup.live_calls("ns.Engine.run", "ns.Parser.parse")] == [
+        "ns.Parser.parse"
+    ]
+    assert not lookup.has_call("ns.Parser.parse", "Parser.parse")
+    assert lookup.has_symbol("Parser.parse")
+    assert not lookup.has_symbol("missing.symbol")

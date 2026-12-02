@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from agents.agent_responses import AnalysisInsights, RelationCallSite, RelationEdge, SourceCodeReference
+from agents.relation_edges import CfgCallLookup
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.config import LANGUAGE_EXTENSIONS, Language
 from static_analyzer.internal_references import qualified_symbol_parts
@@ -259,15 +260,13 @@ class StaticReferenceResolver:
         """Return true when a CFG holds a non-self call from source to target, aliases included."""
         if not source_name or not target_name:
             return False
+        cfgs = []
         for lang in self.static_analysis.get_languages():
             try:
-                cfg = self.static_analysis.get_cfg(lang)
+                cfgs.append(self.static_analysis.get_cfg(lang))
             except ValueError:
                 continue
-            static_edge = cfg.get_edge(source_name, target_name)
-            if static_edge is not None and static_edge.get_source() != static_edge.get_destination():
-                return True
-        return False
+        return CfgCallLookup(cfgs).has_call(source_name, target_name)
 
     def reference_file_exists(self, reference_file: str) -> bool:
         """Return true for absolute paths or paths relative to the analyzed repo."""

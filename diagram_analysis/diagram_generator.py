@@ -19,7 +19,6 @@ from agents.agent_responses import (
     AnalysisInsights,
     Component,
     Relation,
-    RelationEdge,
     SourceCodeReference,
 )
 from agents.component_ownership import ComponentOwnershipIndex
@@ -33,6 +32,7 @@ from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
 from agents.llm_config import initialize_agent_llm
 from agents.llm_errors import LLMAuthError, LLMQuotaError, is_quota_exhausted, llm_failure_properties
 from agents.relation_edges import (
+    CfgCallLookup,
     index_relation_endpoints,
     preserve_unchanged_relations,
     prune_ungrounded_edges,
@@ -1485,38 +1485,26 @@ class DiagramGenerator:
             }
             live_ids = set(live_names)
 
-            def live_calls(source_name: str, target_name: str) -> list[RelationEdge]:
-                return [
-                    RelationEdge.from_edge(edge)
-                    for cfg in cfg_graphs.values()
-                    if (edge := cfg.get_edge(source_name, target_name)) is not None
-                    and edge.get_source() != edge.get_destination()
-                ]
-
-            def has_call(source_name: str, target_name: str) -> bool:
-                return bool(live_calls(source_name, target_name))
-
-            def has_symbol(name: str) -> bool:
-                return any(cfg.has_node(name) for cfg in cfg_graphs.values())
+            cfg_lookup = CfgCallLookup(cfg_graphs.values())
 
             global_relations = preserve_unchanged_relations(
                 global_relations,
                 self._baseline_global_relations,
                 changed_ids,
                 live_ids,
-                has_call,
+                cfg_lookup.has_call,
                 self._changed_members,
                 # Same rule as the per-scope path: a change outside any member body
                 # (an import binding, say) may move calls the member set cannot see.
                 gated_members=set() if self._changed_unattributed_files else self._changed_members,
-                has_symbol=has_symbol,
+                has_symbol=cfg_lookup.has_symbol,
                 owner_of=ownership.owner_of,
                 live_names=live_names,
             )
             # Same reason as the per-scope path: preservation re-injects baseline edges after
             # the grounding filters ran, so the assembled list is filtered once more.
             global_relations = prune_ungrounded_edges(
-                refresh_edges_from_calls(global_relations, live_calls, self.repo_location),
+                refresh_edges_from_calls(global_relations, cfg_lookup.live_calls, self.repo_location),
                 ownership.owner_of,
                 StaticReferenceResolver(self.repo_location, self.static_analysis).keep_relation_edge,
                 self._changed_members,

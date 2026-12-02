@@ -1,14 +1,40 @@
 """Merge component relations and index their source endpoints."""
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 from agents.agent_responses import AnalysisInsights, Relation, RelationEdge, SourceCodeReference
 from infra.clustering_ids import is_self_or_descendant
 from infra.repo_utils.path_utils import normalize_repo_path
 
+if TYPE_CHECKING:
+    from static_analyzer.cfg.call_graph import CallGraph
+
 _NO_NAME_OVERRIDES: Mapping[str, str] = MappingProxyType({})
+
+
+class CfgCallLookup:
+    """Call and symbol lookups across every language CFG, aliases resolved by the graph."""
+
+    def __init__(self, cfgs: Iterable["CallGraph"]):
+        self._cfgs = tuple(cfgs)
+
+    def live_calls(self, source_name: str, target_name: str) -> list[RelationEdge]:
+        """The CFG calls from source to target. Two aliases of one node make a self-call, which backs nothing."""
+        return [
+            RelationEdge.from_edge(edge)
+            for cfg in self._cfgs
+            if (edge := cfg.get_edge(source_name, target_name)) is not None
+            and edge.get_source() != edge.get_destination()
+        ]
+
+    def has_call(self, source_name: str, target_name: str) -> bool:
+        return bool(self.live_calls(source_name, target_name))
+
+    def has_symbol(self, name: str) -> bool:
+        return any(cfg.has_node(name) for cfg in self._cfgs)
 
 
 def append_or_merge_relation(
