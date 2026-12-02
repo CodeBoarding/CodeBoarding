@@ -238,11 +238,9 @@ class StaticReferenceResolver:
         return f"{node.fully_qualified_name}:{node.file_path}:{node.line_start}:{node.line_end}"
 
     def keep_relation_edge(self, edge: RelationEdge) -> bool:
-        """Keep relation edges with at least one real, non-self endpoint.
+        """Keep relation edges with at least one real, non-self endpoint, or a matching CFG call.
 
-        A C++ CFG edge can name an alias or a display[usr] key that the reference
-        list does not store, so an edge the references reject is still kept when
-        the CFG holds that exact call between two different symbols.
+        Why: C++ CFG edges can name aliases or display[usr] keys the reference list does not store.
         """
         source_node = self.resolve_node(edge.source)
         target_node = self.resolve_node(edge.target)
