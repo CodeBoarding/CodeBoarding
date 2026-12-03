@@ -919,10 +919,8 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         self.assertEqual(wording, {("1", "2"): "x calls y", ("3", "2"): "a calls b"})
 
     def test_new_static_call_keeps_fresh_wording_over_an_edgeless_baseline(self):
-        # The baseline pair carried only queue/config evidence, and the repartition filed a new
-        # static call under the same ids. The gate holds an unrelated co-owned edit and neither
-        # call endpoint, so the old condition passed on the empty baseline backing set alone
-        # and covered the fresh call with the queue wording.
+        # An edgeless baseline (queue/config evidence only) and a live-static-call rebuild are different connections,
+        # so the fresh call keeps its own wording even when the gate holds only an unrelated co-owned edit.
         stale = self._relation("1", "2", "publishes jobs to")
         stale.evidence = "producer.enqueue writes to the jobs queue consumer.handle reads"
         fresh = self._relation("1", "2", "invokes")
