@@ -918,6 +918,67 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         wording = {(relation.src_id, relation.dst_id): relation.relation for relation in kept}
         self.assertEqual(wording, {("1", "2"): "x calls y", ("3", "2"): "a calls b"})
 
+    def test_new_static_call_keeps_fresh_wording_over_an_edgeless_baseline(self):
+        # The baseline pair carried only queue/config evidence, and the repartition filed a new
+        # static call under the same ids. The gate holds an unrelated co-owned edit and neither
+        # call endpoint, so the old condition passed on the empty baseline backing set alone
+        # and covered the fresh call with the queue wording.
+        stale = self._relation("1", "2", "publishes jobs to")
+        stale.evidence = "producer.enqueue writes to the jobs queue consumer.handle reads"
+        fresh = self._relation("1", "2", "invokes")
+        fresh.is_static = True
+        fresh.evidence = "svc.caller invokes svc.callee directly"
+        fresh.all_edges = [RelationEdge(source=_ref("svc.caller"), target=_ref("svc.callee"))]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"2"},
+            {"1", "2"},
+            _live_calls(("svc.caller", "svc.callee")),
+            changed_members={"pkg.unrelated"},
+            gated_members={"pkg.unrelated"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual(
+            [(relation.relation, relation.evidence) for relation in kept],
+            [("invokes", "svc.caller invokes svc.callee directly")],
+        )
+        self.assertEqual(
+            [(edge.source.qualified_name, edge.target.qualified_name) for edge in kept[0].all_edges],
+            [("svc.caller", "svc.callee")],
+        )
+
+    def test_edgeless_rebuild_keeps_fresh_wording_over_a_calling_baseline(self):
+        # The reverse mix: the baseline pair was call-backed and the rebuild left the pair with
+        # runtime evidence only. One side edgeless and the other calling is a changed
+        # connection, so the fresh evidence is the honest wording even though no gated name
+        # touched the baseline calls.
+        stale = self._relation("1", "2", "calls")
+        stale.is_static = True
+        stale.all_edges = [RelationEdge(source=_ref("svc.caller"), target=_ref("svc.callee"))]
+        fresh = self._relation("1", "2", "dispatches to")
+        fresh.evidence = "Routes requests through a configured endpoint."
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"2"},
+            {"1", "2"},
+            _live_calls(("svc.caller", "svc.callee")),
+            changed_members={"pkg.unrelated"},
+            gated_members={"pkg.unrelated"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual(
+            [(relation.relation, relation.evidence) for relation in kept],
+            [("dispatches to", "Routes requests through a configured endpoint.")],
+        )
+
     def test_baseline_whose_backing_names_changed_stays_dropped_when_rebuild_misses_it(self):
         stale = self._relation("1", "2", "baseline wording")
         stale.all_edges = [RelationEdge(source=_ref("pkg.changed"), target=_ref("pkg.callee"))]

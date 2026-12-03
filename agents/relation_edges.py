@@ -520,7 +520,7 @@ def preserve_unchanged_relations(
         # The member gate only vouches for the names it saw. A repartition can reuse the
         # component pair for different calls, so the wording carries over only while the
         # rebuilt pair is still backed by the baseline's calls.
-        pair_untouched = pair_untouched_by_change(relation, gated_members, previous) and _same_backing_or_edgeless(
+        pair_untouched = pair_untouched_by_change(relation, gated_members, previous) and _same_backing_calls(
             relation, previous
         )
         pair_has_edges = bool(relation.all_edges or relation.key_edges or previous.all_edges or previous.key_edges)
@@ -572,11 +572,13 @@ def _untouched_baseline_matches(
     return [(pair, previous) for pair, previous in baseline_by_backing.get(frozenset(backing), []) if pair != own_pair]
 
 
-def _same_backing_or_edgeless(rebuilt: Relation, previous: Relation) -> bool:
-    """False when both relations have backing calls and those calls differ."""
-    rebuilt_edges = _backing_edge_pairs(rebuilt)
-    previous_edges = _backing_edge_pairs(previous)
-    return not (rebuilt_edges and previous_edges) or rebuilt_edges == previous_edges
+def _same_backing_calls(rebuilt: Relation, previous: Relation) -> bool:
+    """True when the rebuilt pair is backed by the same calls as the baseline, both empty counting as equal.
+
+    Why: one side edgeless and the other calling is a changed connection, not a re-wording, so
+    the baseline wording must not cover it.
+    """
+    return _backing_edge_pairs(rebuilt) == _backing_edge_pairs(previous)
 
 
 def _with_live_names(relation: Relation, live_names: Mapping[str, str]) -> Relation:
