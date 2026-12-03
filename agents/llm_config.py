@@ -377,6 +377,9 @@ def _initialize_llm(
     if _model_accepts_temperature(model_name):
         kwargs["temperature"] = config.agent_temperature
     kwargs.update(config.get_resolved_extra_args())
+    if name == "anthropic" and ("5-5" in model_name.lower() or "5.5" in model_name.lower()):
+        # Anthropic 5.5 models reject thinking.type="disabled"; use adaptive thinking.
+        kwargs["thinking"] = {"type": "adaptive"}
 
     # ChatBedrockConverse and ChatOllama take no api_key kwarg; their SDKs read
     # AWS_BEARER_TOKEN_BEDROCK / OLLAMA_API_KEY from the environment directly.
