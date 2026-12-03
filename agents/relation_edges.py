@@ -239,13 +239,19 @@ def refresh_edges_from_calls(
             normalize_repo_path(edge.target.reference_file or "", repo_dir),
         )
 
+    def names(edge: RelationEdge) -> tuple[str, str]:
+        return (edge.source.qualified_name, edge.target.qualified_name)
+
     def refresh(edge: RelationEdge) -> RelationEdge:
-        calls = live_calls(edge.source.qualified_name, edge.target.qualified_name)
+        calls = live_calls(*names(edge))
         if not calls:
             return edge
         # A lone call with the same names is this edge's call even after its definition moved
         # files. Among several (one per language CFG) only a file match is safe to copy from.
-        call = next((call for call in calls if files(call) == files(edge)), calls[0] if len(calls) == 1 else None)
+        # A lone call reached only through an alias (another language's display[usr] key)
+        # is not, since its files would not index this edge's names.
+        lone = calls[0] if len(calls) == 1 and names(calls[0]) == names(edge) else None
+        call = next((call for call in calls if files(call) == files(edge)), lone)
         if call is None:
             return edge
         return edge.model_copy(

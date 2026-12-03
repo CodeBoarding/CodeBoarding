@@ -202,3 +202,39 @@ def test_refresh_keeps_edge_when_several_calls_match_none_of_its_files(tmp_path)
 
     assert refreshed[0].all_edges == [edge]
     assert refreshed[0].key_edges == [edge]
+
+
+def test_refresh_ignores_a_lone_call_reached_through_another_languages_alias(tmp_path):
+    # The Python call is gone, but pkg.caller still resolves to a C++ pkg.caller[usr] call.
+    # Copying its C++ files onto the Python names would cite a symbol no file indexes.
+    edge = RelationEdge(
+        source=SourceCodeReference(qualified_name="pkg.caller", reference_file="pkg.py", reference_start_line=1),
+        target=SourceCodeReference(qualified_name="pkg.callee", reference_file="pkg.py", reference_start_line=5),
+    )
+    relation = Relation(relation="calls", src_name="A", dst_name="B", all_edges=[edge], key_edges=[edge])
+    cpp_call = RelationEdge(
+        source=SourceCodeReference(qualified_name="pkg.caller[usr]", reference_file="pkg.cpp", reference_start_line=40),
+        target=SourceCodeReference(qualified_name="pkg.callee[usr]", reference_file="pkg.cpp", reference_start_line=50),
+    )
+
+    [refreshed] = refresh_edges_from_calls([relation], lambda _s, _t: [cpp_call], tmp_path)
+
+    assert refreshed.all_edges == [edge]
+    assert refreshed.key_edges == [edge]
+
+
+def test_refresh_follows_a_lone_same_named_call_to_its_new_file(tmp_path):
+    edge = RelationEdge(
+        source=SourceCodeReference(qualified_name="pkg.caller", reference_file="old.py", reference_start_line=1),
+        target=SourceCodeReference(qualified_name="pkg.callee", reference_file="old.py", reference_start_line=5),
+    )
+    relation = Relation(relation="calls", src_name="A", dst_name="B", all_edges=[edge])
+    moved_call = RelationEdge(
+        source=SourceCodeReference(qualified_name="pkg.caller", reference_file="new.py", reference_start_line=40),
+        target=SourceCodeReference(qualified_name="pkg.callee", reference_file="new.py", reference_start_line=50),
+    )
+
+    [refreshed] = refresh_edges_from_calls([relation], lambda _s, _t: [moved_call], tmp_path)
+
+    assert refreshed.all_edges[0].source.reference_file == "new.py"
+    assert refreshed.all_edges[0].source.reference_start_line == 40
