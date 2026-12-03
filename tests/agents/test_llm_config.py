@@ -13,6 +13,7 @@ from agents.llm_config import (
     LLM_PROVIDER_ENV_VARS,
     LLMConfigError,
     MONITORING_CALLBACK,
+    _initialize_llm,
     _model_accepts_temperature,
     get_current_agent_context_window,
     get_current_prompt_profile,
@@ -226,8 +227,6 @@ class TestProviderSelection:
             assert extra_args["thinking"] == {"type": "disabled"}
 
     def test_anthropic_55_models_use_adaptive_thinking(self):
-        from agents.llm_config import _initialize_llm
-
         with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test"}, clear=True):
             with patch.object(LLM_PROVIDERS["anthropic"], "chat_class") as mock_chat:
                 _initialize_llm("claude-opus-5-5")
