@@ -573,11 +573,7 @@ def _untouched_baseline_matches(
 
 
 def _same_backing_calls(rebuilt: Relation, previous: Relation) -> bool:
-    """True when the rebuilt pair is backed by the same calls as the baseline, both empty counting as equal.
-
-    Why: one side edgeless and the other calling is a changed connection, not a re-wording, so
-    the baseline wording must not cover it.
-    """
+    """True when the rebuilt pair is backed by the same calls as the baseline, both empty counting as equal."""
     return _backing_edge_pairs(rebuilt) == _backing_edge_pairs(previous)
 
 
