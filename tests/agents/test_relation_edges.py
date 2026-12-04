@@ -113,13 +113,6 @@ def test_index_relation_endpoints_does_not_invent_unknown_method_kinds() -> None
 # A call lives in its source method's body, so only the source can create or remove it.
 
 
-def _changed_edge(source: str, target: str) -> RelationEdge:
-    return RelationEdge(
-        source=SourceCodeReference(qualified_name=source),
-        target=SourceCodeReference(qualified_name=target),
-    )
-
-
 def test_an_edited_caller_can_account_for_the_call() -> None:
     assert _edge_touches_changed_method(_changed_edge("pkg.caller", "pkg.callee"), {"pkg.caller"})
 
@@ -152,20 +145,6 @@ def test_refresh_takes_the_call_from_the_edges_own_files() -> None:
 
     assert refreshed.all_edges[0].source.reference_file == "/repo/pkg.go"
     assert refreshed.all_edges[0].source.reference_start_line == 20
-
-
-def _located_edge(source_file: str, target_file: str, line: int) -> RelationEdge:
-    return RelationEdge(
-        source=SourceCodeReference(
-            qualified_name="pkg.caller", reference_file=source_file, reference_start_line=line, reference_end_line=line
-        ),
-        target=SourceCodeReference(
-            qualified_name="other.target",
-            reference_file=target_file,
-            reference_start_line=line,
-            reference_end_line=line,
-        ),
-    )
 
 
 def test_cfg_call_lookup_resolves_aliases_and_ignores_self_calls():
@@ -278,3 +257,24 @@ def test_rebind_keeps_an_exactly_indexed_name_and_an_ambiguous_one():
     [rebound] = rebind_edges_to_indexed_names([relation], ownership.indexed_name)
 
     assert rebound.all_edges == [edge]
+
+
+def _changed_edge(source: str, target: str) -> RelationEdge:
+    return RelationEdge(
+        source=SourceCodeReference(qualified_name=source),
+        target=SourceCodeReference(qualified_name=target),
+    )
+
+
+def _located_edge(source_file: str, target_file: str, line: int) -> RelationEdge:
+    return RelationEdge(
+        source=SourceCodeReference(
+            qualified_name="pkg.caller", reference_file=source_file, reference_start_line=line, reference_end_line=line
+        ),
+        target=SourceCodeReference(
+            qualified_name="other.target",
+            reference_file=target_file,
+            reference_start_line=line,
+            reference_end_line=line,
+        ),
+    )
