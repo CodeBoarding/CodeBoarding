@@ -171,7 +171,7 @@ class TestFullHierarchy(unittest.TestCase):
         csharp.add_reference_edge(ReferenceEdge("B", "B.Run()", EdgeKind.CONTAINS))
         self.assertEqual(unit_links({"csharp": csharp}), {(str(REPO / "a.cs"), str(REPO / "b.cs")): 2})
 
-    def test_a_rule_whose_units_own_no_callable_or_class_is_not_drawn(self):
+    def test_a_part_whose_units_own_no_callable_or_class_is_not_drawn_but_its_files_stay(self):
         layout = eshop() | {f"src/Assets/Asset{i}.cs": [f"Assets.asset{i}_var"] for i in range(6)}
         hierarchy = ClusteringService(repo_dir=Path("/repo")).build_full_hierarchy(
             analysis_for(graph("csharp", layout)), max_depth=2
@@ -185,6 +185,55 @@ class TestFullHierarchy(unittest.TestCase):
 
         visit(hierarchy)
         self.assertNotIn("Assets", {group.name for group in hierarchy.groups})
+        placed = {path for group in hierarchy.groups for path in group.file_reasons}
+        self.assertTrue({str(REPO / f"src/Assets/Asset{i}.cs") for i in range(6)} <= placed)
+
+    def test_a_child_holding_no_callable_or_class_joins_the_sibling_it_links_to(self):
+        """eShop's Basket.API: Program.cs is top-level statements only. Its "files in this folder"
+        child would draw nothing, so it joins Grpc/, which it maps, and no file goes missing below."""
+        service, repository = "Basket.API.Grpc.BasketService", "Basket.API.Repositories.RedisRepository"
+        basket = {
+            "src/Basket.API/Grpc/BasketService.cs": [service]
+            + [f"{service}.{m}()" for m in ("Get", "Update", "Delete")],
+            "src/Basket.API/Repositories/RedisRepository.cs": [repository]
+            + [f"{repository}.{m}()" for m in ("Load", "Save", "Remove")],
+            "src/Basket.API/Program.cs": ["Basket.API.app_var"],
+        }
+        layout = {path: names for path, names in eshop().items() if "Basket.API" not in path} | basket
+        edges = [("Basket.API.app_var", f"{service}.Get()")]
+        hierarchy = ClusteringService(repo_dir=Path("/repo")).build_full_hierarchy(
+            analysis_for(graph("csharp", layout, edges)), max_depth=2
+        )
+        box = next(group for group in hierarchy.groups if group.name == "Basket.API")
+        assert box.children is not None
+        self.assertEqual([group.name for group in box.children.groups], ["Grpc/", "Repositories/"])
+        self.assertEqual({path for group in box.children.groups for path in group.file_reasons}, set(box.file_reasons))
+        grpc = box.children.groups[0]
+        self.assertIn("holds no callable or class", grpc.file_reasons[str(REPO / "src/Basket.API/Program.cs")])
+
+    def test_a_box_whose_only_other_part_draws_nothing_stays_closed(self):
+        """One folder beside a Program.cs of top-level statements is no split: the box does not open
+        into a single child that repeats it."""
+        ledger = "Ledger.API.Core.Ledger"
+        layout = {path: names for path, names in eshop().items() if "Basket.API" not in path} | {
+            "src/Ledger.API/Core/Ledger.cs": [ledger] + [f"{ledger}.{m}()" for m in ("Add", "Sum", "Close")],
+            "src/Ledger.API/Core/Entry.cs": ["Ledger.API.Core.Entry"]
+            + [f"Ledger.API.Core.Entry.{m}()" for m in ("A", "B", "C")],
+            "src/Ledger.API/Program.cs": ["Ledger.API.app_var"],
+        }
+        hierarchy = ClusteringService(repo_dir=Path("/repo")).build_full_hierarchy(
+            analysis_for(graph("csharp", layout)), max_depth=3
+        )
+
+        def visit(scope: ClusterScopeResult) -> None:
+            for group in scope.groups:
+                if group.children is not None:
+                    self.assertGreaterEqual(len(group.children.groups), 2, f"{group.group_id} opens into one child")
+                    visit(group.children)
+
+        visit(hierarchy)
+        box = next(group for group in hierarchy.groups if group.name == "Ledger.API")
+        self.assertFalse(box.expandable)
 
     def test_connections_come_from_the_graph(self):
         edges = [("Catalog.API.Model.CatalogType0.Run()", "Ordering.API.Apis.OrderingType0.Run()")]

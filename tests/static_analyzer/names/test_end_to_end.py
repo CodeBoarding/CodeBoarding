@@ -64,9 +64,10 @@ def test_a_two_language_repo_drafts_replays_and_survives_json():
     facts = Facts.of({"python": python, "typescript": typescript}, {})
     spec.set_scope(split_scope(backend.component_id, partition.members[backend.component_id], facts))
     inside = scope_of(spec, backend.component_id)
-    assert inside.is_leaf and inside.leaf_reason.startswith("one part")
+    assert inside.rung == "folders"
+    assert [rule.name for rule in inside.rules] == ["orders/", "catalog/", "files in this folder"]
 
     reloaded = spec.__class__.from_dict(spec.to_dict())
     again = replay(units, scope_of(reloaded, ROOT_SCOPE_ID))
     assert again.assignment == partition.assignment
-    assert scope_of(reloaded, backend.component_id).rung == "leaf"
+    assert scope_of(reloaded, backend.component_id).rules == inside.rules

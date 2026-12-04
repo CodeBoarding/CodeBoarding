@@ -1,5 +1,6 @@
 """Below the top level: the first split a component's own evidence supports, and when none does."""
 
+from dataclasses import replace
 from pathlib import Path
 
 from static_analyzer.clustering.names.replay import replay
@@ -31,7 +32,7 @@ def build(files: dict[str, int], links: dict[tuple[str, str], int] | None = None
     for (caller, called), weight in (links or {}).items():
         callees.setdefault(first[caller], []).extend([first[called]] * weight)
     sorted_callees = {symbol: tuple(sorted(targets)) for symbol, targets in callees.items()}
-    return units, Facts(functions, file_of, sorted_callees, dict(links or {}))
+    return units, Facts(functions, file_of, sorted_callees, dict(links or {}), frozenset(files))
 
 
 def names_of(scope: ScopeSpec) -> list[str]:
@@ -39,27 +40,18 @@ def names_of(scope: ScopeSpec) -> list[str]:
 
 
 class TestWhenAComponentStaysClosed:
-    def test_a_split_with_one_substantial_part_is_not_drawn_however_many_files(self):
-        """Nine files, but one folder holds the code and the other two a function or two each."""
-        units, facts = build(
-            {
-                **{f"retry/core/r{i}.py": 6 for i in range(5)},
-                "retry/opts/o.py": 1,
-                "retry/consts/c.py": 1,
-                "retry/x.py": 1,
-            }
-        )
+    def test_a_split_by_files_with_one_substantial_part_is_not_drawn(self):
+        """One folder, no families, no calls: the fan is one 20-function file and two of 3."""
+        units, facts = build({"lib/engine.py": 20, "lib/opts.py": 3, "lib/consts.py": 3})
         scope = split_scope("1", units, facts)
-        assert scope.is_leaf and scope.leaf_reason.startswith("one part")
+        assert (
+            scope.is_leaf and scope.leaf_reason == "one part: the files split's second-largest child holds 3 functions"
+        )
 
     def test_two_substantial_parts_open_however_few_the_files(self):
-        units, facts = build({"conn/http/h.py": 9, "conn/ws/w.py": 8})
+        units, facts = build({"lib/http.py": 9, "lib/ws.py": 8})
         scope = split_scope("1", units, facts)
-        assert scope.rung == FOLDERS and names_of(scope) == ["http/", "ws/"]
-
-    def test_children_are_weighed_by_functions_so_data_only_folders_stay_closed(self):
-        units, facts = build({f"models/{d}/m{i}.cs": 0 for d in ("account", "manage") for i in range(4)})
-        assert split_scope("1", units, facts).is_leaf
+        assert scope.rung == FILES and names_of(scope) == ["http.py", "ws.py"]
 
     def test_scraps_beside_one_folder_leave_the_other_splits_to_try(self):
         """Two big files in x/ are a fan; a one-function y/ beside them is no folder split."""
@@ -81,6 +73,38 @@ class TestWhenAComponentStaysClosed:
 
 
 class TestFolders:
+    def test_sub_folders_open_however_small_their_parts(self):
+        """eShop's Basket.API: five folders of 1 to 7 functions and a Program.cs. The folders are
+        the authors' structure, so they open though no part reaches ``PART_FUNCTIONS``."""
+        units, facts = build(
+            {
+                "basket/Grpc/BasketService.cs": 7,
+                "basket/Repositories/IBasketRepository.cs": 3,
+                "basket/Repositories/RedisBasketRepository.cs": 4,
+                "basket/Model/BasketItem.cs": 1,
+                "basket/Model/CustomerBasket.cs": 2,
+                "basket/Program.cs": 0,
+            }
+        )
+        scope = split_scope("1", units, facts)
+        assert scope.rung == FOLDERS
+        assert names_of(scope) == ["Grpc/", "Repositories/", "Model/", "files in this folder"]
+
+    def test_one_folder_beside_a_file_with_nothing_to_draw_is_no_folder_split(self):
+        """Polly's Reactive/ beside a Program.cs of top-level statements: one part would draw
+        nothing, so the folder split would be one child; the files split another way instead."""
+        units, facts = build({"app/core/a.py": 10, "app/core/b.py": 10, "app/Program.cs": 0})
+        assert split_scope("1", units, facts).rung == FOLDERS, "with Program.cs drawn, two parts"
+        facts = replace(facts, drawn=facts.drawn - {"app/Program.cs"})
+        scope = split_scope("1", units, facts)
+        assert scope.rung == FILES and not replay(units, scope).unplaced
+
+    def test_data_only_folders_open_though_they_weigh_nothing(self):
+        """Folders of records or DTOs declare no functions; they still open into their folders."""
+        units, facts = build({f"models/{d}/m{i}.cs": 0 for d in ("account", "manage") for i in range(4)})
+        scope = split_scope("1", units, facts)
+        assert scope.rung == FOLDERS and names_of(scope) == ["account/", "manage/"]
+
     def test_sub_folders_are_the_children_and_loose_files_their_own(self):
         units, facts = build(
             {"svc/api/a.py": 10, "svc/api/b.py": 10, "svc/db/c.py": 8, "svc/db/d.py": 8, "svc/main.py": 3}
@@ -126,10 +150,8 @@ class TestGuests:
         assert names_of(with_guest)[: len(alone.rules)] == names_of(alone)
 
     def test_a_guest_cannot_lift_a_child_to_the_size_that_opens_the_split(self):
-        """Own files of 8 and 7 functions stay closed, whatever a one-function guest beside the 7 adds."""
-        units, facts = build(
-            {"svc/a/p.py": 8, "svc/b/q.py": 7, "tools/t.py": 1}, links={("tools/t.py", "svc/b/q.py"): 1}
-        )
+        """A fan of own files of 8 and 7 functions stays closed, whatever a one-function guest beside the 7 adds."""
+        units, facts = build({"svc/p.py": 8, "svc/q.py": 7, "tools/t.py": 1}, links={("tools/t.py", "svc/q.py"): 1})
         scope = split_scope("1", units, facts, guests=(("tools",),))
         assert scope.is_leaf and scope.leaf_reason.startswith("one part")
 
@@ -201,7 +223,7 @@ def test_call_groups_do_not_depend_on_the_order_the_links_were_recorded_in():
     units, facts = build({f"core/{n}.py": 6 for n in names}, links=links)
     shuffled = list(links.items())
     rng.shuffle(shuffled)
-    reordered = Facts(facts.functions, facts.file_of, facts.callees, dict(shuffled))
+    reordered = Facts(facts.functions, facts.file_of, facts.callees, dict(shuffled), facts.drawn)
     assert split_scope("1", units, facts).to_dict() == split_scope("1", units, reordered).to_dict()
 
 

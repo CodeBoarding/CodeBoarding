@@ -50,21 +50,29 @@ files one (markitdown).
 
 ## 4. Below the top level (`split.py`)
 
-Each scope takes the first split below that holds, and draws it only when at least two of
-its children hold `PART_FUNCTIONS` (8) functions; otherwise it stays closed. There is no
-size threshold on the scope itself: a scope of 15 functions or fewer can never show two such
-parts, and a scope of any size that splits into one part and scraps stays whole. A scope no
-split holds for stays closed too. Sizes are always functions, methods and constructors: a
-file holding only types weighs nothing. In C#, Java and TypeScript a folder of interfaces,
-records or DTOs therefore never opens on its own (a `models/` with three sub-folders of 20 type
-files stays one box); the box still opens when such a folder sits beside code.
+Each scope takes the first split below that holds. A split into sub-folders is always drawn:
+the folders are the structure the repository's authors chose, and the one a reader reshapes
+the diagram by, by moving code between them. Any other split is drawn only when at least two of
+its children hold `PART_FUNCTIONS` (8) functions; otherwise the scope stays closed, as does a
+scope no split holds for. There is no size threshold on the scope itself. Sizes are always
+functions, methods and constructors: a file holding only types weighs nothing. That is why the
+size check does not apply to folders: in C#, Java and TypeScript a folder of interfaces, records
+or DTOs declares no functions (and C# properties and fields are not in the graph at all), yet it
+is a part of the code a reader looks for.
 
-| # | Split | Taken when | Rule owns |
-|---|---|---|---|
-| 1 | Sub-folders | two or more children below the folder the files share, not counting one-file folders of ≤ 2 functions (beside a single folder they are no split, and the splits below are tried); a folder with 80% of the functions is opened in place; a one-file folder with ≤ 2 functions joins the sibling it links to most (or the loose files). Labels are the path below the shared folder, so two folders of one name stay apart | folders |
-| 2 | File-name families (first non-role word, or last word; a word every file carries is ignored) | families of two or more files, three on average, holding ≥ 60% of the functions, and calls stay inside them ≥ 0.2 better than random (or, with no telling calls, do not contradict them); the rest is "Other files" | file keys |
-| 3 | Groups of files that call each other (Louvain, seed 0, over the links in a fixed order) | they hold ≥ 75% of the functions and keep calls inside at least 0.2 better than random **and** 0.15 better than the best name split; a file no group takes is its own box | file keys |
-| 4 | One box per file | a folder nothing above explains, with two or more files of more than 2 functions; a file of ≤ 2 functions joins the file it links to most, or "small files" | file keys |
+| # | Split | Taken when | Size check | Rule owns |
+|---|---|---|---|---|
+| 1 | Sub-folders | two or more children below the folder the files share, not counting one-file folders of ≤ 2 functions nor parts whose files declare no function, method or class (beside a single folder they are no split, and the splits below are tried); a folder with 80% of the functions is opened in place; a one-file folder with ≤ 2 functions joins the sibling it links to most (or the loose files). Labels are the path below the shared folder, so two folders of one name stay apart | none | folders |
+| 2 | File-name families (first non-role word, or last word; a word every file carries is ignored) | families of two or more files, three on average, holding ≥ 60% of the functions, and calls stay inside them ≥ 0.2 better than random (or, with no telling calls, do not contradict them); the rest is "Other files" | two children of ≥ 8 functions | file keys |
+| 3 | Groups of files that call each other (Louvain, seed 0, over the links in a fixed order) | they hold ≥ 75% of the functions and keep calls inside at least 0.2 better than random **and** 0.15 better than the best name split; a file no group takes is its own box | two children of ≥ 8 functions | file keys |
+| 4 | One box per file | a folder nothing above explains, with two or more files of more than 2 functions; a file of ≤ 2 functions joins the file it links to most, or "small files" | two children of ≥ 8 functions | file keys |
+
+**A part that would draw nothing.** A child whose files declare no function, method or class
+(a `Program.cs` of top-level statements, a folder of constants) is not a component of its
+own: when the scope is read, its files join the drawn sibling they link to most, else the
+first, and go down with it. No file of a box goes missing one level below. Such a part never
+makes a split on its own: a folder split needs two parts that draw something, and a split an
+update leaves with fewer closes, so no box opens into a single child that repeats it.
 
 "Better than random" is the lift: 1 − (share of edges crossing children) / (share a random
 split of the same sizes would cross), over calls, inheritance and type references between
@@ -128,3 +136,15 @@ the first fails the test (10 to 13), and the children test instead of the 80% st
 99% below it.
 The top level was kept as it was; drawing it with `split.py` too was measured (more boxes,
 each inside one of today's) and left for a later decision.
+
+Folders without the size check (4 Dec 2026, 45 repositories). It opens 753 boxes the size check
+kept closed (33 at level 1, 187 at 2, 318 at 3, 215 at 4), mostly into two or three folders;
+6 get more than 15 children. Box by box, blind judges preferred the folder split to the closed
+box 29 to 16 (4 ties), 19 to 4 on boxes of 10 files or more, and 15 to 0 where it shows three or
+four folders; on small boxes split in two it is a coin flip (12 to 14). Whole diagrams, ranked
+blind on 13 repositories against the size check, main, and folders plus one box per file as a
+last resort: it ranked first in 8 (mean rank 1.38), above the size check in 12 of 13 and above
+main in 11. Kept out: one box per file as a last resort (the closed box preferred 35 to 5;
+"too fine" in 12 of 13 diagrams), a split by themes (words of names and declarations plus links,
+Louvain): judges endorsed 32% of its openings, at best 56 to 73% behind a modularity gate, with
+split quality 3.2 of 5.

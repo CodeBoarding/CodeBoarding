@@ -1,8 +1,10 @@
 """Below the top level: each component takes the first split its own evidence supports.
 
 In order: its sub-folders; families of file names; groups of files that call each other; one box
-per file. The split is drawn only when at least two of its children hold ``PART_FUNCTIONS``
-functions; otherwise the component stays closed, as does a component no split holds for.
+per file. Sub-folders are drawn whatever their size: they are the structure the repository's
+authors chose, and the one a reader reshapes by moving code. Any other split is drawn only when
+at least two of its children hold ``PART_FUNCTIONS`` functions; otherwise the component stays
+closed, as does a component no split holds for.
 
 Files a folder split moved in from tiny sibling folders (guests) never shape a split: it is drawn
 over the component's own files, then each guest folder follows its links into a child. A box is
@@ -36,12 +38,13 @@ from static_analyzer.clustering.names.spec import (
     ScopeSpec,
 )
 from static_analyzer.clustering.names.tokens import ROLE_WORDS, stem, tokenize
-from static_analyzer.config import CALLABLE_TYPES
+from static_analyzer.config import CALLABLE_TYPES, CLASS_TYPES
 
 PART_FUNCTIONS = 8
-"""A split is drawn only when at least two children hold this many functions. Judges found a split
-worth opening when it showed two substantial parts, whatever the size of the box; the best cut
-was 7 to 9 in every fold."""
+"""A split by names, calls or files is drawn only when at least two children hold this many
+functions. Judges found such a split worth opening when it showed two substantial parts, whatever
+the size of the box; the best cut was 7 to 9 in every fold. Folders are exempt: judges preferred
+a folder split to the closed box 29 to 16, and 19 to 4 on boxes of 10 files or more."""
 STEP_THROUGH = 0.8
 """A sub-folder holding this share of the functions is opened in place."""
 TINY = 2
@@ -69,14 +72,17 @@ class Facts:
     """What the splits weigh, read once from the whole repository's graphs."""
 
     functions: Mapping[str, int]
-    """File -> functions and methods it declares. Types count for nothing: a folder of interfaces,
-    records or DTOs weighs 0, so it never opens on its own."""
+    """File -> functions and methods it declares. Types count for nothing: a file of interfaces,
+    records or DTOs weighs 0 in the size check, which folders skip."""
     file_of: Mapping[Symbol, str]
     callees: Mapping[Symbol, tuple[Symbol, ...]]
     """Symbol -> the symbols it calls, inherits from or references by type, once per edge, sorted."""
     links: Mapping[tuple[str, str], int]
     """The same edges between two files, keyed ``(calling file, called file)``, in sorted order:
     Louvain breaks ties by insertion order, which must follow the code, not how the graph was built."""
+    drawn: frozenset[str]
+    """Files that declare a function, method or class: what a component is drawn from. A part of
+    files with none (``Program.cs`` top-level statements, a file of constants) draws nothing."""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "links", dict(sorted(self.links.items())))
@@ -84,6 +90,7 @@ class Facts:
     @classmethod
     def of(cls, graphs: Mapping[str, CallGraph], links: Mapping[tuple[str, str], int]) -> Facts:
         functions: Counter[str] = Counter()
+        drawn: set[str] = set()
         file_of: dict[Symbol, str] = {}
         callees: dict[Symbol, list[Symbol]] = defaultdict(list)
         for language, graph in graphs.items():
@@ -93,13 +100,15 @@ class Facts:
                 file_of[(language, name)] = node.file_path
                 if node.type in CALLABLE_TYPES:
                     functions[node.file_path] += 1
+                if node.type in CALLABLE_TYPES | CLASS_TYPES:
+                    drawn.add(node.file_path)
             for edge in graph.edges:
                 callees[(language, edge.get_source())].append((language, edge.get_destination()))
             for ref in graph.reference_edges:
                 if ref.kind in (EdgeKind.INHERITS, EdgeKind.TYPEREF):
                     callees[(language, ref.src)].append((language, ref.dst))
         kept = {a: tuple(sorted(b for b in bs if b in file_of and b != a)) for a, bs in callees.items() if a in file_of}
-        return cls(functions, file_of, kept, links)
+        return cls(functions, file_of, kept, links, frozenset(drawn))
 
 
 def follow(
@@ -128,7 +137,7 @@ def split_scope(scope_id: ScopeId, units: Iterable[Unit], facts: Facts, guests: 
         return ScopeSpec(scope_id, rung=LEAF, leaf_reason=reason)
     rung, groups = picked
     sizes = sorted((scope.weight(members) for _, members, _ in groups), reverse=True)
-    if sizes[1] < PART_FUNCTIONS:
+    if rung != FOLDERS and sizes[1] < PART_FUNCTIONS:
         reason = f"one part: the {rung} split's second-largest child holds {sizes[1]} functions"
         return ScopeSpec(scope_id, rung=LEAF, leaf_reason=reason)
     groups = scope.with_guests(rung, groups)
@@ -254,8 +263,9 @@ class _Scope:
         keys = sorted(groups)
         tiny = [k for k in keys if k and not k.endswith("/") and len(groups[k]) == 1 and self.weight(groups[k]) <= TINY]
         hosts = [k for k in keys if k not in tiny]
-        if len(hosts) < 2:
-            # Scraps beside one folder are no split of it: the files may still split another way.
+        if sum(1 for k in hosts if any(unit.unit_id in self.facts.drawn for unit in groups[k])) < 2:
+            # Scraps beside one folder, or files with nothing to draw (a Program.cs, a types.ts), are
+            # no split of it: the files may still split another way.
             return None
         loose = next((k for k in hosts if not k or k.endswith("/")), None)
         for k in tiny:

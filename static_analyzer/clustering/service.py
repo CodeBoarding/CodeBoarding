@@ -202,19 +202,20 @@ class ClusteringService:
             for file_path in files
         }
         previous_ids = baseline.component_ids(scope_id) if baseline is not None else frozenset()
+        members_of: dict[str, list[Unit]] = {}
+        undrawn: list[tuple[ComponentRule, list[Unit]]] = []
         for rule in scope.rules:
             members = partition.members.get(rule.component_id, [])
             if not members:
                 continue
             # Every name voted; the members the agents own are the callables and classes.
-            # Why skip a rule without any: its component would own no file and draw nothing.
             owned_by_language: dict[str, set[str]] = {}
             for unit in members:
                 nodes = graphs[unit.language].nodes
                 owned = {name for name in unit.names if nodes[name].type in CALLABLE_TYPES | CLASS_TYPES}
                 owned_by_language.setdefault(unit.language, set()).update(owned)
             if not any(owned_by_language.values()):
-                logger.info("Scope %s: rule %s owns no callable or class; not drawn", scope_id, rule.component_id)
+                undrawn.append((rule, members))
                 continue
             group = ClusterGroup(
                 group_id=rule.component_id,
@@ -230,9 +231,26 @@ class ClusteringService:
                     partition.placed_by[unit.unit_id],
                 )
             result.groups.append(group)
+            members_of[group.group_id] = list(members)
+        # A part with no callable or class would draw nothing (Program.cs's top-level statements, a
+        # folder of constants): its files join the drawn part they link to most, else the first, so
+        # no file of the box goes missing one level down.
+        for rule, members in undrawn:
+            if not result.groups:
+                break
+            found = follow(members, [members_of[g.group_id] for g in result.groups], self._links)
+            group = result.groups[found if found is not None else 0]
+            members_of[group.group_id].extend(members)
+            group.cluster_ids = sorted({*group.cluster_ids, *(leaf_by_unit[unit.unit_id] for unit in members)})
+            for unit in members:
+                group.file_reasons[unit.unit_id] = (
+                    f"its part {rule.name!r} holds no callable or class; joined the part it links to most"
+                    if found is not None
+                    else f"its part {rule.name!r} holds no callable or class and links to none; joined the first part"
+                )
         result.connections = self._build_connections(graphs, result.groups)
         for group in result.groups:
-            child_graphs = self._induced_graphs(partition.members.get(group.group_id, []), graphs)
+            child_graphs = self._induced_graphs(members_of[group.group_id], graphs)
             child_units = units_from_graphs(child_graphs, self._repo_dir)
             child = self._open(group.group_id, child_units, baseline) if child_units else None
             group.expandable = child is not None
@@ -251,7 +269,8 @@ class ClusteringService:
         """The scope's rules and where they place ``units``; ``None`` for a closed box.
 
         A box is closed when its spec calls it a leaf, or when its split places the units in fewer
-        than two parts: a split is two parts or more. Files deleted since the split was drawn
+        than two parts that draw something (a part of files with no function, method or class joins
+        a sibling when drawn): a split is two parts or more. Files deleted since the split was drawn
         leave it with one, whichever path reads it (an update, an expand on demand, a parent
         checking whether a child opens), and the box then closes for good. Incremental runs never
         draft a scope again, so a closed box does not reopen and a leaf does not split as it grows.
@@ -263,7 +282,12 @@ class ClusteringService:
         if baseline is not None:
             partition = self._admit_new_scopes(scope, units, partition, baseline)
             self._retire_empty_rules(scope, partition)
-        if not is_root(scope_id) and sum(1 for rule in scope.rules if partition.size(rule.component_id)) < 2:
+        drawn_parts = sum(
+            1
+            for rule in scope.rules
+            if any(unit.unit_id in self._facts.drawn for unit in partition.members.get(rule.component_id, []))
+        )
+        if not is_root(scope_id) and drawn_parts < 2:
             self.spec.set_scope(ScopeSpec(scope_id, rung=LEAF, leaf_reason="one part left after an update"))
             for rule in scope.rules:
                 self._drop_scopes_below(rule.component_id)
