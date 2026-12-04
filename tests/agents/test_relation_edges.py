@@ -246,10 +246,10 @@ def test_rebind_retained_alias_edge_to_the_indexed_spelling(tmp_path):
     assert refreshed.all_edges[0].source.reference_start_line == 9
 
 
-def test_rebind_keeps_an_exactly_indexed_name_and_an_ambiguous_one():
+def test_rebind_keeps_an_exactly_indexed_name():
     edge = RelationEdge(
         source=SourceCodeReference(qualified_name="pkg.caller", reference_file="pkg.py"),
-        target=SourceCodeReference(qualified_name="run", reference_file="pkg.py"),
+        target=SourceCodeReference(qualified_name="a.run", reference_file="pkg.py"),
     )
     relation = Relation(relation="calls", src_name="A", dst_name="B", all_edges=[edge])
     ownership = ComponentOwnershipIndex.from_node_owners(
@@ -259,6 +259,23 @@ def test_rebind_keeps_an_exactly_indexed_name_and_an_ambiguous_one():
     [rebound] = rebind_edges_to_indexed_names([relation], ownership.indexed_name)
 
     assert rebound.all_edges == [edge]
+
+
+def test_rebind_drops_an_alias_matching_several_spellings_of_one_owner():
+    # run matches a.run and b.run, both owned by component 2: the owner is unique but the
+    # spelling is not, so analysis.json could not cite the edge.
+    edge = RelationEdge(
+        source=SourceCodeReference(qualified_name="pkg.caller", reference_file="pkg.py"),
+        target=SourceCodeReference(qualified_name="run", reference_file="pkg.py"),
+    )
+    relation = Relation(relation="calls", src_name="A", dst_name="B", all_edges=[edge], key_edges=[edge])
+    ownership = ComponentOwnershipIndex.from_node_owners({"pkg.caller": "1", "a.run": "2", "b.run": "2"})
+    assert ownership.owner_of(edge.target) == "2"
+
+    [rebound] = rebind_edges_to_indexed_names([relation], ownership.indexed_name)
+
+    assert rebound.all_edges == []
+    assert rebound.key_edges == []
 
 
 def _changed_edge(source: str, target: str) -> RelationEdge:
