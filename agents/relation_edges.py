@@ -246,10 +246,8 @@ def refresh_edges_from_calls(
         calls = live_calls(*names(edge))
         if not calls:
             return edge
-        # A lone call with the same names is this edge's call even after its definition moved
-        # files. Among several (one per language CFG) only a file match is safe to copy from.
-        # A lone call reached only through an alias (another language's display[usr] key)
-        # is not, since its files would not index this edge's names.
+        # Copy from a file match, else a lone call carrying this edge's own names.
+        # Why: an alias-only call's files would not index this edge's names.
         lone = calls[0] if len(calls) == 1 and names(calls[0]) == names(edge) else None
         call = next((call for call in calls if files(call) == files(edge)), lone)
         if call is None:
