@@ -1,10 +1,12 @@
-"""Below the top level: the first split a component's own evidence supports, and when none does."""
+"""The first split a component's own evidence supports, the repository's included, and when none does."""
 
 from dataclasses import replace
 from pathlib import Path
 
-from static_analyzer.clustering.names.replay import replay
 import random
+
+from infra.clustering_ids import ROOT_SCOPE_ID
+from static_analyzer.clustering.names.replay import replay
 
 from static_analyzer.clustering.names.spec import CALLS, FILES, FOLDERS, NAMES, ScopeSpec
 from static_analyzer.clustering.names.inventory import Unit
@@ -37,6 +39,47 @@ def build(files: dict[str, int], links: dict[tuple[str, str], int] | None = None
 
 def names_of(scope: ScopeSpec) -> list[str]:
     return [rule.name for rule in scope.rules]
+
+
+class TestTheTopLevel:
+    def test_the_repository_draws_a_split_a_component_would_keep_closed(self):
+        """It has no parent to stay closed in: one substantial file and two small ones is still a diagram."""
+        units, facts = build({"engine.py": 20, "opts.py": 3, "consts.py": 3})
+        assert split_scope("1", units, facts).is_leaf
+        root = split_scope(ROOT_SCOPE_ID, units, facts)
+        assert root.rung == FILES and not root.is_leaf
+
+    def test_a_repository_no_split_holds_for_is_one_box(self):
+        units, facts = build({"tool.py": 30})
+        root = split_scope(ROOT_SCOPE_ID, units, facts)
+        assert names_of(root) == ["files in this folder"] and root.rules[0].prefixes == ((),)
+        assert root.leaf_reason == "one file"
+        assert replay(units, root).assignment == {"tool.py": root.rules[0].component_id}
+
+
+class TestFolderFamilies:
+    def test_folders_starting_with_the_same_word_are_one_child(self):
+        units, facts = build(
+            {
+                **{f"src/Ordering.API/o{i}.cs": 9 for i in range(2)},
+                "src/Ordering.Domain/d.cs": 9,
+                "src/OrderProcessor/p.cs": 9,
+                "src/Catalog.API/c.cs": 9,
+                "src/Basket.API/b.cs": 9,
+            }
+        )
+        scope = split_scope(ROOT_SCOPE_ID, units, facts)
+        assert names_of(scope) == ["Order* (3 folders)", "Basket.API/", "Catalog.API/"]
+        assert sorted(p[-1] for p in scope.rules[0].prefixes) == ["OrderProcessor", "Ordering.API", "Ordering.Domain"]
+
+    def test_a_word_every_folder_starts_with_divides_none(self):
+        units, facts = build({f"src/Shop.{part}/f.cs": 9 for part in ("API", "Domain", "Web")})
+        assert names_of(split_scope("1", units, facts)) == ["Shop.API/", "Shop.Domain/", "Shop.Web/"]
+
+    def test_a_one_word_folder_is_no_family_member(self):
+        """``Polly/`` beside ``Polly.Core/``: only names of two words or more share a leading word."""
+        units, facts = build({"src/Polly/a.cs": 9, "src/Polly.Core/b.cs": 9, "src/Other.Lib/c.cs": 9})
+        assert names_of(split_scope("1", units, facts)) == ["Other.Lib/", "Polly.Core/", "Polly/"]
 
 
 class TestWhenAComponentStaysClosed:
@@ -128,9 +171,9 @@ class TestFolders:
         )
         scope = split_scope("1", units, facts)
         svc = next(rule for rule in scope.rules if rule.name == "svc/")
-        assert svc.prefixes == (("app", "svc"), ("app", "errors"))
+        assert (svc.prefixes, svc.guests) == ((("app", "svc"),), (("app", "errors"),))
         inside = replay(units, scope).members[svc.component_id]
-        child = split_scope(svc.component_id, inside, facts, guests=svc.prefixes[1:])
+        child = split_scope(svc.component_id, inside, facts, guests=svc.guests)
         assert child.rung != FOLDERS, "the moved file never makes svc/ look like two folders"
 
     def test_two_sibling_folders_with_the_same_name_keep_distinct_labels(self):
@@ -161,7 +204,7 @@ class TestGuests:
             links={("t/u.py", "a/y/r.py"): 2, ("t/v.py", "a/x/p.py"): 1},
         )
         scope = split_scope("1", units, facts, guests=(("t",),))
-        holding = [rule for rule in scope.rules if ("t",) in rule.prefixes]
+        holding = [rule for rule in scope.rules if ("t",) in rule.guests]
         assert len(holding) == 1 and holding[0].name == "y/", "the folder moves as one, where most of its links go"
         assert not replay(units, scope).unplaced
 

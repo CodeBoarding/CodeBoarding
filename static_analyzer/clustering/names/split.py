@@ -1,13 +1,15 @@
-"""Below the top level: each component takes the first split its own evidence supports.
+"""Every component, the repository itself included, takes the first split its own evidence supports.
 
-In order: its sub-folders; families of file names; groups of files that call each other; one box
-per file. Sub-folders are drawn whatever their size: they are the structure the repository's
-authors chose, and the one a reader reshapes by moving code. Any other split is drawn only when
-at least two of its children hold ``PART_FUNCTIONS`` functions; otherwise the component stays
-closed, as does a component no split holds for.
+In order: its sub-folders (folders whose names start with the same word as one box); families of
+file names; groups of files that call each other; one box per file. Sub-folders are drawn whatever
+their size: they are the structure the repository's authors chose, and the one a reader reshapes by
+moving code. Any other split is drawn only when at least two of its children hold ``PART_FUNCTIONS``
+functions; otherwise the component stays closed, as does a component no split holds for. The
+repository has no parent to stay closed in: it draws whatever split it has, or is one box.
 
 Files a folder split moved in from tiny sibling folders (guests) never shape a split: it is drawn
-over the component's own files, then each guest folder follows its links into a child. A box is
+over the component's own files, then each guest folder follows its links into a child. The rules
+record them apart from the folders a child owns, so every scope below knows them. A box is
 always a file or a group of whole files, because clusters, ownership and incremental updates all
 work per file. Every split is written as rules that ``replay`` places files by, so a later run
 moves no unchanged file.
@@ -23,7 +25,7 @@ from pathlib import Path
 import networkx as nx
 from networkx.algorithms.community import louvain_communities
 
-from infra.clustering_ids import ScopeId
+from infra.clustering_ids import ROOT_SCOPE_ID, ScopeId
 from static_analyzer.cfg import CallGraph
 from static_analyzer.cfg.edge import EdgeKind
 from static_analyzer.clustering.names.inventory import Unit, common_prefix
@@ -36,6 +38,7 @@ from static_analyzer.clustering.names.spec import (
     ComponentRule,
     Prefix,
     ScopeSpec,
+    is_root,
 )
 from static_analyzer.clustering.names.tokens import ROLE_WORDS, stem, tokenize
 from static_analyzer.config import CALLABLE_TYPES, CLASS_TYPES
@@ -60,8 +63,9 @@ CALLS_COVER = 0.75
 """Share of the functions the name families or call groups must hold: what they leave over is a
 grab bag."""
 
-Group = tuple[str, list[Unit], tuple[Prefix, ...]]
-"""A child: its label, its units and the prefixes (folders, or file keys in a keyed rung) that claim them."""
+Group = tuple[str, list[Unit], tuple[Prefix, ...], tuple[Prefix, ...]]
+"""A child: its label, its units, the prefixes (folders, or file keys in a keyed rung) that claim
+them, and the guest folders it holds."""
 
 Symbol = tuple[str, str]
 """``(language, qualified name)``: a name is unique within one language's graph only."""
@@ -128,22 +132,26 @@ def follow(
 
 
 def split_scope(scope_id: ScopeId, units: Iterable[Unit], facts: Facts, guests: tuple[Prefix, ...] = ()) -> ScopeSpec:
-    """The rules of one component below the top level. ``guests`` are the folders of the files a
-    folder split above moved in from tiny siblings: they follow their links, never shape a split."""
+    """The rules of one component. ``guests`` are the folders of the files a folder split above
+    moved in from tiny siblings: they follow their links, never shape a split."""
     scope = _Scope(units, facts, guests)
     picked = scope.choose()
     if picked is None:
         reason = "one file" if len(scope.units) == 1 else "no split has evidence"
+        if is_root(scope_id):
+            spec = ScopeSpec(ROOT_SCOPE_ID, rung=LEAF, leaf_reason=reason)
+            spec.rules.append(ComponentRule(spec.next_id(), "files in this folder", prefixes=((),), origin=LEAF))
+            return spec
         return ScopeSpec(scope_id, rung=LEAF, leaf_reason=reason)
     rung, groups = picked
-    sizes = sorted((scope.weight(members) for _, members, _ in groups), reverse=True)
-    if rung != FOLDERS and sizes[1] < PART_FUNCTIONS:
+    sizes = sorted((scope.weight(members) for _, members, _, _ in groups), reverse=True)
+    if rung != FOLDERS and sizes[1] < PART_FUNCTIONS and not is_root(scope_id):
         reason = f"one part: the {rung} split's second-largest child holds {sizes[1]} functions"
         return ScopeSpec(scope_id, rung=LEAF, leaf_reason=reason)
     groups = scope.with_guests(rung, groups)
     spec = ScopeSpec(scope_id, rung=rung)
-    for label, _, prefixes in groups:
-        spec.rules.append(ComponentRule(spec.next_id(), label, prefixes=prefixes, origin=rung))
+    for label, _, prefixes, moved in groups:
+        spec.rules.append(ComponentRule(spec.next_id(), label, prefixes=prefixes, guests=moved, origin=rung))
     return spec
 
 
@@ -175,7 +183,7 @@ class _Scope:
         return round(1 - cross / expected, 3)
 
     def by_file(self, groups: list[Group]) -> dict[Symbol, int]:
-        index = {unit.unit_id: i for i, (_, members, _) in enumerate(groups) for unit in members}
+        index = {unit.unit_id: i for i, (_, members, _, _) in enumerate(groups) for unit in members}
         return {symbol: index[file] for symbol in self.symbols if (file := self.facts.file_of.get(symbol)) in index}
 
     def choose(self) -> tuple[str, list[Group]] | None:
@@ -214,16 +222,22 @@ class _Scope:
         """Each guest folder joins the child it shares the most links with, else the first (heaviest)."""
         if not self.guests:
             return groups
-        out = [(label, list(members), list(prefixes)) for label, members, prefixes in groups]
+        out = [(label, list(members), list(prefixes), list(moved)) for label, members, prefixes, moved in groups]
         by_folder: dict[Prefix, list[Unit]] = defaultdict(list)
         for unit in self.guests:
             by_folder[unit.position].append(unit)
         for folder, units in sorted(by_folder.items()):
-            index = follow(units, [members for _, members, _ in out], self.facts.links) or 0
-            _, members, prefixes = out[index]
+            index = follow(units, [members for _, members, _, _ in out], self.facts.links) or 0
+            _, members, prefixes, moved = out[index]
             members.extend(units)
-            prefixes.extend([folder] if rung == FOLDERS else [unit.key for unit in units])
-        return [(label, members, tuple(dict.fromkeys(prefixes))) for label, members, prefixes in out]
+            if rung == FOLDERS:
+                moved.append(folder)
+            else:
+                prefixes.extend(unit.key for unit in units)
+        return [
+            (label, members, tuple(dict.fromkeys(prefixes)), tuple(dict.fromkeys(moved)))
+            for label, members, prefixes, moved in out
+        ]
 
     def folders(self) -> list[Group] | None:
         """The sub-folders below the folder the files share, a dominant one opened in place."""
@@ -260,6 +274,7 @@ class _Scope:
         if len(groups) < 2:
             return None
         prefixes = {key: [base + tuple(key.rstrip("/").split("/"))] if key.rstrip("/") else [base] for key in groups}
+        moved: dict[str, list[Prefix]] = defaultdict(list)
         keys = sorted(groups)
         tiny = [k for k in keys if k and not k.endswith("/") and len(groups[k]) == 1 and self.weight(groups[k]) <= TINY]
         hosts = [k for k in keys if k not in tiny]
@@ -273,12 +288,45 @@ class _Scope:
             target = hosts[index] if index is not None else loose
             if target is not None:
                 groups[target].extend(groups.pop(k))
-                prefixes[target].extend(prefixes.pop(k))
+                moved[target].extend(prefixes.pop(k))
         named: list[Group] = []
-        for key, members in groups.items():
-            label = f"{key}/" if key and not key.endswith("/") else f"files in {key or 'this folder'}"
-            named.append((label, sorted(members, key=lambda unit: unit.unit_id), tuple(prefixes[key])))
+        for label, keys in self.families(groups):
+            members = sorted((unit for key in keys for unit in groups[key]), key=lambda unit: unit.unit_id)
+            own = tuple(prefix for key in keys for prefix in prefixes[key])
+            named.append((label, members, own, tuple(prefix for key in keys for prefix in moved[key])))
         return sorted(named, key=lambda g: (-self.weight(g[1]), g[0]))
+
+    @staticmethod
+    def families(groups: Mapping[str, list[Unit]]) -> list[tuple[str, list[str]]]:
+        """The children of a folder split: folders whose names start with the same word as one
+        (``Ordering.API``, ``Ordering.Domain``), every other folder and loose-files group alone.
+
+        The word must be the first of two or more in each name, at least three letters, and not
+        in every folder's name: a word all siblings carry divides none."""
+        label = {
+            key: f"{key}/" if key and not key.endswith("/") else f"files in {key or 'this folder'}" for key in groups
+        }
+        folders = [key for key in sorted(groups) if key and not key.endswith("/")]
+        words = {key: tokenize(key.split("/")[-1]) for key in folders}
+        heads: dict[str, str] = {}
+        if len(folders) >= 3:
+            freq = Counter(w for key in folders for w in {stem(t) for t in words[key]})
+            for key in folders:
+                if len(words[key]) >= 2 and len(head := stem(words[key][0])) >= 3 and 2 <= freq[head] < len(folders):
+                    heads[key] = head
+        by_head: dict[str, list[str]] = defaultdict(list)
+        for key, head in heads.items():
+            by_head[head].append(key)
+        family = {key: keys for keys in by_head.values() if len(keys) >= 2 for key in keys}
+        if len(groups) - sum(len(keys) - 1 for keys in by_head.values() if len(keys) >= 2) < 2:
+            family = {}  # one family of everything is no split
+        out: list[tuple[str, list[str]]] = []
+        for key in sorted(groups):
+            if key not in family:
+                out.append((label[key], [key]))
+            elif family[key][0] == key:
+                out.append((f"{words[key][0]}* ({len(family[key])} folders)", family[key]))
+        return out
 
     def names(self, which: str) -> tuple[list[Group], float] | None:
         """Families sharing a file name's first non-role word (``feature``) or last word (``role``)."""
@@ -365,4 +413,4 @@ class _Scope:
         """Heaviest first (a fan's small files last); each child claims its units by their keys."""
         tail = named[-1:] if small_last else []
         ordered = sorted(named[: len(named) - len(tail)], key=lambda g: (-self.weight(g[1]), g[0])) + tail
-        return [(label, members, tuple(dict.fromkeys(u.key for u in members))) for label, members in ordered]
+        return [(label, members, tuple(dict.fromkeys(u.key for u in members)), ()) for label, members in ordered]

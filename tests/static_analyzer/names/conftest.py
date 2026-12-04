@@ -3,7 +3,7 @@
 from static_analyzer.cfg import CallGraph
 from pathlib import Path
 
-from static_analyzer.clustering.names.inventory import Trie, TrieNode, Unit
+from static_analyzer.clustering.names.inventory import Unit
 from static_analyzer.clustering.names.spec import ComponentRule, ScopeSpec, TreeSpec
 from static_analyzer.config import NodeType
 from static_analyzer.node import Node
@@ -40,9 +40,3 @@ def rule_of(scope: ScopeSpec, component_id: str) -> ComponentRule:
     rule = scope.rule(component_id)
     assert rule is not None, f"no rule {component_id!r} in scope {scope.scope_id!r}"
     return rule
-
-
-def node_of(trie: Trie, path: tuple[str, ...]) -> TrieNode:
-    node = trie.node(path)
-    assert node is not None, f"no trie node at {path!r}"
-    return node

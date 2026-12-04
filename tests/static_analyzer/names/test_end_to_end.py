@@ -1,4 +1,4 @@
-"""The path the pipeline uses: CallGraph -> units -> the top level drafted -> a scope below it split -> replay."""
+"""The path the pipeline uses: CallGraph -> units -> the top level split -> a scope below it split -> replay."""
 
 from pathlib import Path
 
@@ -6,7 +6,6 @@ from infra.clustering_ids import ROOT_SCOPE_ID
 from static_analyzer.cfg import CallGraph
 from static_analyzer.clustering.names.inventory import units_from_graphs
 from static_analyzer.clustering.names.replay import replay
-from static_analyzer.clustering.names.root import draft_root
 from static_analyzer.clustering.names.spec import TreeSpec
 from static_analyzer.clustering.names.split import Facts, split_scope
 from static_analyzer.config import NodeType
@@ -49,19 +48,20 @@ def test_a_two_language_repo_drafts_replays_and_survives_json():
     units = units_from_graphs({"python": python, "typescript": typescript}, Path("/repo"))
     assert [unit.language for unit in units] == ["python"] * 5 + ["typescript"] * 5
 
+    facts = Facts.of({"python": python, "typescript": typescript}, {})
     spec = TreeSpec()
-    spec.set_scope(draft_root(units, {}))
+    # The repository has no parent to stay closed in: it opens on its folders, however small.
+    spec.set_scope(split_scope(ROOT_SCOPE_ID, units, facts))
     root = scope_of(spec, ROOT_SCOPE_ID)
-    assert sorted(rule.name for rule in root.components) == ["backend", "frontend"]
-    backend = next(rule for rule in root.components if rule.name == "backend")
+    assert sorted(rule.name for rule in root.components) == ["backend/", "frontend/"]
+    backend = next(rule for rule in root.components if rule.name == "backend/")
     assert backend.prefixes == (("backend",),)
 
     partition = replay(units, root)
     by_unit = {unit_id: rule_of(root, component_id).name for unit_id, component_id in partition.assignment.items()}
-    assert by_unit["/repo/frontend/orders/OrderRow.tsx"] == "frontend"
-    assert by_unit["/repo/backend/main.py"] == "backend"
+    assert by_unit["/repo/frontend/orders/OrderRow.tsx"] == "frontend/"
+    assert by_unit["/repo/backend/main.py"] == "backend/"
 
-    facts = Facts.of({"python": python, "typescript": typescript}, {})
     spec.set_scope(split_scope(backend.component_id, partition.members[backend.component_id], facts))
     inside = scope_of(spec, backend.component_id)
     assert inside.rung == "folders"
