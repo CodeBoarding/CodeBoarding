@@ -20,6 +20,7 @@ from agents.agent_responses import (
     SourceCodeReference,
 )
 from agents.file_index_models import FileMethodGroup, MethodEntry
+from agents.relation_edges import CfgCallLookup
 from diagram_analysis.incremental_update import prune_empty_components, remove_deleted_files
 from agents.scope_ids import ROOT_SCOPE_ID
 from diagram_analysis.diagram_generator import (
@@ -34,7 +35,10 @@ from diagram_analysis.diagram_generator import (
     _restore_unchanged_metadata,
     _restore_unchanged_subtrees,
 )
+from static_analyzer.cfg.call_graph import CallGraph
 from static_analyzer.clustering import ClusterGroup, ClusterScopeResult
+from static_analyzer.config import NodeType
+from static_analyzer.node import Node
 
 
 def method(qname: str, start: int = 1) -> MethodEntry:
@@ -947,6 +951,40 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
 
         wording = {(relation.src_id, relation.dst_id): relation.relation for relation in kept}
         self.assertEqual(wording, {("1", "2"): "x calls y", ("3", "2"): "a calls b"})
+
+    def test_alias_backed_baseline_keeps_its_wording_against_canonical_rebuild(self):
+        # The baseline cites the C++ aliases Engine.run -> Parser.parse; the rebuild emits the
+        # canonical ns.* spellings of the same live call. An unrelated gated edit must not read
+        # that as different backing and re-word the pair.
+        cfg = CallGraph(language="cpp")
+        for name, path in (
+            ("ns.Engine.run", "engine.cpp"),
+            ("Engine.run", "engine.cpp"),
+            ("ns.Parser.parse", "parser.cpp"),
+            ("Parser.parse", "parser.cpp"),
+        ):
+            cfg.add_node(Node(name, NodeType.FUNCTION, path, 1, 5))
+        cfg.add_edge("ns.Engine.run", "ns.Parser.parse")
+        lookup = CfgCallLookup([cfg])
+        stale = self._relation("1", "2", "runs the parser")
+        stale.all_edges = [RelationEdge(source=_ref("Engine.run"), target=_ref("Parser.parse"))]
+        fresh = self._relation("1", "2", "rebuilt wording")
+        fresh.all_edges = [RelationEdge(source=_ref("ns.Engine.run"), target=_ref("ns.Parser.parse"))]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            set(),
+            {"1", "2"},
+            lookup.has_call,
+            changed_members={"pkg.unrelated"},
+            gated_members={"pkg.unrelated"},
+            has_symbol=lookup.has_symbol,
+            owner_of=_unowned,
+            canonical_name=lookup.canonical_name,
+        )
+
+        self.assertEqual([relation.relation for relation in kept], ["runs the parser"])
 
     def test_new_static_call_keeps_fresh_wording_over_an_edgeless_baseline(self):
         # An edgeless baseline (queue/config evidence only) and a live-static-call rebuild are different connections,

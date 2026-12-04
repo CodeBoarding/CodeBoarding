@@ -12,6 +12,10 @@ from static_analyzer.cfg.call_graph import CallGraph
 _NO_NAME_OVERRIDES: Mapping[str, str] = MappingProxyType({})
 
 
+def _as_spelled(name: str) -> str:
+    return name
+
+
 class CfgCallLookup:
     """Call and symbol lookups across every language CFG, aliases resolved by the graph."""
 
@@ -32,6 +36,10 @@ class CfgCallLookup:
 
     def has_symbol(self, name: str) -> bool:
         return any(cfg.has_node(name) for cfg in self._cfgs)
+
+    def canonical_name(self, name: str) -> str:
+        """The graph's canonical spelling of a name, the identity ``get_edge`` resolves it to."""
+        return next((cfg.canonical_name(name) for cfg in self._cfgs if cfg.has_node(name)), name)
 
 
 def append_or_merge_relation(
@@ -378,13 +386,15 @@ def _restore_relation_backing(
     return relation.model_copy(update={"all_edges": all_edges, "key_edges": key_edges})
 
 
-def _backing_edge_pairs(relation: Relation) -> set[tuple[str, str]]:
+def _backing_edge_pairs(relation: Relation, canonical_name: Callable[[str], str] = _as_spelled) -> set[tuple[str, str]]:
     """The (source, target) method pairs supporting this relation — the calls under the arrow."""
     edges = relation.all_edges or relation.key_edges
-    return {(edge.source.qualified_name, edge.target.qualified_name) for edge in edges}
+    return {(canonical_name(edge.source.qualified_name), canonical_name(edge.target.qualified_name)) for edge in edges}
 
 
-def _relation_edges_unmoved(rebuilt: Relation, previous: Relation) -> bool:
+def _relation_edges_unmoved(
+    rebuilt: Relation, previous: Relation, canonical_name: Callable[[str], str] = _as_spelled
+) -> bool:
     """True when a rebuilt pair carries the same call edges the baseline did.
 
     Compares the set of (source, target) qualified-name pairs, not call-site lines: a call
@@ -392,8 +402,8 @@ def _relation_edges_unmoved(rebuilt: Relation, previous: Relation) -> bool:
     the reader already saw is still accurate. An edgeless (runtime/config) pair returns False
     so it falls through to the endpoint-change gate rather than matching on an empty set.
     """
-    rebuilt_edges = _backing_edge_pairs(rebuilt)
-    return bool(rebuilt_edges) and rebuilt_edges == _backing_edge_pairs(previous)
+    rebuilt_edges = _backing_edge_pairs(rebuilt, canonical_name)
+    return bool(rebuilt_edges) and rebuilt_edges == _backing_edge_pairs(previous, canonical_name)
 
 
 def _edge_touches_changed_method(edge: RelationEdge, changed_members: set[str]) -> bool:
@@ -480,6 +490,7 @@ def preserve_unchanged_relations(
     has_symbol: Callable[[str], bool],
     owner_of: Callable[[SourceCodeReference], str],
     live_names: Mapping[str, str] = _NO_NAME_OVERRIDES,
+    canonical_name: Callable[[str], str] = _as_spelled,
 ) -> list[Relation]:
     """Keep the wording a reader already read for any relation whose call edges did not move.
 
@@ -504,6 +515,7 @@ def preserve_unchanged_relations(
     whose calls are unchanged (``gated_members``) is the same connection and keeps its wording.
 
     Keyed on ``(src_id, dst_id)``, the stable component identity, not on displayed names.
+    Backing calls compare by ``canonical_name``, so a CFG alias and its canonical spelling match.
     """
 
     def touches_change(src_id: str, dst_id: str) -> bool:
@@ -550,7 +562,7 @@ def preserve_unchanged_relations(
         # component pair for different calls, so the wording carries over only while the
         # rebuilt pair is still backed by the baseline's calls.
         pair_untouched = pair_untouched_by_change(relation, gated_members, previous) and _same_backing_calls(
-            relation, previous
+            relation, previous, canonical_name
         )
         pair_has_edges = bool(relation.all_edges or relation.key_edges or previous.all_edges or previous.key_edges)
         pair_touched = bool(gated_members) and pair_has_edges and not pair_untouched
@@ -558,7 +570,7 @@ def preserve_unchanged_relations(
             not pair_touched
             and (
                 not touches_change(*pair)
-                or _relation_edges_unmoved(relation, previous)
+                or _relation_edges_unmoved(relation, previous, canonical_name)
                 or (not _backing_edge_pairs(relation) and not relation.evidence.strip())
             )
         ):
@@ -601,9 +613,11 @@ def _untouched_baseline_matches(
     return [(pair, previous) for pair, previous in baseline_by_backing.get(frozenset(backing), []) if pair != own_pair]
 
 
-def _same_backing_calls(rebuilt: Relation, previous: Relation) -> bool:
+def _same_backing_calls(
+    rebuilt: Relation, previous: Relation, canonical_name: Callable[[str], str] = _as_spelled
+) -> bool:
     """True when the rebuilt pair is backed by the same calls as the baseline, both empty counting as equal."""
-    return _backing_edge_pairs(rebuilt) == _backing_edge_pairs(previous)
+    return _backing_edge_pairs(rebuilt, canonical_name) == _backing_edge_pairs(previous, canonical_name)
 
 
 def _with_live_names(relation: Relation, live_names: Mapping[str, str]) -> Relation:

@@ -1501,6 +1501,7 @@ class DiagramGenerator:
                 has_symbol=cfg_lookup.has_symbol,
                 owner_of=ownership.owner_of,
                 live_names=live_names,
+                canonical_name=cfg_lookup.canonical_name,
             )
             # Same reason as the per-scope path: preservation re-injects baseline edges after
             # the grounding filters ran, so the assembled list is filtered once more.

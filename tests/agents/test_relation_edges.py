@@ -163,6 +163,8 @@ def test_cfg_call_lookup_resolves_aliases_and_ignores_self_calls():
     assert not lookup.has_call("ns.Parser.parse", "Parser.parse")
     assert lookup.has_symbol("Parser.parse")
     assert not lookup.has_symbol("missing.symbol")
+    assert lookup.canonical_name("Parser.parse") == "ns.Parser.parse"
+    assert lookup.canonical_name("missing.symbol") == "missing.symbol"
 
 
 def test_refresh_keeps_edge_when_several_calls_match_none_of_its_files(tmp_path):

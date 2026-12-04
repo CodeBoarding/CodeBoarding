@@ -324,6 +324,7 @@ class IncrementalUpdater:
                 gated_members,
                 has_symbol=cfg_lookup.has_symbol,
                 owner_of=ComponentOwnershipIndex.from_analysis(scope).owner_of,
+                canonical_name=cfg_lookup.canonical_name,
             )
             # Preservation runs after the grounding filters and re-injects baseline edges, so
             # the assembled list is filtered once more — otherwise a baseline's invented or
