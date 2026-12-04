@@ -36,6 +36,7 @@ from agents.relation_edges import (
     index_relation_endpoints,
     preserve_unchanged_relations,
     prune_ungrounded_edges,
+    rebind_edges_to_indexed_names,
     refresh_edges_from_calls,
 )
 from agents.scope_ids import ROOT_SCOPE_ID
@@ -1504,7 +1505,11 @@ class DiagramGenerator:
             # Same reason as the per-scope path: preservation re-injects baseline edges after
             # the grounding filters ran, so the assembled list is filtered once more.
             global_relations = prune_ungrounded_edges(
-                refresh_edges_from_calls(global_relations, cfg_lookup.live_calls, self.repo_location),
+                refresh_edges_from_calls(
+                    rebind_edges_to_indexed_names(global_relations, ownership.indexed_name),
+                    cfg_lookup.live_calls,
+                    self.repo_location,
+                ),
                 ownership.owner_of,
                 StaticReferenceResolver(self.repo_location, self.static_analysis).keep_relation_edge,
                 self._changed_members,

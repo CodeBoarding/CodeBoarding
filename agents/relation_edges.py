@@ -223,6 +223,36 @@ def prune_ungrounded_edges(
     return drop_reverse_duplicates(settled, changed_members)
 
 
+def rebind_edges_to_indexed_names(
+    relations: list[Relation], indexed_name: Callable[[SourceCodeReference], str]
+) -> list[Relation]:
+    """Rename each edge endpoint to the spelling its component indexes.
+
+    Why: ownership accepts a CFG alias by suffix, but analysis.json can only cite an indexed name.
+    """
+
+    def rebind(edge: RelationEdge) -> RelationEdge:
+        source, target = indexed_name(edge.source), indexed_name(edge.target)
+        if (source, target) == (edge.source.qualified_name, edge.target.qualified_name):
+            return edge
+        return edge.model_copy(
+            update={
+                "source": edge.source.model_copy(update={"qualified_name": source}),
+                "target": edge.target.model_copy(update={"qualified_name": target}),
+            }
+        )
+
+    return [
+        relation.model_copy(
+            update={
+                "all_edges": Relation.unique_edges([rebind(edge) for edge in relation.all_edges]),
+                "key_edges": Relation.unique_edges([rebind(edge) for edge in relation.key_edges]),
+            }
+        )
+        for relation in relations
+    ]
+
+
 def refresh_edges_from_calls(
     relations: list[Relation],
     live_calls: Callable[[str, str], list[RelationEdge]],

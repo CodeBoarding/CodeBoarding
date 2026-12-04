@@ -33,12 +33,25 @@ class ComponentOwnershipIndex:
 
     def owner_of(self, reference: SourceCodeReference) -> str:
         """Return the unique owner of a canonical or suffix-qualified reference."""
+        owners = {component_id for _candidate, component_id in self._matches(reference)}
+        return owners.pop() if len(owners) == 1 else ""
+
+    def indexed_name(self, reference: SourceCodeReference) -> str:
+        """Return the one indexed spelling a reference denotes, else its own name.
+
+        Why: analysis.json cites the spelling a component indexes, not a CFG alias of it.
+        """
+        names = {candidate for candidate, _component_id in self._matches(reference)}
+        if reference.qualified_name in names or len(names) != 1:
+            return reference.qualified_name
+        return names.pop()
+
+    def _matches(self, reference: SourceCodeReference) -> list[tuple[str, str]]:
         qualified_name = reference.qualified_name.replace(":", ".")
-        owners = {
-            component_id
+        return [
+            (candidate, component_id)
             for candidate, component_id in self.candidates_by_leaf.get(qualified_name.rsplit(".", 1)[-1], ())
             if qualified_name == candidate.replace(":", ".")
             or qualified_name.endswith(f".{candidate.replace(':', '.')}")
             or candidate.replace(":", ".").endswith(f".{qualified_name}")
-        }
-        return owners.pop() if len(owners) == 1 else ""
+        ]

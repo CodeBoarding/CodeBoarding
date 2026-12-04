@@ -1,11 +1,13 @@
 from pathlib import Path
 
 from agents.agent_responses import AnalysisInsights, Relation, RelationEdge, SourceCodeReference
+from agents.component_ownership import ComponentOwnershipIndex
 from agents.file_index_models import FileEntry, MethodEntry
 from agents.relation_edges import (
     CfgCallLookup,
     _edge_touches_changed_method,
     index_relation_endpoints,
+    rebind_edges_to_indexed_names,
     refresh_edges_from_calls,
 )
 from static_analyzer.cfg.call_graph import CallGraph
@@ -238,3 +240,41 @@ def test_refresh_follows_a_lone_same_named_call_to_its_new_file(tmp_path):
 
     assert refreshed.all_edges[0].source.reference_file == "new.py"
     assert refreshed.all_edges[0].source.reference_start_line == 40
+
+
+def test_rebind_retained_alias_edge_to_the_indexed_spelling(tmp_path):
+    # A stored edge cites the C++ alias Engine.run; the component now indexes ns.Engine.run.
+    edge = RelationEdge(
+        source=SourceCodeReference(qualified_name="Engine.run", reference_file="engine.cpp", reference_start_line=1),
+        target=SourceCodeReference(qualified_name="Parser.parse", reference_file="parser.cpp", reference_start_line=5),
+    )
+    relation = Relation(relation="calls", src_name="A", dst_name="B", all_edges=[edge], key_edges=[edge])
+    ownership = ComponentOwnershipIndex.from_node_owners({"ns.Engine.run": "1", "Parser.parse": "2"})
+    live_call = RelationEdge(
+        source=SourceCodeReference(qualified_name="ns.Engine.run", reference_file="engine.cpp", reference_start_line=9),
+        target=SourceCodeReference(qualified_name="Parser.parse", reference_file="parser.cpp", reference_start_line=20),
+    )
+
+    [rebound] = rebind_edges_to_indexed_names([relation], ownership.indexed_name)
+    [refreshed] = refresh_edges_from_calls([rebound], lambda _s, _t: [live_call], tmp_path)
+
+    for edges in (refreshed.all_edges, refreshed.key_edges):
+        assert [(e.source.qualified_name, e.target.qualified_name) for e in edges] == [
+            ("ns.Engine.run", "Parser.parse")
+        ]
+    assert refreshed.all_edges[0].source.reference_start_line == 9
+
+
+def test_rebind_keeps_an_exactly_indexed_name_and_an_ambiguous_one():
+    edge = RelationEdge(
+        source=SourceCodeReference(qualified_name="pkg.caller", reference_file="pkg.py"),
+        target=SourceCodeReference(qualified_name="run", reference_file="pkg.py"),
+    )
+    relation = Relation(relation="calls", src_name="A", dst_name="B", all_edges=[edge])
+    ownership = ComponentOwnershipIndex.from_node_owners(
+        {"pkg.caller": "1", "x.pkg.caller": "1", "a.run": "2", "b.run": "2"}
+    )
+
+    [rebound] = rebind_edges_to_indexed_names([relation], ownership.indexed_name)
+
+    assert rebound.all_edges == [edge]
