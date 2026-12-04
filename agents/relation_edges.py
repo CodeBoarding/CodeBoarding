@@ -468,15 +468,9 @@ def preserve_unchanged_relations(
     A pair whose changed source lost every baseline call is dropped unless the rebuild supplies
     alternate runtime/config evidence.
 
-    A baseline relation between two unchanged, still-live components that regeneration
-    dropped is restored with only its surviving CFG calls. Relations without static backing
-    are also eligible. An evidence-backed baseline relation is restored only while one of its
-    backing edges still has both endpoints in ``has_symbol`` and is not owned
-    entirely by other components under ``owner_of``. Passing ``gated_members`` restores a pair even when an endpoint component
-    is flagged changed, as long as the commit did not touch the pair's own qualified names
-    and the rebuilt pair is backed by the same calls as the baseline pair.
-
-    Why: a repartitioned pair with unchanged backing calls is the same connection, so it keeps the baseline wording.
+    A dropped baseline relation between live components is restored with its surviving calls.
+    Why: a pair with no live backing call would cite deleted code, while a repartitioned pair
+    whose calls are unchanged (``gated_members``) is the same connection and keeps its wording.
 
     Keyed on ``(src_id, dst_id)``, the stable component identity, not on displayed names.
     """
