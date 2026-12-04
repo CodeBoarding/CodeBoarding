@@ -792,6 +792,36 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
 
         self.assertEqual([(relation.src_id, relation.dst_id) for relation in kept], [("3", "2")])
 
+    def test_restored_static_evidence_relation_whose_caller_moved_to_another_component_is_dropped(self):
+        # Same repartition, but 1 -> 2 is CFG-backed with evidence, so it takes the live-call path.
+        # The call still exists, yet its caller now sits in 3, so 1 -> 2 must not come back.
+        edge = RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))
+        baseline_moved = self._relation("1", "2", "calls")
+        baseline_moved.evidence = "producer.enqueue invokes consumer.handle"
+        baseline_moved.is_static = True
+        baseline_moved.all_edges = [edge]
+        baseline_moved.key_edges = [edge]
+        baseline_existing = self._relation("3", "2", "calls")
+        rebuilt = self._relation("3", "2", "calls")
+        rebuilt.is_static = True
+        rebuilt.all_edges = [edge]
+        rebuilt.key_edges = [edge]
+        owners = {"producer.enqueue": "3", "consumer.handle": "2", "edited.method": "1"}
+
+        kept = preserve_unchanged_relations(
+            [rebuilt],
+            {("1", "2"): baseline_moved, ("3", "2"): baseline_existing},
+            {"1"},
+            {"1", "2", "3"},
+            has_call=_live_calls(("producer.enqueue", "consumer.handle")),
+            changed_members={"edited.method"},
+            gated_members={"edited.method"},
+            has_symbol=_every_symbol_live,
+            owner_of=lambda reference: owners.get(reference.qualified_name, ""),
+        )
+
+        self.assertEqual([(relation.src_id, relation.dst_id) for relation in kept], [("3", "2")])
+
     def test_rebuilt_pair_with_the_same_untouched_backing_is_kept_once(self):
         # The calls moved to new component ids, but neither qualified name changed. Keep the
         # rebuilt filing, with the reader's wording and the fresh call sites, and do not also

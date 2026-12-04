@@ -349,7 +349,7 @@ def _restore_relation_backing(
     has_symbol: Callable[[str], bool],
     owner_of: Callable[[SourceCodeReference], str],
 ) -> Relation | None:
-    """Keep edgeless relations, keep evidence relations with a live in-pair edge, filter the rest to live calls.
+    """Keep edgeless relations, keep evidence relations with a live in-pair edge, filter the rest to live in-pair calls.
 
     Why: evidence links (queue, REST, config) are not direct calls, so the call graph cannot confirm them.
     """
@@ -366,12 +366,13 @@ def _restore_relation_backing(
             return relation
         return None
 
-    all_edges = [
-        edge for edge in relation.all_edges if has_call(edge.source.qualified_name, edge.target.qualified_name)
-    ]
-    key_edges = [
-        edge for edge in relation.key_edges if has_call(edge.source.qualified_name, edge.target.qualified_name)
-    ]
+    def backs_this_pair(edge: RelationEdge) -> bool:
+        return has_call(edge.source.qualified_name, edge.target.qualified_name) and not _filed_elsewhere(
+            edge, relation, owner_of
+        )
+
+    all_edges = [edge for edge in relation.all_edges if backs_this_pair(edge)]
+    key_edges = [edge for edge in relation.key_edges if backs_this_pair(edge)]
     if not (all_edges or key_edges):
         return None
     return relation.model_copy(update={"all_edges": all_edges, "key_edges": key_edges})
