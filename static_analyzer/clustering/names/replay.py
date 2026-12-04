@@ -2,9 +2,9 @@
 
 A unit's box depends on its own names and the rules alone, never on a statistic over the
 collection, so a file added beside it cannot move it. Order of trial: the longest prefix
-matching the unit's position (its key, in a scope the files or role rung drew), then a
-weighted vote over the words the rules own, then the longest matching fallback prefix; what
-is left is unplaced and reported.
+matching the unit's position (its key, in a keyed scope), then a weighted vote over the words
+the rules own (only the top level's rules own any), then the longest matching fallback
+prefix; what is left is unplaced and reported.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ class Partition:
         return len(self.members.get(component_id, ()))
 
 
-def replay(units: Iterable[Unit], scope: ScopeSpec, role_words: frozenset[str]) -> Partition:
+def replay(units: Iterable[Unit], scope: ScopeSpec) -> Partition:
     partition = Partition(scope.scope_id, members={rule.component_id: [] for rule in scope.rules})
     components = scope.components
     rank = {rule.component_id: index for index, rule in enumerate(components)}
@@ -64,7 +64,7 @@ def replay(units: Iterable[Unit], scope: ScopeSpec, role_words: frozenset[str]) 
     keyed = scope.rung in KEYED_RUNGS
     for unit in units:
         where = unit.key if keyed else unit.position
-        component_id, how = _place(unit, where, primary, fallback, owner_by_term, rank, role_words)
+        component_id, how = _place(unit, where, primary, fallback, owner_by_term, rank)
         if how != PREFIX or _longest_match(where, named) is None:
             partition.new_scopes.setdefault(divergence(unit.position, known), []).append(unit)
         if component_id is None:
@@ -77,13 +77,11 @@ def replay(units: Iterable[Unit], scope: ScopeSpec, role_words: frozenset[str]) 
     return partition
 
 
-def term_votes(unit: Unit, owner_by_term: dict[str, str], role_words: frozenset[str]) -> Counter[str]:
+def term_votes(unit: Unit, owner_by_term: dict[str, str]) -> Counter[str]:
     """Weighted votes of a unit's words for the rules that own them.
 
     Why the weighting: a noun phrase modifies rightwards, so a word nearer the head weighs
-    more; ``IncidentResolvedMetricsHandler`` is about metrics and reacts to an incident. A
-    role word votes only for a rule that owns it: the role rung draws boxes by role inside a
-    feature, and no rule above a leaf ever owns one.
+    more; ``IncidentResolvedMetricsHandler`` is about metrics and reacts to an incident.
     """
     votes: Counter[str] = Counter()
     for qualified_name in unit.names:
@@ -104,13 +102,12 @@ def _place(
     fallback: list[tuple[Prefix, str]],
     owner_by_term: dict[str, str],
     rank: dict[str, int],
-    role_words: frozenset[str],
 ) -> tuple[str | None, str]:
     owner = _longest_match(where, primary)
     if owner is not None:
         return owner, PREFIX
     if owner_by_term:
-        votes = term_votes(unit, owner_by_term, role_words)
+        votes = term_votes(unit, owner_by_term)
         if votes:
             # Ties go to the rule that comes first in the scope, never to the id's spelling.
             return max(votes, key=lambda component_id: (votes[component_id], -rank[component_id])), TERM

@@ -122,8 +122,6 @@ def baseline_from_an_older_engine(tmp_path: Path):
             depth_cap=4,
             tree_spec={
                 "version": SPEC_VERSION,
-                "grouper": "kinship",
-                "machinery": [],
                 "scopes": {"root": {"rules": []}},
             },
             sub_analyses={},
