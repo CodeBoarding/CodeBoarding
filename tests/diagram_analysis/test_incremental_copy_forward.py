@@ -926,6 +926,32 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
             [(relation.evidence, relation.relation) for relation in kept], [("queue jobs-v2", "enqueues jobs-v2 for")]
         )
 
+    def test_evidence_baseline_wording_is_not_adopted_by_direct_call_after_unattributed_change(self):
+        # A config edit turned the jobs-v1 queue hop into a direct call filed under new ids, so
+        # the rebuild has no evidence and the member gate is cleared. The call names match the
+        # baseline, but its queue wording is obsolete and must not land on the direct call.
+        stale = self._relation("1", "2", "enqueues jobs-v1 for")
+        stale.evidence = "queue jobs-v1"
+        stale.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+        fresh = self._relation("3", "4", "calls handler directly")
+        fresh.all_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"1", "2", "3", "4"},
+            {"3", "4"},
+            _live_calls(("producer.enqueue", "consumer.handle")),
+            changed_members={"pkg.unrelated"},
+            gated_members=set(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual(
+            [(relation.evidence, relation.relation) for relation in kept], [("", "calls handler directly")]
+        )
+
     def test_reused_pair_backing_different_calls_keeps_fresh_wording(self):
         # The repartition moved a -> b under 3 -> 2 and filed an unrelated x -> y under 1 -> 2.
         # The gate saw no changed name on either call, but 1 -> 2 now backs different calls, so

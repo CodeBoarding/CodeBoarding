@@ -606,17 +606,22 @@ def _untouched_baseline_matches(
 ) -> list[tuple[tuple[str, str], Relation]]:
     """Baseline relations whose call pairs equal this one's, when the commit left those names alone.
 
-    Why: evidence-backed relations match only with the member gate on, so a config-only change keeps fresh evidence.
+    Why: evidence on either side matches only with the member gate on, so a config-only change keeps fresh wording.
     """
     backing = _backing_edge_pairs(relation)
     if not backing or changed_members is None:
         return []
-    if relation.evidence.strip() and changed_members and not gated_members:
+    gate_cleared = bool(changed_members) and not gated_members
+    if gate_cleared and relation.evidence.strip():
         return []
     if any(source in changed_members or target in changed_members for source, target in backing):
         return []
     own_pair = (relation.src_id, relation.dst_id)
-    return [(pair, previous) for pair, previous in baseline_by_backing.get(frozenset(backing), []) if pair != own_pair]
+    return [
+        (pair, previous)
+        for pair, previous in baseline_by_backing.get(frozenset(backing), [])
+        if pair != own_pair and not (gate_cleared and previous.evidence.strip())
+    ]
 
 
 def _same_backing_calls(
