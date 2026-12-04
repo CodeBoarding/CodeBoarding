@@ -1502,6 +1502,7 @@ class DiagramGenerator:
                 owner_of=ownership.owner_of,
                 live_names=live_names,
                 canonical_name=cfg_lookup.canonical_name,
+                unattributed_change=bool(self._changed_unattributed_files),
             )
             # Same reason as the per-scope path: preservation re-injects baseline edges after
             # the grounding filters ran, so the assembled list is filtered once more.

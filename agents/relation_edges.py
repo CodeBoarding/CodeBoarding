@@ -497,6 +497,7 @@ def preserve_unchanged_relations(
     owner_of: Callable[[SourceCodeReference], str],
     live_names: Mapping[str, str] = _NO_NAME_OVERRIDES,
     canonical_name: Callable[[str], str] = _as_spelled,
+    unattributed_change: bool = False,
 ) -> list[Relation]:
     """Keep the wording a reader already read for any relation whose call edges did not move.
 
@@ -522,6 +523,8 @@ def preserve_unchanged_relations(
 
     Keyed on ``(src_id, dst_id)``, the stable component identity, not on displayed names.
     Backing calls compare by ``canonical_name``, so a CFG alias and its canonical spelling match.
+    ``unattributed_change`` marks a commit that edited code outside any member body, which
+    clears the member gate even when ``changed_members`` is empty.
     """
 
     def touches_change(src_id: str, dst_id: str) -> bool:
@@ -547,7 +550,9 @@ def preserve_unchanged_relations(
                             baseline_by_backing.setdefault(backing, []).append((baseline_pair, baseline_relation))
             # No baseline for this pair. The same untouched calls filed under new component
             # ids keep the baseline wording once; the baseline pair is not restored as well.
-            matches = _untouched_baseline_matches(relation, baseline_by_backing, changed_members, gated_members)
+            matches = _untouched_baseline_matches(
+                relation, baseline_by_backing, changed_members, gated_members, unattributed_change
+            )
             if matches:
                 relation = _restore_baseline_wording(relation, matches[0][1])
                 adopted_baseline_pairs.update(matched_pair for matched_pair, _baseline in matches)
@@ -603,6 +608,7 @@ def _untouched_baseline_matches(
     baseline_by_backing: dict[frozenset[tuple[str, str]], list[tuple[tuple[str, str], Relation]]],
     changed_members: set[str] | None,
     gated_members: Collection[str] = (),
+    unattributed_change: bool = False,
 ) -> list[tuple[tuple[str, str], Relation]]:
     """Baseline relations whose call pairs equal this one's, when the commit left those names alone.
 
@@ -611,7 +617,7 @@ def _untouched_baseline_matches(
     backing = _backing_edge_pairs(relation)
     if not backing or changed_members is None:
         return []
-    gate_cleared = bool(changed_members) and not gated_members
+    gate_cleared = (bool(changed_members) or unattributed_change) and not gated_members
     if gate_cleared and relation.evidence.strip():
         return []
     if any(source in changed_members or target in changed_members for source, target in backing):
