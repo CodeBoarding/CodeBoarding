@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from agents.agent_responses import AnalysisInsights, RelationCallSite, RelationEdge, SourceCodeReference
+from agents.relation_edges import CfgCallLookup
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.config import LANGUAGE_EXTENSIONS, Language
 from static_analyzer.internal_references import qualified_symbol_parts
@@ -237,10 +238,13 @@ class StaticReferenceResolver:
         return f"{node.fully_qualified_name}:{node.file_path}:{node.line_start}:{node.line_end}"
 
     def keep_relation_edge(self, edge: RelationEdge) -> bool:
-        """Keep relation edges with at least one real, non-self endpoint."""
+        """Keep relation edges with at least one real, non-self endpoint, or a matching CFG call.
+
+        Why: C++ CFG edges can name aliases or display[usr] keys the reference list does not store.
+        """
         source_node = self.resolve_node(edge.source)
         target_node = self.resolve_node(edge.target)
-        return not (
+        resolved = not (
             (source_node is None and target_node is None)
             or (
                 source_node is not None
@@ -248,6 +252,19 @@ class StaticReferenceResolver:
                 and self.node_identity(source_node) == self.node_identity(target_node)
             )
         )
+        return resolved or self.has_static_call(edge.source.qualified_name, edge.target.qualified_name)
+
+    def has_static_call(self, source_name: str, target_name: str) -> bool:
+        """Return true when a CFG holds a non-self call from source to target, aliases included."""
+        if not source_name or not target_name:
+            return False
+        cfgs = []
+        for lang in self.static_analysis.get_languages():
+            try:
+                cfgs.append(self.static_analysis.get_cfg(lang))
+            except ValueError:
+                continue
+        return CfgCallLookup(cfgs).has_call(source_name, target_name)
 
     def reference_file_exists(self, reference_file: str) -> bool:
         """Return true for absolute paths or paths relative to the analyzed repo."""

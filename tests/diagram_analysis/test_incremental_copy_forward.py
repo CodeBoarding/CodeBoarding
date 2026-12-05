@@ -8,6 +8,7 @@ crash, so each helper is driven directly on hand-built trees.
 
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 from agents.agent_responses import (
@@ -19,6 +20,7 @@ from agents.agent_responses import (
     SourceCodeReference,
 )
 from agents.file_index_models import FileMethodGroup, MethodEntry
+from agents.relation_edges import CfgCallLookup
 from diagram_analysis.incremental_update import prune_empty_components, remove_deleted_files
 from agents.scope_ids import ROOT_SCOPE_ID
 from diagram_analysis.diagram_generator import (
@@ -33,7 +35,10 @@ from diagram_analysis.diagram_generator import (
     _restore_unchanged_metadata,
     _restore_unchanged_subtrees,
 )
+from static_analyzer.cfg.call_graph import CallGraph
 from static_analyzer.clustering import ClusterGroup, ClusterScopeResult
+from static_analyzer.config import NodeType
+from static_analyzer.node import Node
 
 
 def method(qname: str, start: int = 1) -> MethodEntry:
@@ -229,21 +234,19 @@ class TestIncrementalChangedComponentIds(unittest.TestCase):
         self.assertEqual(changed, {"2"})
 
 
-def _ref(qualified_name: str) -> SourceCodeReference:
-    return SourceCodeReference(qualified_name=qualified_name, reference_file="pkg/mod.py")
-
-
 class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
-    @staticmethod
-    def _relation(src: str, dst: str, label: str) -> Relation:
-        return Relation(relation=label, src_name=src, dst_name=dst, src_id=src, dst_id=dst)
-
     def test_relabelled_edge_between_untouched_components_is_carried_over(self):
         rebuilt = [self._relation("1", "2", "rebuilt wording")]
         baseline = {("1", "2"): self._relation("1", "2", "baseline wording")}
 
         kept = preserve_unchanged_relations(
-            rebuilt, baseline, changed_component_ids=set(), live_ids={"1", "2"}, live_qnames=set()
+            rebuilt,
+            baseline,
+            changed_component_ids=set(),
+            live_ids={"1", "2"},
+            has_call=_live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual([rel.relation for rel in kept], ["baseline wording"])
@@ -256,7 +259,15 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         stale = self._relation("1", "2", "baseline wording")
         stale.key_edges = [RelationEdge(source=_ref("gone.caller"), target=_ref("gone.callee"))]
 
-        kept = preserve_unchanged_relations([fresh], {("1", "2"): stale}, set(), {"1", "2"}, set())
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            set(),
+            {"1", "2"},
+            _live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
 
         self.assertEqual([rel.relation for rel in kept], ["baseline wording"])
         self.assertEqual([edge.source.qualified_name for edge in kept[0].key_edges], ["live.caller"])
@@ -269,7 +280,13 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         stale.all_edges = [RelationEdge(source=_ref("pkg.caller"), target=_ref("pkg.old_callee"))]
 
         kept = preserve_unchanged_relations(
-            [fresh], {("1", "2"): stale}, changed_component_ids={"2"}, live_ids={"1", "2"}, live_qnames=set()
+            [fresh],
+            {("1", "2"): stale},
+            changed_component_ids={"2"},
+            live_ids={"1", "2"},
+            has_call=_live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual([rel.relation for rel in kept], ["rebuilt wording"])
@@ -282,7 +299,13 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         baseline = {("1", "2"): self._relation("1", "2", "baseline wording")}
 
         kept = preserve_unchanged_relations(
-            rebuilt, baseline, changed_component_ids={"2"}, live_ids={"1", "2"}, live_qnames=set()
+            rebuilt,
+            baseline,
+            changed_component_ids={"2"},
+            live_ids={"1", "2"},
+            has_call=_live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual([rel.relation for rel in kept], ["baseline wording"])
@@ -296,7 +319,15 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         stale = self._relation("1", "2", "baseline wording")
         stale.all_edges = [RelationEdge(source=_ref("pkg.caller"), target=_ref("pkg.callee"))]
 
-        kept = preserve_unchanged_relations([fresh], {("1", "2"): stale}, {"2"}, {"1", "2"}, set())
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"2"},
+            {"1", "2"},
+            _live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
 
         self.assertEqual([rel.relation for rel in kept], ["baseline wording"])
         self.assertEqual([edge.source.qualified_name for edge in kept[0].all_edges], ["pkg.caller"])
@@ -307,7 +338,15 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         stale = self._relation("1", "2", "baseline wording")
         stale.all_edges = [RelationEdge(source=_ref("pkg.caller"), target=_ref("pkg.old_callee"))]
 
-        kept = preserve_unchanged_relations([fresh], {("1", "2"): stale}, {"2"}, {"1", "2"}, set())
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"2"},
+            {"1", "2"},
+            _live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
 
         self.assertEqual([rel.relation for rel in kept], ["rebuilt wording"])
 
@@ -324,7 +363,14 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         ]
 
         kept = preserve_unchanged_relations(
-            [fresh], {("1", "2"): baseline}, {"2"}, {"1", "2"}, set(), changed_members={"pkg.changed"}
+            [fresh],
+            {("1", "2"): baseline},
+            {"2"},
+            {"1", "2"},
+            _live_calls(),
+            changed_members={"pkg.changed"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         edge_pairs = {(e.source.qualified_name, e.target.qualified_name) for e in kept[0].all_edges}
@@ -344,27 +390,66 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         ]
 
         kept = preserve_unchanged_relations(
-            [fresh], {}, {"1", "2"}, {"1", "2"}, set(), changed_members={"pkg.elsewhere"}
+            [fresh],
+            {},
+            {"1", "2"},
+            {"1", "2"},
+            _live_calls(),
+            changed_members={"pkg.elsewhere"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual(len(kept), 1)
         self.assertTrue(kept[0].is_static)
         self.assertEqual(len(kept[0].all_edges), 2)
 
-    def test_baseline_edge_the_rebuild_dropped_is_restored(self):
-        baseline = {("1", "2"): self._relation("1", "2", "baseline wording")}
+    def test_edgeless_runtime_relation_the_rebuild_dropped_is_restored(self):
+        relation = self._relation("1", "2", "baseline wording")
+        relation.evidence = "Configured at runtime."
+        baseline = {("1", "2"): relation}
 
         kept = preserve_unchanged_relations(
-            [], baseline, changed_component_ids=set(), live_ids={"1", "2"}, live_qnames=set()
+            [],
+            baseline,
+            changed_component_ids=set(),
+            live_ids={"1", "2"},
+            has_call=_live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
-        self.assertEqual([(rel.src_id, rel.dst_id) for rel in kept], [("1", "2")])
+        self.assertEqual(kept, [relation])
+
+    def test_restored_relation_takes_the_renamed_components_current_names(self):
+        relation = self._relation("1", "2", "baseline wording")
+        relation.evidence = "Configured at runtime."
+
+        kept = preserve_unchanged_relations(
+            [],
+            {("1", "2"): relation},
+            changed_component_ids=set(),
+            live_ids={"1", "2"},
+            has_call=_live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+            live_names={"1": "Renamed Source", "2": "Renamed Target"},
+        )
+
+        self.assertEqual([(rel.src_name, rel.dst_name) for rel in kept], [("Renamed Source", "Renamed Target")])
+        self.assertEqual(kept[0].relation, "baseline wording")
 
     def test_baseline_edge_to_a_component_that_no_longer_exists_is_dropped(self):
         baseline = {("1", "9"): self._relation("1", "9", "baseline wording")}
 
         kept = preserve_unchanged_relations(
-            [], baseline, changed_component_ids=set(), live_ids={"1", "2"}, live_qnames=set()
+            [],
+            baseline,
+            changed_component_ids=set(),
+            live_ids={"1", "2"},
+            has_call=_live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual(kept, [])
@@ -373,7 +458,13 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         rebuilt = [self._relation("1", "2", "invented")]
 
         kept = preserve_unchanged_relations(
-            rebuilt, {}, changed_component_ids=set(), live_ids={"1", "2"}, live_qnames=set()
+            rebuilt,
+            {},
+            changed_component_ids=set(),
+            live_ids={"1", "2"},
+            has_call=_live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual(kept, [])
@@ -384,7 +475,14 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         fresh = self._relation("1", "2", "invented wording")
 
         kept = preserve_unchanged_relations(
-            [fresh], {("1", "2"): stale}, {"1"}, {"1", "2"}, set(), changed_members={"pkg.caller"}
+            [fresh],
+            {("1", "2"): stale},
+            {"1"},
+            {"1", "2"},
+            _live_calls(),
+            changed_members={"pkg.caller"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual(kept, [])
@@ -395,7 +493,14 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         fresh = self._relation("1", "2", "invented wording")
 
         kept = preserve_unchanged_relations(
-            [fresh], {("1", "2"): stale}, {"1"}, {"1", "2"}, set(), changed_members={"pkg.elsewhere"}
+            [fresh],
+            {("1", "2"): stale},
+            {"1"},
+            {"1", "2"},
+            _live_calls(),
+            changed_members={"pkg.elsewhere"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual([(rel.src_id, rel.dst_id) for rel in kept], [("1", "2")])
@@ -405,7 +510,14 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         fresh = self._relation("1", "2", "rebuilt wording")
 
         kept = preserve_unchanged_relations(
-            [fresh], {("1", "2"): stale}, {"1"}, {"1", "2"}, set(), changed_members={"pkg.changed"}
+            [fresh],
+            {("1", "2"): stale},
+            {"1"},
+            {"1", "2"},
+            _live_calls(),
+            changed_members={"pkg.changed"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual([rel.relation for rel in kept], ["baseline wording"])
@@ -430,7 +542,14 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         ]
 
         kept = preserve_unchanged_relations(
-            [fresh], {("1", "2"): baseline}, {"1"}, {"1", "2"}, set(), changed_members={"pkg.elsewhere"}
+            [fresh],
+            {("1", "2"): baseline},
+            {"1"},
+            {"1", "2"},
+            _live_calls(),
+            changed_members={"pkg.elsewhere"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual([edge.description for edge in kept[0].key_edges], [""])
@@ -447,7 +566,14 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         fresh = self._relation("1", "2", "rebuilt wording")
 
         kept = preserve_unchanged_relations(
-            [fresh], {("1", "2"): stale}, {"1"}, {"1", "2"}, set(), changed_members={"pkg.changed"}
+            [fresh],
+            {("1", "2"): stale},
+            {"1"},
+            {"1", "2"},
+            _live_calls(),
+            changed_members={"pkg.changed"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual(kept, [])
@@ -470,7 +596,14 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         ]
 
         kept = preserve_unchanged_relations(
-            [fresh], {("1", "2"): stale}, {"1"}, {"1", "2"}, set(), changed_members={"pkg.elsewhere"}
+            [fresh],
+            {("1", "2"): stale},
+            {"1"},
+            {"1", "2"},
+            _live_calls(),
+            changed_members={"pkg.elsewhere"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual([site.line for edge in kept[0].all_edges for site in edge.call_sites], [52])
@@ -484,7 +617,14 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         fresh.evidence = "Routes requests through a configured endpoint."
 
         kept = preserve_unchanged_relations(
-            [fresh], {("1", "2"): stale}, {"1"}, {"1", "2"}, set(), changed_members={"pkg.caller"}
+            [fresh],
+            {("1", "2"): stale},
+            {"1"},
+            {"1", "2"},
+            _live_calls(),
+            changed_members={"pkg.caller"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
         )
 
         self.assertEqual(
@@ -497,19 +637,582 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
         stale = self._relation("1", "2", "baseline wording")
         stale.all_edges = [RelationEdge(source=_ref("gone.caller"), target=_ref("still.here"))]
 
-        kept = preserve_unchanged_relations([], {("1", "2"): stale}, set(), {"1", "2"}, live_qnames={"still.here"})
+        kept = preserve_unchanged_relations(
+            [],
+            {("1", "2"): stale},
+            set(),
+            {"1", "2"},
+            has_call=_live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
 
         self.assertEqual(kept, [])
 
-    def test_restored_relation_with_a_live_backing_edge_is_kept(self):
-        live = self._relation("1", "2", "baseline wording")
-        live.all_edges = [RelationEdge(source=_ref("a.caller"), target=_ref("b.callee"))]
+    def test_restored_relation_retains_only_surviving_calls(self):
+        baseline = self._relation("1", "2", "baseline wording")
+        surviving = RelationEdge(source=_ref("a.caller"), target=_ref("b.callee"))
+        removed = RelationEdge(source=_ref("a.other"), target=_ref("b.callee"))
+        baseline.all_edges = [surviving, removed]
+        baseline.key_edges = [surviving, removed]
 
         kept = preserve_unchanged_relations(
-            [], {("1", "2"): live}, set(), {"1", "2"}, live_qnames={"a.caller", "b.callee"}
+            [],
+            {("1", "2"): baseline},
+            set(),
+            {"1", "2"},
+            has_call=_live_calls(("a.caller", "b.callee")),
+            has_symbol=_every_symbol_live,
+            owner_of=_owned_by({"a.caller": "1", "a.other": "1", "b.callee": "2"}),
         )
 
-        self.assertEqual([(rel.src_id, rel.dst_id) for rel in kept], [("1", "2")])
+        self.assertEqual(kept, [baseline.model_copy(update={"all_edges": [surviving], "key_edges": [surviving]})])
+        self.assertEqual(baseline.all_edges, [surviving, removed])
+
+    def test_restored_evidence_relation_without_a_cfg_call_is_kept(self):
+        # A queue link between live, unchanged components has key edges and evidence but no
+        # direct call, so the call graph has nothing to confirm.
+        baseline = self._relation("1", "2", "publishes jobs to")
+        baseline.evidence = "producer.enqueue writes to the jobs queue consumer.handle reads"
+        baseline.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+
+        kept = preserve_unchanged_relations(
+            [],
+            {("1", "2"): baseline},
+            set(),
+            {"1", "2"},
+            has_call=_live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_owned_by({"producer.enqueue": "1", "consumer.handle": "2"}),
+        )
+
+        self.assertEqual(kept, [baseline])
+
+    def test_restored_evidence_relation_whose_producer_left_the_scope_is_dropped(self):
+        # A nested repartition moved the producer out of this scope. The CFG still knows the
+        # symbol, but no local component owns it, so pruning would strip the edge and leave a
+        # phantom evidence-only link.
+        baseline = self._relation("1", "2", "publishes jobs to")
+        baseline.evidence = "producer.enqueue writes to the jobs queue consumer.handle reads"
+        baseline.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+
+        kept = preserve_unchanged_relations(
+            [],
+            {("1", "2"): baseline},
+            set(),
+            {"1", "2"},
+            has_call=_live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_owned_by({"consumer.handle": "2"}),
+        )
+
+        self.assertEqual(kept, [])
+
+    def test_restored_static_evidence_relation_without_a_live_call_is_dropped(self):
+        # Scope assembly keeps LLM evidence on CFG-backed relations. A redirected caller leaves
+        # both endpoints live, so only the call graph can say the cross-scope call is gone.
+        baseline = self._relation("1", "2", "calls")
+        baseline.evidence = "a.caller invokes b.callee"
+        baseline.is_static = True
+        edge = RelationEdge(source=_ref("a.caller"), target=_ref("b.callee"))
+        baseline.all_edges = [edge]
+        baseline.key_edges = [edge]
+
+        kept = preserve_unchanged_relations(
+            [],
+            {("1", "2"): baseline},
+            set(),
+            {"1", "2"},
+            has_call=_live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual(kept, [])
+
+    def test_restored_evidence_relation_whose_backing_symbols_are_gone_is_dropped(self):
+        # Both components stay live, but the queue producer the relation cites was deleted, so
+        # no backing edge has two live endpoints and the relation would cite missing code.
+        baseline = self._relation("1", "2", "publishes jobs to")
+        baseline.evidence = "producer.enqueue writes to the jobs queue consumer.handle reads"
+        baseline.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+
+        kept = preserve_unchanged_relations(
+            [],
+            {("1", "2"): baseline},
+            set(),
+            {"1", "2"},
+            has_call=_live_calls(),
+            has_symbol={"consumer.handle"}.__contains__,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual(kept, [])
+
+    def test_restored_evidence_relation_with_live_backing_symbols_is_kept(self):
+        baseline = self._relation("1", "2", "publishes jobs to")
+        baseline.evidence = "producer.enqueue writes to the jobs queue consumer.handle reads"
+        baseline.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+
+        kept = preserve_unchanged_relations(
+            [],
+            {("1", "2"): baseline},
+            set(),
+            {"1", "2"},
+            has_call=_live_calls(),
+            has_symbol={"producer.enqueue", "consumer.handle"}.__contains__,
+            owner_of=_owned_by({"producer.enqueue": "1", "consumer.handle": "2"}),
+        )
+
+        self.assertEqual(kept, [baseline])
+
+    def test_restored_evidence_relation_whose_producer_moved_to_another_component_is_dropped(self):
+        # A repartition moved the untouched producer from 1 into 3, which already relates to 2.
+        # An unrelated edit marks 1 changed; the member gate must not bring back 1 -> 2 beside 3 -> 2.
+        edge = RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))
+        baseline_moved = self._relation("1", "2", "publishes jobs to")
+        baseline_moved.evidence = "producer.enqueue writes to the jobs queue consumer.handle reads"
+        baseline_moved.key_edges = [edge]
+        baseline_existing = self._relation("3", "2", "feeds")
+        baseline_existing.evidence = "other.send writes to the jobs queue consumer.handle reads"
+        rebuilt = self._relation("3", "2", "feeds")
+        rebuilt.evidence = baseline_existing.evidence
+        rebuilt.key_edges = [edge]
+        owners = {"producer.enqueue": "3", "consumer.handle": "2", "edited.method": "1"}
+
+        kept = preserve_unchanged_relations(
+            [rebuilt],
+            {("1", "2"): baseline_moved, ("3", "2"): baseline_existing},
+            {"1"},
+            {"1", "2", "3"},
+            has_call=_live_calls(),
+            changed_members={"edited.method"},
+            gated_members={"edited.method"},
+            has_symbol=_every_symbol_live,
+            owner_of=lambda reference: owners.get(reference.qualified_name, ""),
+        )
+
+        self.assertEqual([(relation.src_id, relation.dst_id) for relation in kept], [("3", "2")])
+
+    def test_restored_static_evidence_relation_whose_caller_moved_to_another_component_is_dropped(self):
+        # Same repartition, but 1 -> 2 is CFG-backed with evidence, so it takes the live-call path.
+        # The call still exists, yet its caller now sits in 3, so 1 -> 2 must not come back.
+        edge = RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))
+        baseline_moved = self._relation("1", "2", "calls")
+        baseline_moved.evidence = "producer.enqueue invokes consumer.handle"
+        baseline_moved.is_static = True
+        baseline_moved.all_edges = [edge]
+        baseline_moved.key_edges = [edge]
+        baseline_existing = self._relation("3", "2", "calls")
+        rebuilt = self._relation("3", "2", "calls")
+        rebuilt.is_static = True
+        rebuilt.all_edges = [edge]
+        rebuilt.key_edges = [edge]
+        owners = {"producer.enqueue": "3", "consumer.handle": "2", "edited.method": "1"}
+
+        kept = preserve_unchanged_relations(
+            [rebuilt],
+            {("1", "2"): baseline_moved, ("3", "2"): baseline_existing},
+            {"1"},
+            {"1", "2", "3"},
+            has_call=_live_calls(("producer.enqueue", "consumer.handle")),
+            changed_members={"edited.method"},
+            gated_members={"edited.method"},
+            has_symbol=_every_symbol_live,
+            owner_of=lambda reference: owners.get(reference.qualified_name, ""),
+        )
+
+        self.assertEqual([(relation.src_id, relation.dst_id) for relation in kept], [("3", "2")])
+
+    def test_rebuilt_pair_with_the_same_untouched_backing_is_kept_once(self):
+        # The calls moved to new component ids, but neither qualified name changed. Keep the
+        # rebuilt filing, with the reader's wording and the fresh call sites, and do not also
+        # restore the baseline pair the changed endpoints would otherwise bring back.
+        stale = self._relation("1", "2", "instantiates default sink from")
+        stale.all_edges = [
+            RelationEdge(
+                source=_ref("log.use_stderr_sink"),
+                target=_ref("log.make_stderr_sink"),
+                call_sites=[RelationCallSite(line=12, column=4)],
+            )
+        ]
+        fresh = self._relation("3", "4", "rebuilt wording")
+        fresh.all_edges = [
+            RelationEdge(
+                source=_ref("log.use_stderr_sink"),
+                target=_ref("log.make_stderr_sink"),
+                call_sites=[RelationCallSite(line=268, column=12)],
+            )
+        ]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"1", "2"},
+            {"1", "2", "3", "4"},
+            _live_calls(("log.use_stderr_sink", "log.make_stderr_sink")),
+            changed_members={"object_identity.cache_key"},
+            gated_members={"object_identity.cache_key"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual([(relation.src_id, relation.dst_id) for relation in kept], [("3", "4")])
+        self.assertEqual(kept[0].relation, "instantiates default sink from")
+        self.assertEqual([site.line for edge in kept[0].all_edges for site in edge.call_sites], [268])
+
+    def test_changed_co_owner_keeps_untouched_logging_relation_with_fresh_call_sites(self):
+        # The endpoint is flagged because it co-owns the moved symbol. The logging names are
+        # absent from that set, so the relation stays, and its call sites come from the rebuild.
+        stale = self._relation("1", "2", "instantiates default sink from")
+        stale.all_edges = [
+            RelationEdge(
+                source=_ref("log.use_stderr_sink"),
+                target=_ref("log.make_stderr_sink"),
+                call_sites=[RelationCallSite(line=12, column=4)],
+            )
+        ]
+        fresh = self._relation("1", "2", "rebuilt wording")
+        fresh.all_edges = [
+            RelationEdge(
+                source=_ref("log.use_stderr_sink"),
+                target=_ref("log.make_stderr_sink"),
+                call_sites=[RelationCallSite(line=268, column=12)],
+            )
+        ]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"1"},
+            {"1", "2"},
+            _live_calls(("log.use_stderr_sink", "log.make_stderr_sink")),
+            changed_members={"object_identity.cache_key"},
+            gated_members={"object_identity.cache_key"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual([(relation.src_id, relation.dst_id) for relation in kept], [("1", "2")])
+        self.assertEqual(kept[0].relation, "instantiates default sink from")
+        self.assertEqual([site.line for edge in kept[0].all_edges for site in edge.call_sites], [268])
+
+    def test_repartitioned_evidence_relation_keeps_fresh_evidence_after_unattributed_change(self):
+        # A config edit renamed the queue, so callers cleared the member gate. The producer and
+        # consumer names are unchanged and the pair moved to new ids, but the jobs-v1 evidence
+        # is stale and must not be copied over the fresh jobs-v2 relation.
+        stale = self._relation("1", "2", "enqueues jobs-v1 for")
+        stale.evidence = "queue jobs-v1"
+        stale.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+        fresh = self._relation("3", "4", "enqueues jobs-v2 for")
+        fresh.evidence = "queue jobs-v2"
+        fresh.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"1", "2", "3", "4"},
+            {"3", "4"},
+            _live_calls(),
+            changed_members={"pkg.unrelated"},
+            gated_members=set(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual(
+            [(relation.evidence, relation.relation) for relation in kept], [("queue jobs-v2", "enqueues jobs-v2 for")]
+        )
+
+    def test_repartitioned_evidence_relation_keeps_fresh_evidence_when_only_unattributed_files_changed(self):
+        # A module-level config edit leaves no changed member at all, only an unattributed file.
+        # The empty member set must still count as a cleared gate, so the jobs-v1 evidence is
+        # not copied over the fresh jobs-v2 relation filed under new ids.
+        stale = self._relation("1", "2", "enqueues jobs-v1 for")
+        stale.evidence = "queue jobs-v1"
+        stale.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+        fresh = self._relation("3", "4", "enqueues jobs-v2 for")
+        fresh.evidence = "queue jobs-v2"
+        fresh.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"1", "2", "3", "4"},
+            {"3", "4"},
+            _live_calls(),
+            changed_members=set(),
+            gated_members=set(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+            unattributed_change=True,
+        )
+
+        self.assertEqual(
+            [(relation.evidence, relation.relation) for relation in kept], [("queue jobs-v2", "enqueues jobs-v2 for")]
+        )
+
+    def test_repartitioned_evidence_relation_keeps_fresh_evidence_when_a_helper_body_changed(self):
+        # A queue-name helper changed jobs-v1 to jobs-v2 inside its body, so the member gate stays
+        # on and the helper is not a backing endpoint. The producer and consumer are unchanged and
+        # the pair moved to new ids, but the jobs-v1 evidence is stale and must not be copied over.
+        stale = self._relation("1", "2", "enqueues jobs-v1 for")
+        stale.evidence = "queue jobs-v1"
+        stale.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+        fresh = self._relation("3", "4", "enqueues jobs-v2 for")
+        fresh.evidence = "queue jobs-v2"
+        fresh.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"1", "2", "3", "4"},
+            {"3", "4"},
+            _live_calls(),
+            changed_members={"queues.queue_name"},
+            gated_members={"queues.queue_name"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual(
+            [(relation.evidence, relation.relation) for relation in kept], [("queue jobs-v2", "enqueues jobs-v2 for")]
+        )
+
+    def test_evidence_baseline_wording_is_not_adopted_by_direct_call_after_unattributed_change(self):
+        # A config edit turned the jobs-v1 queue hop into a direct call filed under new ids, so
+        # the rebuild has no evidence and the member gate is cleared. The call names match the
+        # baseline, but its queue wording is obsolete and must not land on the direct call.
+        stale = self._relation("1", "2", "enqueues jobs-v1 for")
+        stale.evidence = "queue jobs-v1"
+        stale.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+        fresh = self._relation("3", "4", "calls handler directly")
+        fresh.all_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"1", "2", "3", "4"},
+            {"3", "4"},
+            _live_calls(("producer.enqueue", "consumer.handle")),
+            changed_members={"pkg.unrelated"},
+            gated_members=set(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual(
+            [(relation.evidence, relation.relation) for relation in kept], [("", "calls handler directly")]
+        )
+
+    def test_reused_pair_backing_different_calls_keeps_fresh_wording(self):
+        # The repartition moved a -> b under 3 -> 2 and filed an unrelated x -> y under 1 -> 2.
+        # The gate saw no changed name on either call, but 1 -> 2 now backs different calls, so
+        # its baseline label must not land on x -> y; the moved call keeps it under 3 -> 2.
+        baseline = self._relation("1", "2", "a calls b")
+        baseline.all_edges = [RelationEdge(source=_ref("pkg.a"), target=_ref("pkg.b"))]
+        reused = self._relation("1", "2", "x calls y")
+        reused.all_edges = [RelationEdge(source=_ref("pkg.x"), target=_ref("pkg.y"))]
+        moved = self._relation("3", "2", "rebuilt wording")
+        moved.all_edges = [RelationEdge(source=_ref("pkg.a"), target=_ref("pkg.b"))]
+
+        kept = preserve_unchanged_relations(
+            [reused, moved],
+            {("1", "2"): baseline},
+            {"1", "2", "3"},
+            {"1", "2", "3"},
+            _live_calls(("pkg.a", "pkg.b"), ("pkg.x", "pkg.y")),
+            changed_members={"pkg.unrelated"},
+            gated_members={"pkg.unrelated"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        wording = {(relation.src_id, relation.dst_id): relation.relation for relation in kept}
+        self.assertEqual(wording, {("1", "2"): "x calls y", ("3", "2"): "a calls b"})
+
+    def test_alias_backed_baseline_keeps_its_wording_against_canonical_rebuild(self):
+        # The baseline cites the C++ aliases Engine.run -> Parser.parse; the rebuild emits the
+        # canonical ns.* spellings of the same live call. An unrelated gated edit must not read
+        # that as different backing and re-word the pair.
+        cfg = CallGraph(language="cpp")
+        for name, path in (
+            ("ns.Engine.run", "engine.cpp"),
+            ("Engine.run", "engine.cpp"),
+            ("ns.Parser.parse", "parser.cpp"),
+            ("Parser.parse", "parser.cpp"),
+        ):
+            cfg.add_node(Node(name, NodeType.FUNCTION, path, 1, 5))
+        cfg.add_edge("ns.Engine.run", "ns.Parser.parse")
+        lookup = CfgCallLookup([cfg])
+        stale = self._relation("1", "2", "runs the parser")
+        stale.all_edges = [RelationEdge(source=_ref("Engine.run"), target=_ref("Parser.parse"))]
+        fresh = self._relation("1", "2", "rebuilt wording")
+        fresh.all_edges = [RelationEdge(source=_ref("ns.Engine.run"), target=_ref("ns.Parser.parse"))]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            set(),
+            {"1", "2"},
+            lookup.has_call,
+            changed_members={"pkg.unrelated"},
+            gated_members={"pkg.unrelated"},
+            has_symbol=lookup.has_symbol,
+            owner_of=_unowned,
+            canonical_name=lookup.canonical_reference,
+        )
+
+        self.assertEqual([relation.relation for relation in kept], ["runs the parser"])
+
+    def test_python_relation_under_new_ids_does_not_adopt_a_same_named_cpp_alias_baseline(self):
+        # The C++ CFG aliases Engine.run and Parser.parse to USR nodes; a Python call uses the same
+        # spellings in its own files. Under new component ids the Python relation must not match the
+        # C++ baseline by displayed names alone, since their canonical identities differ.
+        cpp = CallGraph(language="cpp")
+        cpp.add_node(Node("Engine.run[usr]", NodeType.FUNCTION, "/repo/engine.cpp", 1, 5))
+        cpp.add_node(Node("Engine.run", NodeType.FUNCTION, "/repo/engine.cpp", 1, 5))
+        cpp.add_node(Node("Parser.parse[usr]", NodeType.FUNCTION, "/repo/parser.cpp", 1, 5))
+        cpp.add_node(Node("Parser.parse", NodeType.FUNCTION, "/repo/parser.cpp", 1, 5))
+        cpp.add_edge("Engine.run", "Parser.parse")
+        python = CallGraph(language="python")
+        python.add_node(Node("Engine.run", NodeType.FUNCTION, "/repo/engine.py", 1, 5))
+        python.add_node(Node("Parser.parse", NodeType.FUNCTION, "/repo/parser.py", 1, 5))
+        python.add_edge("Engine.run", "Parser.parse")
+        lookup = CfgCallLookup([cpp, python])
+        stale = self._relation("1", "2", "runs the native parser")
+        stale.all_edges = [
+            RelationEdge(
+                source=SourceCodeReference(qualified_name="Engine.run", reference_file="/repo/engine.cpp"),
+                target=SourceCodeReference(qualified_name="Parser.parse", reference_file="/repo/parser.cpp"),
+            )
+        ]
+        fresh = self._relation("3", "4", "calls the python parser")
+        fresh.all_edges = [
+            RelationEdge(
+                source=SourceCodeReference(qualified_name="Engine.run", reference_file="/repo/engine.py"),
+                target=SourceCodeReference(qualified_name="Parser.parse", reference_file="/repo/parser.py"),
+            )
+        ]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"3", "4"},
+            {"1", "2", "3", "4"},
+            lookup.has_call,
+            changed_members={"pkg.unrelated"},
+            gated_members={"pkg.unrelated"},
+            has_symbol=lookup.has_symbol,
+            owner_of=_unowned,
+            canonical_name=lookup.canonical_reference,
+        )
+
+        wording = {(relation.src_id, relation.dst_id): relation.relation for relation in kept}
+        self.assertEqual(wording[("3", "4")], "calls the python parser")
+
+    def test_new_static_call_keeps_fresh_wording_over_an_edgeless_baseline(self):
+        # An edgeless baseline (queue/config evidence only) and a live-static-call rebuild are different connections,
+        # so the fresh call keeps its own wording even when the gate holds only an unrelated co-owned edit.
+        stale = self._relation("1", "2", "publishes jobs to")
+        stale.evidence = "producer.enqueue writes to the jobs queue consumer.handle reads"
+        fresh = self._relation("1", "2", "invokes")
+        fresh.is_static = True
+        fresh.evidence = "svc.caller invokes svc.callee directly"
+        fresh.all_edges = [RelationEdge(source=_ref("svc.caller"), target=_ref("svc.callee"))]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"2"},
+            {"1", "2"},
+            _live_calls(("svc.caller", "svc.callee")),
+            changed_members={"pkg.unrelated"},
+            gated_members={"pkg.unrelated"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual(
+            [(relation.relation, relation.evidence) for relation in kept],
+            [("invokes", "svc.caller invokes svc.callee directly")],
+        )
+        self.assertEqual(
+            [(edge.source.qualified_name, edge.target.qualified_name) for edge in kept[0].all_edges],
+            [("svc.caller", "svc.callee")],
+        )
+
+    def test_edgeless_rebuild_keeps_fresh_wording_over_a_calling_baseline(self):
+        # The reverse mix: the baseline pair was call-backed and the rebuild left the pair with
+        # runtime evidence only. One side edgeless and the other calling is a changed
+        # connection, so the fresh evidence is the honest wording even though no gated name
+        # touched the baseline calls.
+        stale = self._relation("1", "2", "calls")
+        stale.is_static = True
+        stale.all_edges = [RelationEdge(source=_ref("svc.caller"), target=_ref("svc.callee"))]
+        fresh = self._relation("1", "2", "dispatches to")
+        fresh.evidence = "Routes requests through a configured endpoint."
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"2"},
+            {"1", "2"},
+            _live_calls(("svc.caller", "svc.callee")),
+            changed_members={"pkg.unrelated"},
+            gated_members={"pkg.unrelated"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual(
+            [(relation.relation, relation.evidence) for relation in kept],
+            [("dispatches to", "Routes requests through a configured endpoint.")],
+        )
+
+    def test_baseline_whose_backing_names_changed_stays_dropped_when_rebuild_misses_it(self):
+        stale = self._relation("1", "2", "baseline wording")
+        stale.all_edges = [RelationEdge(source=_ref("pkg.changed"), target=_ref("pkg.callee"))]
+
+        kept = preserve_unchanged_relations(
+            [],
+            {("1", "2"): stale},
+            {"1", "2"},
+            {"1", "2"},
+            _live_calls(("pkg.changed", "pkg.callee")),
+            changed_members={"pkg.changed"},
+            gated_members={"pkg.changed"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual(kept, [])
+
+    def test_fresh_edge_with_no_matching_baseline_backing_stays_dropped(self):
+        baseline = self._relation("1", "2", "baseline wording")
+        baseline.all_edges = [RelationEdge(source=_ref("log.use_stderr_sink"), target=_ref("log.make_stderr_sink"))]
+        fresh = self._relation("3", "4", "invented")
+        fresh.all_edges = [RelationEdge(source=_ref("pkg.other"), target=_ref("pkg.else"))]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): baseline},
+            {"1", "2"},
+            {"1", "2", "3", "4"},
+            _live_calls(("log.use_stderr_sink", "log.make_stderr_sink"), ("pkg.other", "pkg.else")),
+            changed_members={"object_identity.cache_key"},
+            gated_members={"object_identity.cache_key"},
+            has_symbol=_every_symbol_live,
+            owner_of=_owned_by(
+                {"log.use_stderr_sink": "1", "log.make_stderr_sink": "2", "pkg.other": "3", "pkg.else": "4"}
+            ),
+        )
+
+        self.assertEqual([(relation.src_id, relation.dst_id) for relation in kept], [("1", "2")])
+
+    @staticmethod
+    def _relation(src: str, dst: str, label: str) -> Relation:
+        return Relation(relation=label, src_name=src, dst_name=dst, src_id=src, dst_id=dst)
 
 
 class TestGraftEnteredMethods(unittest.TestCase):
@@ -659,7 +1362,15 @@ if __name__ == "__main__":
         stale = self._relation("4", "5", "captures user intent")
         stale.evidence = "runtime dispatch"
 
-        kept = preserve_unchanged_relations([fresh], {("4", "5"): stale}, {"5"}, {"4", "5"}, set())
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("4", "5"): stale},
+            {"5"},
+            {"4", "5"},
+            _live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
 
         self.assertEqual([(r.src_id, r.dst_id) for r in kept], [("4", "5")])
         self.assertEqual([r.relation for r in kept], ["captures user intent"])
@@ -671,7 +1382,15 @@ if __name__ == "__main__":
         fresh.all_edges = [RelationEdge(source=_ref("pkg.a.caller"), target=_ref("pkg.b.callee"))]
         stale = self._relation("4", "5", "captures user intent")
 
-        kept = preserve_unchanged_relations([fresh], {("4", "5"): stale}, {"5"}, {"4", "5"}, set())
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("4", "5"): stale},
+            {"5"},
+            {"4", "5"},
+            _live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
 
         self.assertEqual([(r.src_id, r.dst_id) for r in kept], [("5", "4")])
 
@@ -682,7 +1401,15 @@ if __name__ == "__main__":
         stale = self._relation("4", "5", "calls")
         stale.is_static = True
 
-        kept = preserve_unchanged_relations([fresh], {("4", "5"): stale}, {"5"}, {"4", "5"}, set())
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("4", "5"): stale},
+            {"5"},
+            {"4", "5"},
+            _live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
 
         self.assertEqual([(r.src_id, r.dst_id) for r in kept], [("5", "4")])
 
@@ -814,3 +1541,25 @@ class TestDeletedComponentLineage(unittest.TestCase):
         removed = prune_empty_components(root, subs)
 
         self.assertNotIn("1.2", removed)
+
+
+def _ref(qualified_name: str) -> SourceCodeReference:
+    return SourceCodeReference(qualified_name=qualified_name, reference_file="pkg/mod.py")
+
+
+def _live_calls(*pairs: tuple[str, str]) -> Callable[[str, str], bool]:
+    calls = set(pairs)
+    return lambda source, target: (source, target) in calls
+
+
+def _every_symbol_live(_name: str) -> bool:
+    """Treat every referenced symbol as still present."""
+    return True
+
+
+def _unowned(_reference: SourceCodeReference) -> str:
+    return ""
+
+
+def _owned_by(owners: dict[str, str]) -> Callable[[SourceCodeReference], str]:
+    return lambda reference: owners.get(reference.qualified_name, "")

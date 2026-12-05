@@ -1,11 +1,56 @@
 """Merge component relations and index their source endpoints."""
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable, Mapping
+from operator import attrgetter
 from pathlib import Path
+from types import MappingProxyType
 
 from agents.agent_responses import AnalysisInsights, Relation, RelationEdge, SourceCodeReference
 from infra.clustering_ids import is_self_or_descendant
 from infra.repo_utils.path_utils import normalize_repo_path
+from static_analyzer.cfg.call_graph import CallGraph
+
+_NO_NAME_OVERRIDES: Mapping[str, str] = MappingProxyType({})
+_QUALIFIED_NAME: Callable[[SourceCodeReference], str] = attrgetter("qualified_name")
+
+
+class CfgCallLookup:
+    """Call and symbol lookups across every language CFG, aliases resolved by the graph."""
+
+    def __init__(self, cfgs: Iterable[CallGraph]):
+        self._cfgs = tuple(cfgs)
+
+    def live_calls(self, source_name: str, target_name: str) -> list[RelationEdge]:
+        """The CFG calls from source to target. Two aliases of one node make a self-call, which backs nothing."""
+        return [
+            RelationEdge.from_edge(edge)
+            for cfg in self._cfgs
+            if (edge := cfg.get_edge(source_name, target_name)) is not None
+            and edge.get_source() != edge.get_destination()
+        ]
+
+    def has_call(self, source_name: str, target_name: str) -> bool:
+        return bool(self.live_calls(source_name, target_name))
+
+    def has_symbol(self, name: str) -> bool:
+        return any(cfg.has_node(name) for cfg in self._cfgs)
+
+    def canonical_name(self, name: str, reference_file: str | None = None) -> str:
+        """The canonical spelling of a name in the CFG that declares it, the identity ``get_edge`` resolves it to.
+
+        Why: in a mixed-language repo one spelling can alias nodes in two CFGs, so the reference's file
+        picks the endpoint's own graph instead of the first CFG holding that spelling.
+        """
+        owners = [cfg for cfg in self._cfgs if cfg.has_node(name)]
+        if reference_file and len(owners) > 1:
+            owners = [
+                cfg for cfg in owners if _same_file(cfg.nodes[cfg.canonical_name(name)].file_path, reference_file)
+            ] or owners
+        return owners[0].canonical_name(name) if owners else name
+
+    def canonical_reference(self, reference: SourceCodeReference) -> str:
+        """The canonical name of a reference, resolved in the CFG that holds its file."""
+        return self.canonical_name(reference.qualified_name, reference.reference_file)
 
 
 def append_or_merge_relation(
@@ -197,6 +242,95 @@ def prune_ungrounded_edges(
     return drop_reverse_duplicates(settled, changed_members)
 
 
+def rebind_edges_to_indexed_names(
+    relations: list[Relation], indexed_name: Callable[[SourceCodeReference], str]
+) -> list[Relation]:
+    """Rename each edge endpoint to the spelling its component indexes, dropping an edge with an ambiguous alias.
+
+    Why: ownership accepts a CFG alias by suffix, but analysis.json can only cite an indexed name.
+    """
+
+    def rebind(edge: RelationEdge) -> RelationEdge | None:
+        source, target = indexed_name(edge.source), indexed_name(edge.target)
+        if not (source and target):
+            return None
+        if (source, target) == (edge.source.qualified_name, edge.target.qualified_name):
+            return edge
+        return edge.model_copy(
+            update={
+                "source": edge.source.model_copy(update={"qualified_name": source}),
+                "target": edge.target.model_copy(update={"qualified_name": target}),
+            }
+        )
+
+    return [
+        relation.model_copy(
+            update={
+                "all_edges": Relation.unique_edges(
+                    [rebound for edge in relation.all_edges if (rebound := rebind(edge)) is not None]
+                ),
+                "key_edges": Relation.unique_edges(
+                    [rebound for edge in relation.key_edges if (rebound := rebind(edge)) is not None]
+                ),
+            }
+        )
+        for relation in relations
+    ]
+
+
+def refresh_edges_from_calls(
+    relations: list[Relation],
+    live_calls: Callable[[str, str], list[RelationEdge]],
+    repo_dir: Path,
+) -> list[Relation]:
+    """Copy call sites and endpoint spans onto each edge from its live CFG call, keeping its names.
+
+    Why: a kept baseline edge still carries the baseline's line numbers.
+    """
+
+    def file_of(reference: SourceCodeReference) -> str:
+        return normalize_repo_path(reference.reference_file or "", repo_dir)
+
+    def files(edge: RelationEdge) -> tuple[str, str]:
+        return (file_of(edge.source), file_of(edge.target))
+
+    def anchored(reference: SourceCodeReference, live: SourceCodeReference) -> bool:
+        return reference.qualified_name == live.qualified_name or file_of(reference) == file_of(live)
+
+    def refresh(edge: RelationEdge) -> RelationEdge:
+        calls = live_calls(edge.source.qualified_name, edge.target.qualified_name)
+        if not calls:
+            return edge
+        # Copy from a file match, else a lone call whose every endpoint keeps this edge's name or file.
+        # Why per endpoint: a moved file still indexes the same name, and an unchanged file still
+        # indexes its alias, but an alias in another file would cite a symbol no file indexes.
+        lone = (
+            calls[0]
+            if len(calls) == 1 and anchored(edge.source, calls[0].source) and anchored(edge.target, calls[0].target)
+            else None
+        )
+        call = next((call for call in calls if files(call) == files(edge)), lone)
+        if call is None:
+            return edge
+        return edge.model_copy(
+            update={
+                "source": _with_span_of(edge.source, call.source),
+                "target": _with_span_of(edge.target, call.target),
+                "call_sites": call.call_sites,
+            }
+        )
+
+    return [
+        relation.model_copy(
+            update={
+                "all_edges": [refresh(edge) for edge in relation.all_edges],
+                "key_edges": [refresh(edge) for edge in relation.key_edges],
+            }
+        )
+        for relation in relations
+    ]
+
+
 def drop_reverse_duplicates(relations: list[Relation], changed_members: set[str] | None = None) -> list[Relation]:
     """Collapse an ungrounded relation duplicated in the opposite direction."""
     grounded_pairs = {
@@ -239,29 +373,52 @@ def _qualified_names_match(first: str, second: str) -> bool:
     return first == second or first.endswith(f".{second}") or second.endswith(f".{first}")
 
 
-def _relation_backing_survives(relation: Relation, live_qnames: set[str]) -> bool:
-    """Whether a baseline relation's static backing still exists in live code.
+def _restore_relation_backing(
+    relation: Relation,
+    has_call: Callable[[str, str], bool],
+    has_symbol: Callable[[str], bool],
+    owner_of: Callable[[SourceCodeReference], str],
+) -> Relation | None:
+    """Keep edgeless relations, keep evidence relations with a live in-pair edge, filter the rest to live in-pair calls.
 
-    A relation is supported by concrete method-to-method calls; restoring it verbatim keeps them. If the only edges connecting the two
-    components pointed at a symbol since deleted, restoring the relation resurrects an edge
-    citing code that is gone — a phantom. A relation with no static edge at all is a
-    runtime/config relation with nothing to invalidate, so it is left alone.
+    Why: evidence links (queue, REST, config) are not direct calls, so the call graph cannot confirm them.
     """
     edges = relation.all_edges or relation.key_edges
     if not edges:
-        return True
-    return any(
-        edge.source.qualified_name in live_qnames and edge.target.qualified_name in live_qnames for edge in edges
-    )
+        return relation
+    if relation.evidence.strip() and not relation.is_static:
+        if any(
+            has_symbol(edge.source.qualified_name)
+            and has_symbol(edge.target.qualified_name)
+            and not _filed_elsewhere(edge, relation, owner_of)
+            for edge in edges
+        ):
+            return relation
+        return None
+
+    def backs_this_pair(edge: RelationEdge) -> bool:
+        return has_call(edge.source.qualified_name, edge.target.qualified_name) and not _filed_elsewhere(
+            edge, relation, owner_of
+        )
+
+    all_edges = [edge for edge in relation.all_edges if backs_this_pair(edge)]
+    key_edges = [edge for edge in relation.key_edges if backs_this_pair(edge)]
+    if not (all_edges or key_edges):
+        return None
+    return relation.model_copy(update={"all_edges": all_edges, "key_edges": key_edges})
 
 
-def _backing_edge_pairs(relation: Relation) -> set[tuple[str, str]]:
+def _backing_edge_pairs(
+    relation: Relation, canonical_name: Callable[[SourceCodeReference], str] = _QUALIFIED_NAME
+) -> set[tuple[str, str]]:
     """The (source, target) method pairs supporting this relation — the calls under the arrow."""
     edges = relation.all_edges or relation.key_edges
-    return {(edge.source.qualified_name, edge.target.qualified_name) for edge in edges}
+    return {(canonical_name(edge.source), canonical_name(edge.target)) for edge in edges}
 
 
-def _relation_edges_unmoved(rebuilt: Relation, previous: Relation) -> bool:
+def _relation_edges_unmoved(
+    rebuilt: Relation, previous: Relation, canonical_name: Callable[[SourceCodeReference], str] = _QUALIFIED_NAME
+) -> bool:
     """True when a rebuilt pair carries the same call edges the baseline did.
 
     Compares the set of (source, target) qualified-name pairs, not call-site lines: a call
@@ -269,8 +426,8 @@ def _relation_edges_unmoved(rebuilt: Relation, previous: Relation) -> bool:
     the reader already saw is still accurate. An edgeless (runtime/config) pair returns False
     so it falls through to the endpoint-change gate rather than matching on an empty set.
     """
-    rebuilt_edges = _backing_edge_pairs(rebuilt)
-    return bool(rebuilt_edges) and rebuilt_edges == _backing_edge_pairs(previous)
+    rebuilt_edges = _backing_edge_pairs(rebuilt, canonical_name)
+    return bool(rebuilt_edges) and rebuilt_edges == _backing_edge_pairs(previous, canonical_name)
 
 
 def _edge_touches_changed_method(edge: RelationEdge, changed_members: set[str]) -> bool:
@@ -350,39 +507,24 @@ def preserve_unchanged_relations(
     baseline_by_pair: dict[tuple[str, str], Relation],
     changed_component_ids: set[str],
     live_ids: set[str],
-    live_qnames: set[str],
+    has_call: Callable[[str, str], bool],
     changed_members: set[str] | None = None,
     gated_members: Collection[str] = (),
+    *,
+    has_symbol: Callable[[str], bool],
+    owner_of: Callable[[SourceCodeReference], str],
+    live_names: Mapping[str, str] = _NO_NAME_OVERRIDES,
+    canonical_name: Callable[[SourceCodeReference], str] = _QUALIFIED_NAME,
+    unattributed_change: bool = False,
 ) -> list[Relation]:
-    """Keep the wording a reader already read for any relation whose call edges did not move.
+    """Keep a relation's wording when its backing call edges, keyed by ``(src_id, dst_id)``, did not move.
 
-    Regeneration re-derives every relation in its scope and re-words even the edges between
-    components whose connection is unchanged, so a one-line diff relabels the whole diagram.
-    The label carries forward whenever the pair's backing call edges are identical to the
-    baseline and the incremental prompt summarized the pair. The call edges themselves always
-    come from the fresh rebuild — they are the structural truth and must never go stale. A pair
-    is re-worded when its connection moved or the commit changed one of its call endpoints.
-
-    The endpoint-change set alone is too coarse to gate wording: a component is flagged
-    changed for any module-level edit to a file it merely co-owns, and clustering disperses
-    a file's methods across the graph, so a two-method commit can flag most components while
-    their inter-component edges are byte-identical. Gating on the pair's own edges instead of
-    on its endpoints' change flags is what keeps those untouched connections stable.
-
-    A pair whose changed source lost every baseline call is dropped unless the rebuild supplies
-    alternate runtime/config evidence.
-
-    A baseline relation between two unchanged, still-live components that regeneration
-    dropped is restored — but only when its backing edges still exist in live code. The
-    deterministic rebuild drops a pair when the code connecting the two components was
-    deleted; restoring it then would resurrect an edge citing a symbol that no longer
-    exists.
-
-    Wording is all this layer carries; CFG-backed edges always come from the fresh rebuild.
-    Why: extraction is deterministic, and a baseline edge carried forward keeps the line
-    numbers its call sites had when it was written.
-
-    Keyed on ``(src_id, dst_id)``, the stable component identity, not on displayed names.
+    Why: regeneration re-words every relation in scope, and a component's change flag is too coarse
+    (any co-owned file edit sets it), so gating on the pair's own edges (compared by
+    ``canonical_name``) keeps untouched connections stable. Call edges always come from the rebuild;
+    a pair whose calls all vanished is dropped unless the rebuild has other evidence, a dropped
+    baseline pair between live components is restored with its surviving calls, and
+    ``unattributed_change`` (an edit outside any member body) clears the member gate.
     """
 
     def touches_change(src_id: str, dst_id: str) -> bool:
@@ -390,6 +532,8 @@ def preserve_unchanged_relations(
 
     kept: list[Relation] = []
     rebuilt_pairs: set[tuple[str, str]] = set()
+    adopted_baseline_pairs: set[tuple[str, str]] = set()
+    baseline_by_backing: dict[frozenset[tuple[str, str]], list[tuple[tuple[str, str], Relation]]] | None = None
     for relation in rebuilt_relations:
         if (relation.src_id, relation.dst_id) not in baseline_by_pair:
             relation = _restore_baseline_orientation(relation, baseline_by_pair)
@@ -397,9 +541,25 @@ def preserve_unchanged_relations(
         rebuilt_pairs.add(pair)
         previous = baseline_by_pair.get(pair)
         if previous is None:
-            # No baseline for this pair. A genuinely new connection into a changed area is
-            # kept; a fresh edge invented between two untouched components is a re-attribution
-            # artifact and is dropped.
+            if baseline_by_backing is None:
+                baseline_by_backing = {}
+                if changed_members is not None:
+                    for baseline_pair, baseline_relation in baseline_by_pair.items():
+                        backing = frozenset(_backing_edge_pairs(baseline_relation, canonical_name))
+                        if backing:
+                            baseline_by_backing.setdefault(backing, []).append((baseline_pair, baseline_relation))
+            # No baseline for this pair. The same untouched calls filed under new component
+            # ids keep the baseline wording once; the baseline pair is not restored as well.
+            matches = _untouched_baseline_matches(
+                relation, baseline_by_backing, changed_members, unattributed_change, canonical_name
+            )
+            if matches:
+                relation = _restore_baseline_wording(relation, matches[0][1])
+                adopted_baseline_pairs.update(matched_pair for matched_pair, _baseline in matches)
+                kept.append(relation)
+                continue
+            # A genuinely new connection into a changed area is kept; a fresh edge invented
+            # between two untouched components is a re-attribution artifact and is dropped.
             if not touches_change(*pair):
                 continue
             # The pair asserts no connection at all.
@@ -409,25 +569,107 @@ def preserve_unchanged_relations(
             continue
         if changed_members is not None and _commit_deleted_the_backing(relation, previous, changed_members):
             continue
-        pair_untouched = pair_untouched_by_change(relation, gated_members, previous)
+        # The member gate only vouches for the names it saw. A repartition can reuse the
+        # component pair for different calls, so the wording carries over only while the
+        # rebuilt pair is still backed by the baseline's calls.
+        pair_untouched = pair_untouched_by_change(relation, gated_members, previous) and _same_backing_calls(
+            relation, previous, canonical_name
+        )
         pair_has_edges = bool(relation.all_edges or relation.key_edges or previous.all_edges or previous.key_edges)
         pair_touched = bool(gated_members) and pair_has_edges and not pair_untouched
         if pair_untouched or (
             not pair_touched
             and (
                 not touches_change(*pair)
-                or _relation_edges_unmoved(relation, previous)
+                or _relation_edges_unmoved(relation, previous, canonical_name)
                 or (not _backing_edge_pairs(relation) and not relation.evidence.strip())
             )
         ):
             relation = _restore_baseline_wording(relation, previous)
         kept.append(relation)
     for pair, relation in baseline_by_pair.items():
-        if pair in rebuilt_pairs or pair[0] not in live_ids or pair[1] not in live_ids:
+        if (
+            pair in rebuilt_pairs
+            or pair in adopted_baseline_pairs
+            or pair[0] not in live_ids
+            or pair[1] not in live_ids
+        ):
             continue
         if touches_change(*pair) and not pair_untouched_by_change(relation, gated_members):
             continue
-        if not _relation_backing_survives(relation, live_qnames):
-            continue
-        kept.append(relation)
+        restored = _restore_relation_backing(relation, has_call, has_symbol, owner_of)
+        if restored is not None:
+            kept.append(_with_live_names(restored, live_names))
     return drop_internal_self_relations(sorted(kept, key=lambda rel: (rel.src_id, rel.dst_id)))
+
+
+def _untouched_baseline_matches(
+    relation: Relation,
+    baseline_by_backing: dict[frozenset[tuple[str, str]], list[tuple[tuple[str, str], Relation]]],
+    changed_members: set[str] | None,
+    unattributed_change: bool = False,
+    canonical_name: Callable[[SourceCodeReference], str] = _QUALIFIED_NAME,
+) -> list[tuple[tuple[str, str], Relation]]:
+    """Baseline relations whose canonical call pairs equal this one's, when the commit left those names alone.
+
+    Why: evidence on either side matches only when the commit changed nothing, because queue or config
+    wording can depend on a changed helper or file that is not a backing endpoint.
+    """
+    backing = _backing_edge_pairs(relation)
+    if not backing or changed_members is None:
+        return []
+    evidence_may_be_stale = bool(changed_members) or unattributed_change
+    if evidence_may_be_stale and relation.evidence.strip():
+        return []
+    if any(source in changed_members or target in changed_members for source, target in backing):
+        return []
+    own_pair = (relation.src_id, relation.dst_id)
+    return [
+        (pair, previous)
+        for pair, previous in baseline_by_backing.get(frozenset(_backing_edge_pairs(relation, canonical_name)), [])
+        if pair != own_pair and not (evidence_may_be_stale and previous.evidence.strip())
+    ]
+
+
+def _same_backing_calls(
+    rebuilt: Relation, previous: Relation, canonical_name: Callable[[SourceCodeReference], str] = _QUALIFIED_NAME
+) -> bool:
+    """True when the rebuilt pair is backed by the same calls as the baseline, both empty counting as equal."""
+    return _backing_edge_pairs(rebuilt, canonical_name) == _backing_edge_pairs(previous, canonical_name)
+
+
+def _with_live_names(relation: Relation, live_names: Mapping[str, str]) -> Relation:
+    """Rebind a restored relation's endpoint names to its components' current names."""
+    src_name = live_names.get(relation.src_id, relation.src_name)
+    dst_name = live_names.get(relation.dst_id, relation.dst_name)
+    if (src_name, dst_name) == (relation.src_name, relation.dst_name):
+        return relation
+    return relation.model_copy(update={"src_name": src_name, "dst_name": dst_name})
+
+
+def _filed_elsewhere(edge: RelationEdge, relation: Relation, owner_of: Callable[[SourceCodeReference], str]) -> bool:
+    """Whether the scope's owners no longer span the relation's pair, an unowned endpoint included.
+
+    Why: pruning drops an edge with an unowned endpoint, so restoring on it would leave an edgeless relation.
+    """
+    return not edge_crosses_components(edge, owner_of, relation.src_id, relation.dst_id)
+
+
+def _with_span_of(reference: SourceCodeReference, live: SourceCodeReference) -> SourceCodeReference:
+    return reference.model_copy(
+        update={
+            "reference_file": live.reference_file,
+            "reference_start_line": live.reference_start_line,
+            "reference_end_line": live.reference_end_line,
+        }
+    )
+
+
+def _same_file(node_file: str, reference_file: str) -> bool:
+    """True when two spellings of a path (absolute or repo-relative) name the same file."""
+    node_path, reference_path = normalize_repo_path(node_file), normalize_repo_path(reference_file)
+    return (
+        node_path == reference_path
+        or node_path.endswith("/" + reference_path)
+        or reference_path.endswith("/" + node_path)
+    )

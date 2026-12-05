@@ -32,9 +32,12 @@ from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
 from agents.llm_config import initialize_agent_llm
 from agents.llm_errors import LLMAuthError, LLMQuotaError, is_quota_exhausted, llm_failure_properties
 from agents.relation_edges import (
+    CfgCallLookup,
     index_relation_endpoints,
     preserve_unchanged_relations,
     prune_ungrounded_edges,
+    rebind_edges_to_indexed_names,
+    refresh_edges_from_calls,
 )
 from agents.scope_ids import ROOT_SCOPE_ID
 from infra.clustering_ids import CodeBoardingClusterIds
@@ -1475,29 +1478,40 @@ class DiagramGenerator:
                 self._changed_members,
                 self._changed_unattributed_files,
             )
-            live_ids = {
-                component.component_id
+            live_names = {
+                component.component_id: component.name
                 for _scope_id, analysis in _iter_incremental_scopes(root_analysis, sub_analyses)
                 for component in analysis.components
                 if component.component_id
             }
-            live_qnames = {
-                qualified_name
-                for lang in self.static_analysis.get_languages()
-                for qualified_name in self.static_analysis.get_cfg(lang).nodes
-            }
+            live_ids = set(live_names)
+
+            cfg_lookup = CfgCallLookup(cfg_graphs.values())
+
             global_relations = preserve_unchanged_relations(
                 global_relations,
                 self._baseline_global_relations,
                 changed_ids,
                 live_ids,
-                live_qnames,
+                cfg_lookup.has_call,
                 self._changed_members,
+                # Same rule as the per-scope path: a change outside any member body
+                # (an import binding, say) may move calls the member set cannot see.
+                gated_members=set() if self._changed_unattributed_files else self._changed_members,
+                has_symbol=cfg_lookup.has_symbol,
+                owner_of=ownership.owner_of,
+                live_names=live_names,
+                canonical_name=cfg_lookup.canonical_reference,
+                unattributed_change=bool(self._changed_unattributed_files),
             )
             # Same reason as the per-scope path: preservation re-injects baseline edges after
             # the grounding filters ran, so the assembled list is filtered once more.
             global_relations = prune_ungrounded_edges(
-                global_relations,
+                refresh_edges_from_calls(
+                    rebind_edges_to_indexed_names(global_relations, ownership.indexed_name),
+                    cfg_lookup.live_calls,
+                    self.repo_location,
+                ),
                 ownership.owner_of,
                 StaticReferenceResolver(self.repo_location, self.static_analysis).keep_relation_edge,
                 self._changed_members,
