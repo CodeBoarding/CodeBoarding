@@ -546,7 +546,7 @@ def preserve_unchanged_relations(
             # No baseline for this pair. The same untouched calls filed under new component
             # ids keep the baseline wording once; the baseline pair is not restored as well.
             matches = _untouched_baseline_matches(
-                relation, baseline_by_backing, changed_members, gated_members, unattributed_change, canonical_name
+                relation, baseline_by_backing, changed_members, unattributed_change, canonical_name
             )
             if matches:
                 relation = _restore_baseline_wording(relation, matches[0][1])
@@ -602,19 +602,19 @@ def _untouched_baseline_matches(
     relation: Relation,
     baseline_by_backing: dict[frozenset[tuple[str, str]], list[tuple[tuple[str, str], Relation]]],
     changed_members: set[str] | None,
-    gated_members: Collection[str] = (),
     unattributed_change: bool = False,
     canonical_name: Callable[[SourceCodeReference], str] = _QUALIFIED_NAME,
 ) -> list[tuple[tuple[str, str], Relation]]:
     """Baseline relations whose canonical call pairs equal this one's, when the commit left those names alone.
 
-    Why: evidence on either side matches only with the member gate on, so a config-only change keeps fresh wording.
+    Why: evidence on either side matches only when the commit changed nothing, because queue or config
+    wording can depend on a changed helper or file that is not a backing endpoint.
     """
     backing = _backing_edge_pairs(relation)
     if not backing or changed_members is None:
         return []
-    gate_cleared = (bool(changed_members) or unattributed_change) and not gated_members
-    if gate_cleared and relation.evidence.strip():
+    evidence_may_be_stale = bool(changed_members) or unattributed_change
+    if evidence_may_be_stale and relation.evidence.strip():
         return []
     if any(source in changed_members or target in changed_members for source, target in backing):
         return []
@@ -622,7 +622,7 @@ def _untouched_baseline_matches(
     return [
         (pair, previous)
         for pair, previous in baseline_by_backing.get(frozenset(_backing_edge_pairs(relation, canonical_name)), [])
-        if pair != own_pair and not (gate_cleared and previous.evidence.strip())
+        if pair != own_pair and not (evidence_may_be_stale and previous.evidence.strip())
     ]
 
 

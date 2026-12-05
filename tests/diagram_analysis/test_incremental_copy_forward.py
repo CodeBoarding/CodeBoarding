@@ -954,6 +954,33 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
             [(relation.evidence, relation.relation) for relation in kept], [("queue jobs-v2", "enqueues jobs-v2 for")]
         )
 
+    def test_repartitioned_evidence_relation_keeps_fresh_evidence_when_a_helper_body_changed(self):
+        # A queue-name helper changed jobs-v1 to jobs-v2 inside its body, so the member gate stays
+        # on and the helper is not a backing endpoint. The producer and consumer are unchanged and
+        # the pair moved to new ids, but the jobs-v1 evidence is stale and must not be copied over.
+        stale = self._relation("1", "2", "enqueues jobs-v1 for")
+        stale.evidence = "queue jobs-v1"
+        stale.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+        fresh = self._relation("3", "4", "enqueues jobs-v2 for")
+        fresh.evidence = "queue jobs-v2"
+        fresh.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"1", "2", "3", "4"},
+            {"3", "4"},
+            _live_calls(),
+            changed_members={"queues.queue_name"},
+            gated_members={"queues.queue_name"},
+            has_symbol=_every_symbol_live,
+            owner_of=_unowned,
+        )
+
+        self.assertEqual(
+            [(relation.evidence, relation.relation) for relation in kept], [("queue jobs-v2", "enqueues jobs-v2 for")]
+        )
+
     def test_evidence_baseline_wording_is_not_adopted_by_direct_call_after_unattributed_change(self):
         # A config edit turned the jobs-v1 queue hop into a direct call filed under new ids, so
         # the rebuild has no evidence and the member gate is cleared. The call names match the
