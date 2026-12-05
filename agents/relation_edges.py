@@ -540,13 +540,13 @@ def preserve_unchanged_relations(
                 baseline_by_backing = {}
                 if changed_members is not None:
                     for baseline_pair, baseline_relation in baseline_by_pair.items():
-                        backing = frozenset(_backing_edge_pairs(baseline_relation))
+                        backing = frozenset(_backing_edge_pairs(baseline_relation, canonical_name))
                         if backing:
                             baseline_by_backing.setdefault(backing, []).append((baseline_pair, baseline_relation))
             # No baseline for this pair. The same untouched calls filed under new component
             # ids keep the baseline wording once; the baseline pair is not restored as well.
             matches = _untouched_baseline_matches(
-                relation, baseline_by_backing, changed_members, gated_members, unattributed_change
+                relation, baseline_by_backing, changed_members, gated_members, unattributed_change, canonical_name
             )
             if matches:
                 relation = _restore_baseline_wording(relation, matches[0][1])
@@ -604,8 +604,9 @@ def _untouched_baseline_matches(
     changed_members: set[str] | None,
     gated_members: Collection[str] = (),
     unattributed_change: bool = False,
+    canonical_name: Callable[[SourceCodeReference], str] = _QUALIFIED_NAME,
 ) -> list[tuple[tuple[str, str], Relation]]:
-    """Baseline relations whose call pairs equal this one's, when the commit left those names alone.
+    """Baseline relations whose canonical call pairs equal this one's, when the commit left those names alone.
 
     Why: evidence on either side matches only with the member gate on, so a config-only change keeps fresh wording.
     """
@@ -620,7 +621,7 @@ def _untouched_baseline_matches(
     own_pair = (relation.src_id, relation.dst_id)
     return [
         (pair, previous)
-        for pair, previous in baseline_by_backing.get(frozenset(backing), [])
+        for pair, previous in baseline_by_backing.get(frozenset(_backing_edge_pairs(relation, canonical_name)), [])
         if pair != own_pair and not (gate_cleared and previous.evidence.strip())
     ]
 

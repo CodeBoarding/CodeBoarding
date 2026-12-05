@@ -1040,6 +1040,52 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
 
         self.assertEqual([relation.relation for relation in kept], ["runs the parser"])
 
+    def test_python_relation_under_new_ids_does_not_adopt_a_same_named_cpp_alias_baseline(self):
+        # The C++ CFG aliases Engine.run and Parser.parse to USR nodes; a Python call uses the same
+        # spellings in its own files. Under new component ids the Python relation must not match the
+        # C++ baseline by displayed names alone, since their canonical identities differ.
+        cpp = CallGraph(language="cpp")
+        cpp.add_node(Node("Engine.run[usr]", NodeType.FUNCTION, "/repo/engine.cpp", 1, 5))
+        cpp.add_node(Node("Engine.run", NodeType.FUNCTION, "/repo/engine.cpp", 1, 5))
+        cpp.add_node(Node("Parser.parse[usr]", NodeType.FUNCTION, "/repo/parser.cpp", 1, 5))
+        cpp.add_node(Node("Parser.parse", NodeType.FUNCTION, "/repo/parser.cpp", 1, 5))
+        cpp.add_edge("Engine.run", "Parser.parse")
+        python = CallGraph(language="python")
+        python.add_node(Node("Engine.run", NodeType.FUNCTION, "/repo/engine.py", 1, 5))
+        python.add_node(Node("Parser.parse", NodeType.FUNCTION, "/repo/parser.py", 1, 5))
+        python.add_edge("Engine.run", "Parser.parse")
+        lookup = CfgCallLookup([cpp, python])
+        stale = self._relation("1", "2", "runs the native parser")
+        stale.all_edges = [
+            RelationEdge(
+                source=SourceCodeReference(qualified_name="Engine.run", reference_file="/repo/engine.cpp"),
+                target=SourceCodeReference(qualified_name="Parser.parse", reference_file="/repo/parser.cpp"),
+            )
+        ]
+        fresh = self._relation("3", "4", "calls the python parser")
+        fresh.all_edges = [
+            RelationEdge(
+                source=SourceCodeReference(qualified_name="Engine.run", reference_file="/repo/engine.py"),
+                target=SourceCodeReference(qualified_name="Parser.parse", reference_file="/repo/parser.py"),
+            )
+        ]
+
+        kept = preserve_unchanged_relations(
+            [fresh],
+            {("1", "2"): stale},
+            {"3", "4"},
+            {"1", "2", "3", "4"},
+            lookup.has_call,
+            changed_members={"pkg.unrelated"},
+            gated_members={"pkg.unrelated"},
+            has_symbol=lookup.has_symbol,
+            owner_of=_unowned,
+            canonical_name=lookup.canonical_reference,
+        )
+
+        wording = {(relation.src_id, relation.dst_id): relation.relation for relation in kept}
+        self.assertEqual(wording[("3", "4")], "calls the python parser")
+
     def test_new_static_call_keeps_fresh_wording_over_an_edgeless_baseline(self):
         # An edgeless baseline (queue/config evidence only) and a live-static-call rebuild are different connections,
         # so the fresh call keeps its own wording even when the gate holds only an unrelated co-owned edit.
