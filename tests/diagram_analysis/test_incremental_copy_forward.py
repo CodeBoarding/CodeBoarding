@@ -234,33 +234,7 @@ class TestIncrementalChangedComponentIds(unittest.TestCase):
         self.assertEqual(changed, {"2"})
 
 
-def _ref(qualified_name: str) -> SourceCodeReference:
-    return SourceCodeReference(qualified_name=qualified_name, reference_file="pkg/mod.py")
-
-
-def _live_calls(*pairs: tuple[str, str]) -> Callable[[str, str], bool]:
-    calls = set(pairs)
-    return lambda source, target: (source, target) in calls
-
-
-def _every_symbol_live(_name: str) -> bool:
-    """Treat every referenced symbol as still present."""
-    return True
-
-
-def _unowned(_reference: SourceCodeReference) -> str:
-    return ""
-
-
-def _owned_by(owners: dict[str, str]) -> Callable[[SourceCodeReference], str]:
-    return lambda reference: owners.get(reference.qualified_name, "")
-
-
 class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
-    @staticmethod
-    def _relation(src: str, dst: str, label: str) -> Relation:
-        return Relation(relation=label, src_name=src, dst_name=dst, src_id=src, dst_id=dst)
-
     def test_relabelled_edge_between_untouched_components_is_carried_over(self):
         rebuilt = [self._relation("1", "2", "rebuilt wording")]
         baseline = {("1", "2"): self._relation("1", "2", "baseline wording")}
@@ -1236,6 +1210,10 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
 
         self.assertEqual([(relation.src_id, relation.dst_id) for relation in kept], [("1", "2")])
 
+    @staticmethod
+    def _relation(src: str, dst: str, label: str) -> Relation:
+        return Relation(relation=label, src_name=src, dst_name=dst, src_id=src, dst_id=dst)
+
 
 class TestGraftEnteredMethods(unittest.TestCase):
     def test_entered_method_lands_on_the_child_owning_most_of_its_file(self):
@@ -1563,3 +1541,25 @@ class TestDeletedComponentLineage(unittest.TestCase):
         removed = prune_empty_components(root, subs)
 
         self.assertNotIn("1.2", removed)
+
+
+def _ref(qualified_name: str) -> SourceCodeReference:
+    return SourceCodeReference(qualified_name=qualified_name, reference_file="pkg/mod.py")
+
+
+def _live_calls(*pairs: tuple[str, str]) -> Callable[[str, str], bool]:
+    calls = set(pairs)
+    return lambda source, target: (source, target) in calls
+
+
+def _every_symbol_live(_name: str) -> bool:
+    """Treat every referenced symbol as still present."""
+    return True
+
+
+def _unowned(_reference: SourceCodeReference) -> str:
+    return ""
+
+
+def _owned_by(owners: dict[str, str]) -> Callable[[SourceCodeReference], str]:
+    return lambda reference: owners.get(reference.qualified_name, "")
