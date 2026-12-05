@@ -111,16 +111,16 @@ def ubiquitous_words(names: Iterable[str]) -> frozenset[str]:
     return frozenset(word for word, count in counts.items() if count >= MIN_UBIQUITOUS and count >= len(listed) / 2)
 
 
-def is_role_named(name: str, role_words: frozenset[str], ubiquitous: frozenset[str] = frozenset()) -> bool:
+def is_role_named(name: str, ubiquitous: frozenset[str] = frozenset()) -> bool:
     """Whether every word of *name* (the ubiquitous ones aside) is a role word."""
     words = [word for word in stems(name) if word not in ubiquitous]
-    return bool(words) and all(word in role_words for word in words)
+    return bool(words) and all(word in ROLE_WORDS for word in words)
 
 
-def distinctive_word(name: str, role_words: frozenset[str], ubiquitous: frozenset[str] = frozenset()) -> str:
+def distinctive_word(name: str, ubiquitous: frozenset[str] = frozenset()) -> str:
     """The first word of *name* that names this thing rather than every thing, else ``""``."""
     for word in stems(name):
-        if word not in role_words and word not in ubiquitous:
+        if word not in ROLE_WORDS and word not in ubiquitous:
             return word
     return ""
 

@@ -25,7 +25,7 @@ from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
 from agents.scope_ids import ROOT_SCOPE_ID
 from diagram_analysis.diagram_generator import DiagramGenerator
 from diagram_analysis.io_utils import load_full_analysis
-from static_analyzer.clustering.names import ComponentRule, ScopeSpec, TreeSpec
+from static_analyzer.clustering.names.spec import ComponentRule, ScopeSpec, TreeSpec
 from diagram_analysis.exceptions import ScopeSemanticsError
 from diagram_analysis.run_context import RunContext, RunPaths
 from infra.repo_utils.change_detector import ChangeSet

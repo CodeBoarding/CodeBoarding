@@ -24,7 +24,7 @@ class TestTreeSpecPersistence(unittest.TestCase):
             components=[Component(name="A", description="", key_entities=[], component_id="1")],
             components_relations=[],
         )
-        self.spec = {"version": SPEC_VERSION, "grouper": "kinship", "machinery": [], "scopes": {"root": {"rules": []}}}
+        self.spec = {"version": SPEC_VERSION, "scopes": {"root": {"rules": []}}}
 
     def tearDown(self):
         shutil.rmtree(self.temp_dir, ignore_errors=True)

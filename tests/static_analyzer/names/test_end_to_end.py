@@ -1,10 +1,14 @@
-from pathlib import Path
+"""The path the pipeline uses: CallGraph -> units -> the top level drafted -> a scope below it split -> replay."""
 
-"""The public path the pipeline will use: CallGraph -> units -> draft -> replay."""
+from pathlib import Path
 
 from infra.clustering_ids import ROOT_SCOPE_ID
 from static_analyzer.cfg import CallGraph
-from static_analyzer.clustering.names import KinshipGrouper, draft_tree, replay, role_words_for, units_from_graphs
+from static_analyzer.clustering.names.inventory import units_from_graphs
+from static_analyzer.clustering.names.replay import replay
+from static_analyzer.clustering.names.root import draft_root
+from static_analyzer.clustering.names.spec import TreeSpec
+from static_analyzer.clustering.names.split import Facts, split_scope
 from static_analyzer.config import NodeType
 from static_analyzer.node import Node
 from tests.static_analyzer.names.conftest import rule_of, scope_of
@@ -45,21 +49,25 @@ def test_a_two_language_repo_drafts_replays_and_survives_json():
     units = units_from_graphs({"python": python, "typescript": typescript}, Path("/repo"))
     assert [unit.language for unit in units] == ["python"] * 5 + ["typescript"] * 5
 
-    spec = draft_tree(units, KinshipGrouper(), 2)
+    spec = TreeSpec()
+    spec.set_scope(draft_root(units, {}))
     root = scope_of(spec, ROOT_SCOPE_ID)
     assert sorted(rule.name for rule in root.components) == ["backend", "frontend"]
     backend = next(rule for rule in root.components if rule.name == "backend")
     assert backend.prefixes == (("backend",),)
 
-    partition = replay(units, root, role_words_for(spec.machinery))
+    partition = replay(units, root)
     by_unit = {unit_id: rule_of(root, component_id).name for unit_id, component_id in partition.assignment.items()}
     assert by_unit["/repo/frontend/orders/OrderRow.tsx"] == "frontend"
     assert by_unit["/repo/backend/main.py"] == "backend"
 
+    facts = Facts.of({"python": python, "typescript": typescript}, {})
+    spec.set_scope(split_scope(backend.component_id, partition.members[backend.component_id], facts))
     inside = scope_of(spec, backend.component_id)
-    assert inside.is_leaf and inside.leaf_reason.startswith("small: 5 units")
+    assert inside.rung == "folders"
+    assert [rule.name for rule in inside.rules] == ["orders/", "catalog/", "files in this folder"]
 
     reloaded = spec.__class__.from_dict(spec.to_dict())
-    again = replay(units, scope_of(reloaded, ROOT_SCOPE_ID), role_words_for(reloaded.machinery))
+    again = replay(units, scope_of(reloaded, ROOT_SCOPE_ID))
     assert again.assignment == partition.assignment
-    assert scope_of(reloaded, backend.component_id).rung == "leaf"
+    assert scope_of(reloaded, backend.component_id).rules == inside.rules
