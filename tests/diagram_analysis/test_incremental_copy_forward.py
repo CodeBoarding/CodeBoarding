@@ -252,6 +252,10 @@ def _unowned(_reference: SourceCodeReference) -> str:
     return ""
 
 
+def _owned_by(owners: dict[str, str]) -> Callable[[SourceCodeReference], str]:
+    return lambda reference: owners.get(reference.qualified_name, "")
+
+
 class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
     @staticmethod
     def _relation(src: str, dst: str, label: str) -> Relation:
@@ -685,7 +689,7 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
             {"1", "2"},
             has_call=_live_calls(("a.caller", "b.callee")),
             has_symbol=_every_symbol_live,
-            owner_of=_unowned,
+            owner_of=_owned_by({"a.caller": "1", "a.other": "1", "b.callee": "2"}),
         )
 
         self.assertEqual(kept, [baseline.model_copy(update={"all_edges": [surviving], "key_edges": [surviving]})])
@@ -705,10 +709,30 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
             {"1", "2"},
             has_call=_live_calls(),
             has_symbol=_every_symbol_live,
-            owner_of=_unowned,
+            owner_of=_owned_by({"producer.enqueue": "1", "consumer.handle": "2"}),
         )
 
         self.assertEqual(kept, [baseline])
+
+    def test_restored_evidence_relation_whose_producer_left_the_scope_is_dropped(self):
+        # A nested repartition moved the producer out of this scope. The CFG still knows the
+        # symbol, but no local component owns it, so pruning would strip the edge and leave a
+        # phantom evidence-only link.
+        baseline = self._relation("1", "2", "publishes jobs to")
+        baseline.evidence = "producer.enqueue writes to the jobs queue consumer.handle reads"
+        baseline.key_edges = [RelationEdge(source=_ref("producer.enqueue"), target=_ref("consumer.handle"))]
+
+        kept = preserve_unchanged_relations(
+            [],
+            {("1", "2"): baseline},
+            set(),
+            {"1", "2"},
+            has_call=_live_calls(),
+            has_symbol=_every_symbol_live,
+            owner_of=_owned_by({"consumer.handle": "2"}),
+        )
+
+        self.assertEqual(kept, [])
 
     def test_restored_static_evidence_relation_without_a_live_call_is_dropped(self):
         # Scope assembly keeps LLM evidence on CFG-backed relations. A redirected caller leaves
@@ -763,7 +787,7 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
             {"1", "2"},
             has_call=_live_calls(),
             has_symbol={"producer.enqueue", "consumer.handle"}.__contains__,
-            owner_of=_unowned,
+            owner_of=_owned_by({"producer.enqueue": "1", "consumer.handle": "2"}),
         )
 
         self.assertEqual(kept, [baseline])
@@ -1205,7 +1229,9 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
             changed_members={"object_identity.cache_key"},
             gated_members={"object_identity.cache_key"},
             has_symbol=_every_symbol_live,
-            owner_of=_unowned,
+            owner_of=_owned_by(
+                {"log.use_stderr_sink": "1", "log.make_stderr_sink": "2", "pkg.other": "3", "pkg.else": "4"}
+            ),
         )
 
         self.assertEqual([(relation.src_id, relation.dst_id) for relation in kept], [("1", "2")])

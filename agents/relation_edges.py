@@ -643,9 +643,10 @@ def _with_live_names(relation: Relation, live_names: Mapping[str, str]) -> Relat
 
 
 def _filed_elsewhere(edge: RelationEdge, relation: Relation, owner_of: Callable[[SourceCodeReference], str]) -> bool:
-    """Whether both endpoints have owners and those owners no longer span the relation's pair."""
-    if not (owner_of(edge.source) and owner_of(edge.target)):
-        return False
+    """Whether the scope's owners no longer span the relation's pair, an unowned endpoint included.
+
+    Why: pruning drops an edge with an unowned endpoint, so restoring on it would leave an edgeless relation.
+    """
     return not edge_crosses_components(edge, owner_of, relation.src_id, relation.dst_id)
 
 
