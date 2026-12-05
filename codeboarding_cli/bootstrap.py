@@ -3,6 +3,7 @@ import logging
 from pathlib import Path
 
 from agents.llm_config import configure_models, validate_api_key_provided
+from agents.llm_errors import raise_if_codeboarding_quota_spent
 from health.plugins import get_registries, load_plugins
 from diagram_analysis.run_context import RunPaths
 from infra.install import enable_on_demand_install, ensure_tools
@@ -33,6 +34,8 @@ def bootstrap_environment(output_dir: Path, binary_location: Path | None) -> Non
     user_cfg.apply_to_env()
     configure_models(agent_model=user_cfg.llm.agent_model)
     validate_api_key_provided()
+    # Before tool installs and static analysis, which a spent hosted quota would waste.
+    raise_if_codeboarding_quota_spent()
     load_plugins(get_registries())
     if binary_location is not None:
         update_config(binary_location)

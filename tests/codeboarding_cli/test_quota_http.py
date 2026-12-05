@@ -1,7 +1,9 @@
 """Exercise the deployed Lambda response through the model client, scope analysis and CLI."""
 
 import logging
-from contextlib import closing
+import os
+from contextlib import ExitStack, closing
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +13,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
 from agents.agent_responses import AnalysisInsights, Component
+from agents.llm_config import OIDC_RELAY_PLACEHOLDER_KEY
 from agents.llm_errors import LLMQuotaError
 from agents.scope_analysis_agent import ScopeAnalysisAgent
 from agents.tree_planner_agent import BUDGET, TreePlannerAgent
@@ -113,3 +116,46 @@ def test_quota_logs_trace_then_guidance(tmp_path, capsys, caplog, stage, remote)
     assert "or wait for your weekly reset" in records[-1].getMessage()
     assert "CodeBoarding: CodeBoarding" not in records[-1].getMessage()
     assert records[-1].getMessage() == f"CodeBoarding: {exit_info.value.__cause__}"
+
+
+@pytest.mark.parametrize(
+    "command,analysis",
+    [
+        ("full", "codeboarding_cli.commands.full_analysis.run_analysis_pipeline"),
+        ("incremental", "codeboarding_cli.commands.incremental_analysis.run_incremental"),
+    ],
+)
+def test_spent_quota_stops_the_run_before_static_analysis(tmp_path, caplog, command, analysis):
+    requests = []
+
+    def lambda_response(request):
+        requests.append(request)
+        return httpx.Response(
+            402, json={"error": {"type": "gha_proxy", "message": "Resource exhausted: token limit reached"}}
+        )
+
+    hosted = {"OPENROUTER_API_KEY": OIDC_RELAY_PLACEHOLDER_KEY, "OPENROUTER_BASE_URL": "http://127.0.0.1:4000/v1"}
+    with ExitStack() as stack:
+        client = stack.enter_context(httpx.Client(transport=httpx.MockTransport(lambda_response)))
+        stack.enter_context(patch.dict(os.environ, hosted, clear=True))
+        stack.enter_context(patch("agents.llm_errors.ChatOpenAI", partial(ChatOpenAI, http_client=client)))
+        for name in (
+            "setup_logging",
+            "ensure_config_template",
+            "load_user_config",
+            "configure_models",
+            "ensure_tools",
+            "enable_on_demand_install",
+        ):
+            stack.enter_context(patch(f"codeboarding_cli.bootstrap.{name}"))
+        run_analysis = stack.enter_context(patch(analysis))
+        stack.enter_context(caplog.at_level(logging.ERROR, logger="codeboarding_cli.main"))
+        exit_info = stack.enter_context(pytest.raises(SystemExit))
+        main([command, "--local", str(tmp_path)])
+
+    assert exit_info.value.code == 3
+    run_analysis.assert_not_called()
+    assert [request.url.path for request in requests] == ["/v1/models"]
+    assert isinstance(exit_info.value.__cause__, LLMQuotaError)
+    assert caplog.records[-1].getMessage() == f"CodeBoarding: {exit_info.value.__cause__}"
+    assert "https://codeboarding.org/pricing" in caplog.records[-1].getMessage()

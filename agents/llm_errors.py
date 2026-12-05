@@ -7,7 +7,15 @@ import logging
 import re
 import time
 
-from agents.llm_config import CODEBOARDING_KEY_TAIL, current_provider_key_context
+from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
+
+from agents.llm_config import (
+    CODEBOARDING_KEY_TAIL,
+    LLM_PROVIDERS,
+    OIDC_RELAY_PLACEHOLDER_KEY,
+    current_provider_key_context,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +138,31 @@ class LLMQuotaError(RuntimeError):
                 "Add credits or raise the quota for this provider, then re-run."
             )
         super().__init__(message)
+
+
+def raise_if_codeboarding_quota_spent() -> None:
+    """Raise LLMQuotaError before the run starts when the hosted proxy says the CodeBoarding quota is spent.
+
+    Why: a large repository spends minutes on static analysis before its first LLM call. The proxy checks
+    the caller's weekly quota before forwarding any request and meters only completions, so GET /models
+    costs nothing. Any other answer lets the run go on; a quota spent mid-run is still caught at the LLM call.
+    """
+    provider, key_tail = current_provider_key_context()
+    if key_tail != CODEBOARDING_KEY_TAIL:
+        return
+    config = LLM_PROVIDERS[provider]
+    model = ChatOpenAI(
+        api_key=SecretStr(OIDC_RELAY_PLACEHOLDER_KEY),
+        base_url=config.get_resolved_extra_args().get("base_url"),
+        timeout=20,  # seconds; on no answer the run goes ahead
+        max_retries=0,
+    )
+    try:
+        model.root_client.models.list()
+    except Exception as error:
+        if _is_codeboarding_quota(error):
+            raise LLMQuotaError(error) from error
+        logger.info("Quota check before the run got no usable answer, continuing: %s", error)
 
 
 def llm_failure_properties(exc: BaseException) -> dict:
