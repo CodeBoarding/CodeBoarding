@@ -21,9 +21,8 @@ from static_analyzer.clustering.models import (
     ClusterScopeResult,
     GroupConnection,
 )
-from static_analyzer.clustering.names.inventory import Unit, units_from_graphs
-from static_analyzer.clustering.names.replay import FALLBACK, PREFIX, TERM, Partition, divergence, replay
-from static_analyzer.clustering.names.root import Links, draft_root, loose_rule
+from static_analyzer.clustering.names.inventory import Unit, common_prefix, units_from_graphs
+from static_analyzer.clustering.names.replay import FALLBACK, PREFIX, Partition, divergence, replay
 from static_analyzer.clustering.names.spec import (
     FOLDERS,
     KEYED_RUNGS,
@@ -45,6 +44,7 @@ FILE_STRATEGY = "file_leaves"
 """Recorded on a ``ClusterResult`` whose leaves are files: the unit the names partition."""
 
 NEW_SCOPE = "new_scope"
+Links = Mapping[tuple[str, str], int]
 logger = logging.getLogger(__name__)
 
 
@@ -91,8 +91,8 @@ def unit_links(graphs: Mapping[str, CallGraph]) -> Links:
 
 
 class ClusteringService:
-    """Build the component hierarchy: the top level from the directory frontier, every scope
-    below it from the first split its evidence supports.
+    """Build the component hierarchy: every scope, the top level included, from the first split
+    its evidence supports.
 
     A full run drafts each scope as it materializes it, and the scope below each component
     too, so whether a component is expandable is a recorded decision. An incremental run
@@ -309,20 +309,13 @@ class ClusteringService:
         scope = self.spec.scope(scope_id)
         if scope is not None:
             return scope
-        if is_root(scope_id):
-            scope = draft_root(units, self._links)
-        else:
-            scope = split_scope(scope_id, units, self._facts, self._guests(scope_id, units))
+        scope = split_scope(scope_id, units, self._facts, self._guests(scope_id))
         self.spec.set_scope(scope)
         return scope
 
-    def _guests(self, scope_id: ScopeId, units: list[Unit]) -> tuple[Prefix, ...]:
-        """The folders of the units a folder split above moved in from tiny siblings, at any depth.
-
-        Each folder rule lists its own folder first. At the nearest folder split above this scope,
-        a unit is at home in the rule whose own folder is the longest one holding it; a unit at
-        home in no rule on this scope's path moved in, from that level or from one above it.
-        """
+    def _guests(self, scope_id: ScopeId) -> tuple[Prefix, ...]:
+        """The guest folders the nearest folder split above recorded on this scope's rule: moved in
+        from tiny siblings at that level, or carried down from one above it."""
         child = scope_id
         while not is_root(child):
             parent_id = child.rpartition(".")[0] or ROOT_SCOPE_ID
@@ -330,13 +323,8 @@ class ClusteringService:
             if parent is None:
                 return ()
             if parent.rung == FOLDERS:
-                own = [(rule.prefixes[0], rule.component_id) for rule in parent.rules if rule.prefixes]
-
-                def home(position: Prefix) -> str | None:
-                    matches = [(len(p), cid) for p, cid in own if position[: len(p)] == p]
-                    return max(matches)[1] if matches else None
-
-                return tuple(sorted({unit.position for unit in units if home(unit.position) != child}))
+                rule = parent.rule(child)
+                return rule.guests if rule is not None else ()
             child = parent_id
         return ()
 
@@ -362,7 +350,7 @@ class ClusteringService:
         taken = baseline.component_ids(scope.scope_id)
         if scope.rung in KEYED_RUNGS:
             return self._admit_by_links(scope, units, partition, baseline, taken)
-        owned = {prefix for rule in scope.rules for prefix in rule.prefixes + rule.fallback_prefixes}
+        owned = {prefix for rule in scope.rules for prefix in rule.prefixes + rule.guests + rule.fallback_prefixes}
         settled = {unit.position for unit in self._scope_units(baseline.units, scope.scope_id)}
         fresh: dict[Prefix, list[Unit]] = {}
         for unit in (unit for members in partition.new_scopes.values() for unit in members if baseline.is_new(unit)):
@@ -379,7 +367,7 @@ class ClusteringService:
         if added:
             partition = replay(units, scope)
         if partition.unplaced:
-            scope.rules.append(replace(loose_rule(units), component_id=scope.next_id(taken)))
+            scope.rules.append(_loose_rule(units, scope.next_id(taken)))
             partition = replay(units, scope)
         return partition
 
@@ -406,7 +394,7 @@ class ClusteringService:
         scope.rules[:] = rules
         partition = replay(units, scope)
         if partition.unplaced:
-            scope.rules.append(replace(loose_rule(units), component_id=scope.next_id(taken)))
+            scope.rules.append(_loose_rule(units, scope.next_id(taken)))
             partition = replay(units, scope)
         return partition
 
@@ -430,8 +418,6 @@ class ClusteringService:
             matches = [prefix for prefix in rule.prefixes if where[: len(prefix)] == prefix]
             prefix = max(matches, key=len, default=())
             return f"matches namespace prefix {'.'.join(prefix) or '<root>'}"
-        if placed_by == TERM:
-            return f"qualified names match group terms: {', '.join(rule.terms)}"
         if placed_by == FALLBACK:
             matches = [prefix for prefix in rule.fallback_prefixes if where[: len(prefix)] == prefix]
             prefix = max(matches, key=len, default=())
@@ -504,6 +490,13 @@ class ClusteringService:
                     )
                 )
         return [by_pair[pair] for pair in sorted(by_pair)]
+
+
+def _loose_rule(units: list[Unit], component_id: ComponentId) -> ComponentRule:
+    """The last resort for files an update brought that no rule claims: a fallback on the prefix every unit shares."""
+    prefix = common_prefix(units)
+    name = f"Loose files in {'.'.join(prefix)}" if prefix else "Loose files"
+    return ComponentRule(component_id, name, fallback_prefixes=(prefix,), origin="loose")
 
 
 class _Baseline:

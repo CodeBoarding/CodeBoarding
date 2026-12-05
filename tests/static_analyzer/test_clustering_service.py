@@ -11,7 +11,7 @@ from static_analyzer.cfg import CallGraph
 from static_analyzer.cfg.edge import EdgeKind, ReferenceEdge
 from static_analyzer.clustering import ClusterGroup, ClusterScopeResult
 from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
-from static_analyzer.clustering.names.spec import FOLDERS, FRONTIER, NAMES, ComponentRule, ScopeSpec, TreeSpec
+from static_analyzer.clustering.names.spec import FOLDERS, NAMES, ComponentRule, ScopeSpec, TreeSpec
 from static_analyzer.clustering.service import NEW_SCOPE, ClusteringService, hierarchy_differs, unit_links
 from static_analyzer.config import Language, NodeType
 from static_analyzer.node import Node
@@ -117,7 +117,11 @@ class TestFullHierarchy(unittest.TestCase):
         self.assertEqual(
             [group.group_id for group in self.hierarchy.groups], [rule.component_id for rule in root.rules]
         )
-        self.assertEqual(rule_of(root, "1").name, "Ordering.API")
+        ordering = rule_of(root, "1")
+        self.assertEqual(ordering.name, "Order* (3 folders)", "folders starting with the same word are one box")
+        self.assertEqual(
+            sorted(prefix[-1] for prefix in ordering.prefixes), ["OrderProcessor", "Ordering.API", "Ordering.Domain"]
+        )
 
     def test_leaves_are_files_and_members_are_callables_and_classes(self):
         leaves = self.hierarchy.leaf_clusters_by_language["csharp"]
@@ -150,19 +154,18 @@ class TestFullHierarchy(unittest.TestCase):
         self.assertIn("1.1", self.service.spec.scopes, "the spec is drafted one level deeper than the tree")
         self.assertTrue(scope_of(self.service.spec, "4").is_leaf)
 
-    def test_the_top_level_folds_along_the_graph(self):
-        """Fifteen root boxes, Tiny.API calling Ordering: the smallest box joins the one it calls."""
-        layout = eshop() | project("Tiny.API", 2)
-        for name in ("Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota"):
-            layout |= project(name, 3)
-        edges = [(f"Tiny.API.TinyType{i}.Run()", "Ordering.API.Apis.OrderingType0.Run()") for i in range(2)]
+    def test_a_tiny_folder_at_the_top_joins_the_box_it_calls_as_a_guest(self):
+        """The top level is split like any scope: a one-file folder follows its links, and the box
+        below records it as a guest, so it never shapes that box's own split."""
+        layout = eshop() | project("Tiny.API", 1)
+        edges = [("Tiny.API.TinyType0.Run()", "Ordering.API.Apis.OrderingType0.Run()")]
         service = ClusteringService(repo_dir=Path("/repo"))
-        service.build_full_hierarchy(analysis_for(graph("csharp", layout, edges)), max_depth=1)
+        service.build_full_hierarchy(analysis_for(graph("csharp", layout, edges)), max_depth=2)
         ordering = rule_of(scope_of(service.spec, ROOT_SCOPE_ID), "1")
-        self.assertEqual(
-            sorted(prefix[-1] for prefix in ordering.prefixes),
-            ["OrderProcessor", "Ordering.API", "Ordering.Domain", "Tiny.API"],
-        )
+        self.assertEqual(ordering.guests, (("src", "Tiny.API"),))
+        self.assertEqual(service._guests("1"), (("src", "Tiny.API"),))
+        self.assertEqual(rule_of(scope_of(service.spec, "1"), "1.1").name, "Ordering.API/")
+        self.assertEqual(service._guests("1.1"), (("src", "Tiny.API"),), "carried down into the child it calls")
 
     def test_unit_links_count_calls_and_reference_edges_between_files(self):
         csharp = graph("csharp", {"a.cs": ["A", "A.Run()"], "b.cs": ["B", "B.Run()"]}, [("A.Run()", "B.Run()")])
@@ -204,7 +207,7 @@ class TestFullHierarchy(unittest.TestCase):
         hierarchy = ClusteringService(repo_dir=Path("/repo")).build_full_hierarchy(
             analysis_for(graph("csharp", layout, edges)), max_depth=2
         )
-        box = next(group for group in hierarchy.groups if group.name == "Basket.API")
+        box = next(group for group in hierarchy.groups if group.name.rstrip("/") == "Basket.API")
         assert box.children is not None
         self.assertEqual([group.name for group in box.children.groups], ["Grpc/", "Repositories/"])
         self.assertEqual({path for group in box.children.groups for path in group.file_reasons}, set(box.file_reasons))
@@ -232,7 +235,7 @@ class TestFullHierarchy(unittest.TestCase):
                     visit(group.children)
 
         visit(hierarchy)
-        box = next(group for group in hierarchy.groups if group.name == "Ledger.API")
+        box = next(group for group in hierarchy.groups if group.name.rstrip("/") == "Ledger.API")
         self.assertFalse(box.expandable)
 
     def test_connections_come_from_the_graph(self):
@@ -258,7 +261,7 @@ class TestFullHierarchy(unittest.TestCase):
         self.assertTrue(all(reason for reason in reasons.values()))
         self.assertTrue(
             all(
-                reason.startswith(("matches namespace prefix", "qualified names match", "falls under", "not claimed"))
+                reason.startswith(("matches namespace prefix", "falls under", "not claimed"))
                 for reason in reasons.values()
             )
         )
@@ -327,7 +330,7 @@ class TestIncrementalHierarchy(unittest.TestCase):
         self.assertEqual(shipping.group_id, "6")
         self.assertEqual(len(shipping.qualified_names), 6)
         rule = rule_of(scope_of(service.spec, ROOT_SCOPE_ID), "6")
-        self.assertEqual((rule.origin, rule.prefixes, rule.terms), (NEW_SCOPE, (("src", "Shipping.API"),), ()))
+        self.assertEqual((rule.origin, rule.prefixes, rule.guests), (NEW_SCOPE, (("src", "Shipping.API"),), ()))
 
     def test_a_single_new_file_nothing_claims_lands_in_the_loose_files(self):
         service, hierarchy = self._incremental(self.layout | {"src/Shipping/Ship.cs": ["Shipping.Ship"]})
@@ -355,28 +358,8 @@ class TestIncrementalHierarchy(unittest.TestCase):
                 analysis, 2, self.spec, self.persisted, REPO, REPO
             )
 
-    def test_a_new_directory_in_a_scope_drawn_from_words_is_still_a_new_component(self):
-        """No rule owns a prefix here, so the new files must be keyed by where they leave the old units."""
-        rules = [ComponentRule("1", "Sink", terms=("sink",)), ComponentRule("2", "Logger", terms=("logger",))]
-        spec = TreeSpec(scopes={ROOT_SCOPE_ID: ScopeSpec(ROOT_SCOPE_ID, rules, rung=FRONTIER)})
-        old = {
-            f"src/Serilog/Core/{name}.cs": [f"Serilog.Core.{name}", f"Serilog.Core.{name}.Emit()"]
-            for name in ("FileSink", "ConsoleSink", "Logger", "LoggerConfiguration")
-        }
-        new = old | {
-            f"src/Serilog/Sampling/{name}.cs": [f"Serilog.Sampling.{name}", f"Serilog.Sampling.{name}.IsEnabled()"]
-            for name in ("LevelSampler", "SinkSampler", "LoggerSampler")
-        }
-        analysis = analysis_for(graph("csharp", new))
-        analysis.incremental_base_results = analysis_for(graph("csharp", old))
-        service = ClusteringService(repo_dir=Path("/repo"))
-        hierarchy = service.build_incremental_hierarchy(analysis, 1, spec, {}, REPO, REPO)
-        sampling = rule_of(scope_of(service.spec, ROOT_SCOPE_ID), "3")
-        self.assertEqual((sampling.origin, sampling.prefixes), (NEW_SCOPE, (("src", "Serilog", "Sampling"),)))
-        self.assertEqual(len(next(group for group in hierarchy.groups if group.group_id == "3").qualified_names), 6)
-
-    def test_a_new_directory_whose_names_vote_elsewhere_is_still_a_new_component(self):
-        """Its names carry ``Order``, which the Ordering rule owns; the directory still wins."""
+    def test_a_new_directory_whose_names_share_a_word_with_a_box_is_still_a_new_component(self):
+        """Its names carry ``Order``, like the Order* box; the directory still wins."""
         layout = self.layout | {
             f"src/Shipping/OrderShipment{i}.cs": [f"Shipping.OrderShipment{i}", f"Shipping.OrderShipment{i}.Run()"]
             for i in range(3)
@@ -452,7 +435,7 @@ class TestIncrementalOnSplitsBelowTheTop(unittest.TestCase):
         spec = TreeSpec(
             scopes={
                 ROOT_SCOPE_ID: ScopeSpec(
-                    ROOT_SCOPE_ID, [ComponentRule("1", "app", prefixes=(("src", "app"),))], rung=FRONTIER
+                    ROOT_SCOPE_ID, [ComponentRule("1", "app", prefixes=(("src", "app"),))], rung=FOLDERS
                 ),
                 "1": ScopeSpec(
                     "1",

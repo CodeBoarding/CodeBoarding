@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
 from collections.abc import Iterable
 
 _TOKEN = re.compile(r"[A-Z]+(?![a-z])|[A-Z][a-z0-9]*|[a-z0-9]+")
@@ -50,10 +49,6 @@ def stem(word: str) -> str:
         lowered = stripped
 
 
-def stems(identifier: str) -> tuple[str, ...]:
-    return tuple(stem(word) for word in tokenize(identifier))
-
-
 def segments(qualified_name: str, delimiter: str) -> list[str]:
     """Split on *delimiter*, keeping parameter lists and generic arguments whole."""
     out: list[str] = []
@@ -95,34 +90,6 @@ ROLE_WORDS = frozenset(
 
 Why fixed: it cannot be learned from identifier frequencies; a planner may add a per-repo tail.
 """
-
-
-MIN_UBIQUITOUS = 3
-
-
-def ubiquitous_words(names: Iterable[str]) -> frozenset[str]:
-    """Words carried by at least three siblings and by at least half of them: a product namesake.
-
-    Why frequency, not intersection: one odd sibling must not keep the product name alive as
-    everyone's distinctive word. Why three: two of a few siblings sharing a word is kinship.
-    """
-    listed = list(names)
-    counts = Counter(word for name in listed for word in set(stems(name)))
-    return frozenset(word for word, count in counts.items() if count >= MIN_UBIQUITOUS and count >= len(listed) / 2)
-
-
-def is_role_named(name: str, ubiquitous: frozenset[str] = frozenset()) -> bool:
-    """Whether every word of *name* (the ubiquitous ones aside) is a role word."""
-    words = [word for word in stems(name) if word not in ubiquitous]
-    return bool(words) and all(word in ROLE_WORDS for word in words)
-
-
-def distinctive_word(name: str, ubiquitous: frozenset[str] = frozenset()) -> str:
-    """The first word of *name* that names this thing rather than every thing, else ``""``."""
-    for word in stems(name):
-        if word not in ROLE_WORDS and word not in ubiquitous:
-            return word
-    return ""
 
 
 _IDENTIFIER = re.compile(r"[_/\[\]{}()<>]|[a-z0-9][A-Z]|\w[-.]\w")

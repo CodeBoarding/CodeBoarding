@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from static_analyzer.clustering.names.inventory import Trie, units_from_graph, units_from_graphs
-from tests.static_analyzer.names.conftest import graph_from_layout, node_of, unit
+from static_analyzer.clustering.names.inventory import units_from_graph, units_from_graphs
+from tests.static_analyzer.names.conftest import graph_from_layout, unit
 
 
 class TestUnitsFromGraph:
@@ -72,17 +72,3 @@ class TestUnitsFromGraph:
             "python": graph_from_layout({"r/py.py": ["src.py.f"]}),
         }
         assert [u.language for u in units_from_graphs(graphs)] == ["python", "typescript"]
-
-
-class TestTrie:
-    def test_counts_units_per_subtree(self):
-        trie = Trie([unit("p/x/a.py", "A"), unit("p/x/b.py", "B"), unit("p/y/c.py", "C")])
-        assert trie.root.count == 3
-        assert node_of(trie, ("p", "x")).count == 2
-        assert node_of(trie, ("p", "y")).count == 1
-        assert trie.node(("p", "z")) is None
-
-    def test_a_unit_at_the_root_is_a_root_unit(self):
-        trie = Trie([unit("a.py", "A"), unit("p/b.py", "B")])
-        assert [u.unit_id for u in trie.root.units] == ["a.py"]
-        assert node_of(trie, ("p",)).count == 1
