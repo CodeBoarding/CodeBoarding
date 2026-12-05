@@ -37,10 +37,9 @@ class ComponentOwnershipIndex:
         return owners.pop() if len(owners) == 1 else ""
 
     def indexed_name(self, reference: SourceCodeReference) -> str:
-        """Return the one indexed spelling a reference denotes, its own name when indexed or unmatched, else "".
+        """Return the indexed spelling a reference denotes, or "" when it matches several.
 
-        Why: analysis.json cites the spelling a component indexes, not a CFG alias of it, and an
-        alias matching several indexed spellings has no one spelling to cite, even under one owner.
+        Why: analysis.json cites indexed spellings, not CFG aliases.
         """
         names = {candidate for candidate, _component_id in self._matches(reference)}
         if reference.qualified_name in names or not names:
