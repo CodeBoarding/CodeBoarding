@@ -493,32 +493,14 @@ def preserve_unchanged_relations(
     canonical_name: Callable[[str], str] = str,
     unattributed_change: bool = False,
 ) -> list[Relation]:
-    """Keep the wording a reader already read for any relation whose call edges did not move.
+    """Keep a relation's wording when its backing call edges, keyed by ``(src_id, dst_id)``, did not move.
 
-    Regeneration re-derives every relation in its scope and re-words even the edges between
-    components whose connection is unchanged, so a one-line diff relabels the whole diagram.
-    The label carries forward whenever the pair's backing call edges are identical to the
-    baseline and the incremental prompt summarized the pair. The call edges themselves always
-    come from the fresh rebuild — they are the structural truth and must never go stale. A pair
-    is re-worded when its connection moved or the commit changed one of its call endpoints.
-
-    The endpoint-change set alone is too coarse to gate wording: a component is flagged
-    changed for any module-level edit to a file it merely co-owns, and clustering disperses
-    a file's methods across the graph, so a two-method commit can flag most components while
-    their inter-component edges are byte-identical. Gating on the pair's own edges instead of
-    on its endpoints' change flags is what keeps those untouched connections stable.
-
-    A pair whose changed source lost every baseline call is dropped unless the rebuild supplies
-    alternate runtime/config evidence.
-
-    A dropped baseline relation between live components is restored with its surviving calls.
-    Why: a pair with no live backing call would cite deleted code, while a repartitioned pair
-    whose calls are unchanged (``gated_members``) is the same connection and keeps its wording.
-
-    Keyed on ``(src_id, dst_id)``, the stable component identity, not on displayed names.
-    Backing calls compare by ``canonical_name``, so a CFG alias and its canonical spelling match.
-    ``unattributed_change`` marks a commit that edited code outside any member body, which
-    clears the member gate even when ``changed_members`` is empty.
+    Why: regeneration re-words every relation in scope, and a component's change flag is too coarse
+    (any co-owned file edit sets it), so gating on the pair's own edges (compared by
+    ``canonical_name``) keeps untouched connections stable. Call edges always come from the rebuild;
+    a pair whose calls all vanished is dropped unless the rebuild has other evidence, a dropped
+    baseline pair between live components is restored with its surviving calls, and
+    ``unattributed_change`` (an edit outside any member body) clears the member gate.
     """
 
     def touches_change(src_id: str, dst_id: str) -> bool:
