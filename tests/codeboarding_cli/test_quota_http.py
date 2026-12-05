@@ -122,7 +122,7 @@ def test_quota_logs_trace_then_guidance(tmp_path, capsys, caplog, stage, remote)
     assert records[-1].getMessage() == f"CodeBoarding: {exit_info.value.__cause__}"
 
 
-def _hosted_run_with_spent_quota(stack: ExitStack, requests: list) -> None:
+def _hosted_run_with_spent_quota(stack: ExitStack, requests: list[httpx.Request]) -> None:
     """Hosted credentials and a proxy that says the quota is spent, with tool installs patched out."""
 
     def lambda_response(request):
@@ -138,7 +138,7 @@ def _hosted_run_with_spent_quota(stack: ExitStack, requests: list) -> None:
 
 
 def test_spent_quota_stops_a_full_run_before_tool_installs_and_static_analysis(tmp_path, caplog):
-    requests = []
+    requests: list[httpx.Request] = []
     with ExitStack() as stack:
         _hosted_run_with_spent_quota(stack, requests)
         ensure_tools = stack.enter_context(patch("codeboarding_cli.bootstrap.ensure_tools"))
@@ -161,7 +161,7 @@ def test_spent_quota_stops_a_full_run_before_tool_installs_and_static_analysis(t
 
 def test_other_runs_are_not_checked_up_front(tmp_path):
     # An incremental run may need no LLM call; a spent quota stops it only if it reaches one.
-    requests = []
+    requests: list[httpx.Request] = []
     with ExitStack() as stack:
         _hosted_run_with_spent_quota(stack, requests)
         stack.enter_context(patch("codeboarding_cli.bootstrap.ensure_tools"))
