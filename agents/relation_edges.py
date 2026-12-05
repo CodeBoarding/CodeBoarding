@@ -288,22 +288,27 @@ def refresh_edges_from_calls(
     Why: a kept baseline edge still carries the baseline's line numbers.
     """
 
-    def files(edge: RelationEdge) -> tuple[str, str]:
-        return (
-            normalize_repo_path(edge.source.reference_file or "", repo_dir),
-            normalize_repo_path(edge.target.reference_file or "", repo_dir),
-        )
+    def file_of(reference: SourceCodeReference) -> str:
+        return normalize_repo_path(reference.reference_file or "", repo_dir)
 
-    def names(edge: RelationEdge) -> tuple[str, str]:
-        return (edge.source.qualified_name, edge.target.qualified_name)
+    def files(edge: RelationEdge) -> tuple[str, str]:
+        return (file_of(edge.source), file_of(edge.target))
+
+    def anchored(reference: SourceCodeReference, live: SourceCodeReference) -> bool:
+        return reference.qualified_name == live.qualified_name or file_of(reference) == file_of(live)
 
     def refresh(edge: RelationEdge) -> RelationEdge:
-        calls = live_calls(*names(edge))
+        calls = live_calls(edge.source.qualified_name, edge.target.qualified_name)
         if not calls:
             return edge
-        # Copy from a file match, else a lone call carrying this edge's own names.
-        # Why: an alias-only call's files would not index this edge's names.
-        lone = calls[0] if len(calls) == 1 and names(calls[0]) == names(edge) else None
+        # Copy from a file match, else a lone call whose every endpoint keeps this edge's name or file.
+        # Why per endpoint: a moved file still indexes the same name, and an unchanged file still
+        # indexes its alias, but an alias in another file would cite a symbol no file indexes.
+        lone = (
+            calls[0]
+            if len(calls) == 1 and anchored(edge.source, calls[0].source) and anchored(edge.target, calls[0].target)
+            else None
+        )
         call = next((call for call in calls if files(call) == files(edge)), lone)
         if call is None:
             return edge

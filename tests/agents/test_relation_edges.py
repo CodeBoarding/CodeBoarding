@@ -239,6 +239,48 @@ def test_refresh_follows_a_lone_same_named_call_to_its_new_file(tmp_path):
     assert refreshed.all_edges[0].source.reference_start_line == 40
 
 
+def test_refresh_follows_a_moved_source_whose_unchanged_target_is_an_alias(tmp_path):
+    # ns.Engine.run moved from old.cpp to new.cpp; the target keeps its indexed alias in parser.cpp.
+    edge = RelationEdge(
+        source=SourceCodeReference(qualified_name="ns.Engine.run", reference_file="old.cpp", reference_start_line=1),
+        target=SourceCodeReference(qualified_name="Parser.parse", reference_file="parser.cpp", reference_start_line=5),
+    )
+    relation = Relation(relation="calls", src_name="A", dst_name="B", all_edges=[edge], key_edges=[edge])
+    live_call = RelationEdge(
+        source=SourceCodeReference(qualified_name="ns.Engine.run", reference_file="new.cpp", reference_start_line=40),
+        target=SourceCodeReference(
+            qualified_name="ns.Parser.parse", reference_file="parser.cpp", reference_start_line=50
+        ),
+    )
+
+    [refreshed] = refresh_edges_from_calls([relation], lambda _s, _t: [live_call], tmp_path)
+
+    for edges in (refreshed.all_edges, refreshed.key_edges):
+        [moved] = edges
+        assert (moved.source.qualified_name, moved.source.reference_file) == ("ns.Engine.run", "new.cpp")
+        assert (moved.target.qualified_name, moved.target.reference_file) == ("Parser.parse", "parser.cpp")
+        assert moved.source.reference_start_line == 40
+
+
+def test_refresh_ignores_a_lone_call_that_moves_an_aliased_endpoint(tmp_path):
+    # The alias Parser.parse is indexed in parser.cpp only; citing it in another file cannot be saved.
+    edge = RelationEdge(
+        source=SourceCodeReference(qualified_name="ns.Engine.run", reference_file="engine.cpp", reference_start_line=1),
+        target=SourceCodeReference(qualified_name="Parser.parse", reference_file="parser.cpp", reference_start_line=5),
+    )
+    relation = Relation(relation="calls", src_name="A", dst_name="B", all_edges=[edge])
+    live_call = RelationEdge(
+        source=SourceCodeReference(qualified_name="ns.Engine.run", reference_file="engine.cpp", reference_start_line=9),
+        target=SourceCodeReference(
+            qualified_name="ns.Parser.parse", reference_file="other.cpp", reference_start_line=50
+        ),
+    )
+
+    [refreshed] = refresh_edges_from_calls([relation], lambda _s, _t: [live_call], tmp_path)
+
+    assert refreshed.all_edges == [edge]
+
+
 def test_rebind_retained_alias_edge_to_the_indexed_spelling(tmp_path):
     # A stored edge cites the C++ alias Engine.run; the component now indexes ns.Engine.run.
     edge = RelationEdge(
