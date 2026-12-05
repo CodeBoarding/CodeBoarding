@@ -1035,7 +1035,7 @@ class TestPreserveUnchangedGlobalRelations(unittest.TestCase):
             gated_members={"pkg.unrelated"},
             has_symbol=lookup.has_symbol,
             owner_of=_unowned,
-            canonical_name=lookup.canonical_name,
+            canonical_name=lookup.canonical_reference,
         )
 
         self.assertEqual([relation.relation for relation in kept], ["runs the parser"])

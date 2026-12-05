@@ -167,6 +167,22 @@ def test_cfg_call_lookup_resolves_aliases_and_ignores_self_calls():
     assert lookup.canonical_name("missing.symbol") == "missing.symbol"
 
 
+def test_cfg_call_lookup_canonicalizes_a_reference_in_its_own_language_cfg():
+    # The C++ CFG aliases ``pkg.caller`` to its USR node, but the Python call's endpoint lives in caller.py.
+    cpp = CallGraph(language="cpp")
+    cpp.add_node(Node("pkg.caller[usr]", NodeType.FUNCTION, "/repo/caller.cpp", 1, 5))
+    cpp.add_node(Node("pkg.caller", NodeType.FUNCTION, "/repo/caller.cpp", 1, 5))
+    python = CallGraph(language="python")
+    python.add_node(Node("pkg.caller", NodeType.FUNCTION, "/repo/pkg/caller.py", 1, 5))
+    lookup = CfgCallLookup([cpp, python])
+
+    py_ref = SourceCodeReference(qualified_name="pkg.caller", reference_file="pkg/caller.py")
+    cpp_ref = SourceCodeReference(qualified_name="pkg.caller", reference_file="/repo/caller.cpp")
+    assert lookup.canonical_reference(py_ref) == "pkg.caller"
+    assert lookup.canonical_reference(cpp_ref) == "pkg.caller[usr]"
+    assert lookup.canonical_reference(SourceCodeReference(qualified_name="pkg.caller")) == "pkg.caller[usr]"
+
+
 def test_refresh_keeps_edge_when_several_calls_match_none_of_its_files(tmp_path):
     edge = RelationEdge(
         source=SourceCodeReference(qualified_name="a.f", reference_file="a.py", reference_start_line=1),

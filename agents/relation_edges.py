@@ -33,9 +33,36 @@ class CfgCallLookup:
     def has_symbol(self, name: str) -> bool:
         return any(cfg.has_node(name) for cfg in self._cfgs)
 
-    def canonical_name(self, name: str) -> str:
-        """The graph's canonical spelling of a name, the identity ``get_edge`` resolves it to."""
-        return next((cfg.canonical_name(name) for cfg in self._cfgs if cfg.has_node(name)), name)
+    def canonical_name(self, name: str, reference_file: str | None = None) -> str:
+        """The canonical spelling of a name in the CFG that declares it, the identity ``get_edge`` resolves it to.
+
+        Why: in a mixed-language repo one spelling can alias nodes in two CFGs, so the reference's file
+        picks the endpoint's own graph instead of the first CFG holding that spelling.
+        """
+        owners = [cfg for cfg in self._cfgs if cfg.has_node(name)]
+        if reference_file and len(owners) > 1:
+            owners = [
+                cfg for cfg in owners if _same_file(cfg.nodes[cfg.canonical_name(name)].file_path, reference_file)
+            ] or owners
+        return owners[0].canonical_name(name) if owners else name
+
+    def canonical_reference(self, reference: SourceCodeReference) -> str:
+        """The canonical name of a reference, resolved in the CFG that holds its file."""
+        return self.canonical_name(reference.qualified_name, reference.reference_file)
+
+
+def _same_file(node_file: str, reference_file: str) -> bool:
+    """True when two spellings of a path (absolute or repo-relative) name the same file."""
+    node_path, reference_path = normalize_repo_path(node_file), normalize_repo_path(reference_file)
+    return (
+        node_path == reference_path
+        or node_path.endswith("/" + reference_path)
+        or reference_path.endswith("/" + node_path)
+    )
+
+
+def _qualified_name(reference: SourceCodeReference) -> str:
+    return reference.qualified_name
 
 
 def append_or_merge_relation(
@@ -388,13 +415,17 @@ def _restore_relation_backing(
     return relation.model_copy(update={"all_edges": all_edges, "key_edges": key_edges})
 
 
-def _backing_edge_pairs(relation: Relation, canonical_name: Callable[[str], str] = str) -> set[tuple[str, str]]:
+def _backing_edge_pairs(
+    relation: Relation, canonical_name: Callable[[SourceCodeReference], str] = _qualified_name
+) -> set[tuple[str, str]]:
     """The (source, target) method pairs supporting this relation — the calls under the arrow."""
     edges = relation.all_edges or relation.key_edges
-    return {(canonical_name(edge.source.qualified_name), canonical_name(edge.target.qualified_name)) for edge in edges}
+    return {(canonical_name(edge.source), canonical_name(edge.target)) for edge in edges}
 
 
-def _relation_edges_unmoved(rebuilt: Relation, previous: Relation, canonical_name: Callable[[str], str] = str) -> bool:
+def _relation_edges_unmoved(
+    rebuilt: Relation, previous: Relation, canonical_name: Callable[[SourceCodeReference], str] = _qualified_name
+) -> bool:
     """True when a rebuilt pair carries the same call edges the baseline did.
 
     Compares the set of (source, target) qualified-name pairs, not call-site lines: a call
@@ -490,7 +521,7 @@ def preserve_unchanged_relations(
     has_symbol: Callable[[str], bool],
     owner_of: Callable[[SourceCodeReference], str],
     live_names: Mapping[str, str] = _NO_NAME_OVERRIDES,
-    canonical_name: Callable[[str], str] = str,
+    canonical_name: Callable[[SourceCodeReference], str] = _qualified_name,
     unattributed_change: bool = False,
 ) -> list[Relation]:
     """Keep a relation's wording when its backing call edges, keyed by ``(src_id, dst_id)``, did not move.
@@ -606,7 +637,9 @@ def _untouched_baseline_matches(
     ]
 
 
-def _same_backing_calls(rebuilt: Relation, previous: Relation, canonical_name: Callable[[str], str] = str) -> bool:
+def _same_backing_calls(
+    rebuilt: Relation, previous: Relation, canonical_name: Callable[[SourceCodeReference], str] = _qualified_name
+) -> bool:
     """True when the rebuilt pair is backed by the same calls as the baseline, both empty counting as equal."""
     return _backing_edge_pairs(rebuilt, canonical_name) == _backing_edge_pairs(previous, canonical_name)
 
