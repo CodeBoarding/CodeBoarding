@@ -1,6 +1,7 @@
 """Merge component relations and index their source endpoints."""
 
 from collections.abc import Callable, Collection, Iterable, Mapping
+from operator import attrgetter
 from pathlib import Path
 from types import MappingProxyType
 
@@ -10,6 +11,7 @@ from infra.repo_utils.path_utils import normalize_repo_path
 from static_analyzer.cfg.call_graph import CallGraph
 
 _NO_NAME_OVERRIDES: Mapping[str, str] = MappingProxyType({})
+_QUALIFIED_NAME: Callable[[SourceCodeReference], str] = attrgetter("qualified_name")
 
 
 class CfgCallLookup:
@@ -49,20 +51,6 @@ class CfgCallLookup:
     def canonical_reference(self, reference: SourceCodeReference) -> str:
         """The canonical name of a reference, resolved in the CFG that holds its file."""
         return self.canonical_name(reference.qualified_name, reference.reference_file)
-
-
-def _same_file(node_file: str, reference_file: str) -> bool:
-    """True when two spellings of a path (absolute or repo-relative) name the same file."""
-    node_path, reference_path = normalize_repo_path(node_file), normalize_repo_path(reference_file)
-    return (
-        node_path == reference_path
-        or node_path.endswith("/" + reference_path)
-        or reference_path.endswith("/" + node_path)
-    )
-
-
-def _qualified_name(reference: SourceCodeReference) -> str:
-    return reference.qualified_name
 
 
 def append_or_merge_relation(
@@ -416,7 +404,7 @@ def _restore_relation_backing(
 
 
 def _backing_edge_pairs(
-    relation: Relation, canonical_name: Callable[[SourceCodeReference], str] = _qualified_name
+    relation: Relation, canonical_name: Callable[[SourceCodeReference], str] = _QUALIFIED_NAME
 ) -> set[tuple[str, str]]:
     """The (source, target) method pairs supporting this relation — the calls under the arrow."""
     edges = relation.all_edges or relation.key_edges
@@ -424,7 +412,7 @@ def _backing_edge_pairs(
 
 
 def _relation_edges_unmoved(
-    rebuilt: Relation, previous: Relation, canonical_name: Callable[[SourceCodeReference], str] = _qualified_name
+    rebuilt: Relation, previous: Relation, canonical_name: Callable[[SourceCodeReference], str] = _QUALIFIED_NAME
 ) -> bool:
     """True when a rebuilt pair carries the same call edges the baseline did.
 
@@ -521,7 +509,7 @@ def preserve_unchanged_relations(
     has_symbol: Callable[[str], bool],
     owner_of: Callable[[SourceCodeReference], str],
     live_names: Mapping[str, str] = _NO_NAME_OVERRIDES,
-    canonical_name: Callable[[SourceCodeReference], str] = _qualified_name,
+    canonical_name: Callable[[SourceCodeReference], str] = _QUALIFIED_NAME,
     unattributed_change: bool = False,
 ) -> list[Relation]:
     """Keep a relation's wording when its backing call edges, keyed by ``(src_id, dst_id)``, did not move.
@@ -638,7 +626,7 @@ def _untouched_baseline_matches(
 
 
 def _same_backing_calls(
-    rebuilt: Relation, previous: Relation, canonical_name: Callable[[SourceCodeReference], str] = _qualified_name
+    rebuilt: Relation, previous: Relation, canonical_name: Callable[[SourceCodeReference], str] = _QUALIFIED_NAME
 ) -> bool:
     """True when the rebuilt pair is backed by the same calls as the baseline, both empty counting as equal."""
     return _backing_edge_pairs(rebuilt, canonical_name) == _backing_edge_pairs(previous, canonical_name)
@@ -667,4 +655,14 @@ def _with_span_of(reference: SourceCodeReference, live: SourceCodeReference) -> 
             "reference_start_line": live.reference_start_line,
             "reference_end_line": live.reference_end_line,
         }
+    )
+
+
+def _same_file(node_file: str, reference_file: str) -> bool:
+    """True when two spellings of a path (absolute or repo-relative) name the same file."""
+    node_path, reference_path = normalize_repo_path(node_file), normalize_repo_path(reference_file)
+    return (
+        node_path == reference_path
+        or node_path.endswith("/" + reference_path)
+        or reference_path.endswith("/" + node_path)
     )
