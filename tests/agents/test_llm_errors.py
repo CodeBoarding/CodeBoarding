@@ -256,7 +256,6 @@ def test_quota_error_owns_quota_guidance(hosted, status, body, codeboarding_quot
     with patch("agents.llm_errors.current_provider_key_context", return_value=("openrouter", key_tail)):
         quota_error = LLMQuotaError(error)
 
-    assert quota_error.is_codeboarding_quota == codeboarding_quota
     assert quota_error.telemetry_properties["error_message"] == str(error)
     assert quota_error.telemetry_properties.get("error_code") == (
         "free_credits_exhausted" if codeboarding_quota else None
@@ -393,7 +392,8 @@ class TestTransientLLMError:
             assert retry_after_seconds(error) is None
 
 
-_HOSTED_ENV = {"OPENROUTER_API_KEY": OIDC_RELAY_PLACEHOLDER_KEY, "OPENROUTER_BASE_URL": "http://127.0.0.1:4000/v1"}
+# The Action points Core at its local OIDC relay, with no /v1 (configure-auth.sh).
+_HOSTED_ENV = {"OPENROUTER_API_KEY": OIDC_RELAY_PLACEHOLDER_KEY, "OPENROUTER_BASE_URL": "http://127.0.0.1:4000"}
 _SPENT_QUOTA = httpx.Response(
     402, json={"error": {"type": "gha_proxy", "message": "Resource exhausted: token limit reached"}}
 )
@@ -420,18 +420,16 @@ class TestQuotaCheckBeforeTheRun:
         with pytest.raises(LLMQuotaError) as caught:
             _check_quota(_HOSTED_ENV, _SPENT_QUOTA, requests)
 
-        assert caught.value.is_codeboarding_quota
+        assert caught.value.telemetry_properties["error_code"] == "free_credits_exhausted"
         assert "https://codeboarding.org/pricing" in str(caught.value)
-        assert [(request.method, str(request.url)) for request in requests] == [
-            ("GET", "http://127.0.0.1:4000/v1/models")
-        ]
+        assert [(request.method, str(request.url)) for request in requests] == [("GET", "http://127.0.0.1:4000/models")]
         assert requests[0].headers["authorization"] == f"Bearer {OIDC_RELAY_PLACEHOLDER_KEY}"
 
     @pytest.mark.parametrize(
         "answer",
         [
             httpx.Response(200, json={"data": []}),
-            # OpenRouter itself out of credits: a CodeBoarding service issue, not the user's quota.
+            # A 402 that is not the proxy's own quota answer is never read as the user's quota.
             httpx.Response(402, json={"error": {"code": 402, "message": "Insufficient credits"}}),
             httpx.Response(500, json={"error": {"type": "gha_proxy", "message": "Upstream unavailable."}}),
             httpx.ConnectError("relay is down"),

@@ -15,7 +15,6 @@ def _bootstrap(tmp_path: Path, binary_location: Path | None) -> tuple[MagicMock,
             "load_user_config",
             "configure_models",
             "validate_api_key_provided",
-            "raise_if_codeboarding_quota_spent",
             "load_plugins",
             "get_registries",
         ):
