@@ -12,10 +12,6 @@ from static_analyzer.cfg.call_graph import CallGraph
 _NO_NAME_OVERRIDES: Mapping[str, str] = MappingProxyType({})
 
 
-def _as_spelled(name: str) -> str:
-    return name
-
-
 class CfgCallLookup:
     """Call and symbol lookups across every language CFG, aliases resolved by the graph."""
 
@@ -392,15 +388,13 @@ def _restore_relation_backing(
     return relation.model_copy(update={"all_edges": all_edges, "key_edges": key_edges})
 
 
-def _backing_edge_pairs(relation: Relation, canonical_name: Callable[[str], str] = _as_spelled) -> set[tuple[str, str]]:
+def _backing_edge_pairs(relation: Relation, canonical_name: Callable[[str], str] = str) -> set[tuple[str, str]]:
     """The (source, target) method pairs supporting this relation — the calls under the arrow."""
     edges = relation.all_edges or relation.key_edges
     return {(canonical_name(edge.source.qualified_name), canonical_name(edge.target.qualified_name)) for edge in edges}
 
 
-def _relation_edges_unmoved(
-    rebuilt: Relation, previous: Relation, canonical_name: Callable[[str], str] = _as_spelled
-) -> bool:
+def _relation_edges_unmoved(rebuilt: Relation, previous: Relation, canonical_name: Callable[[str], str] = str) -> bool:
     """True when a rebuilt pair carries the same call edges the baseline did.
 
     Compares the set of (source, target) qualified-name pairs, not call-site lines: a call
@@ -496,7 +490,7 @@ def preserve_unchanged_relations(
     has_symbol: Callable[[str], bool],
     owner_of: Callable[[SourceCodeReference], str],
     live_names: Mapping[str, str] = _NO_NAME_OVERRIDES,
-    canonical_name: Callable[[str], str] = _as_spelled,
+    canonical_name: Callable[[str], str] = str,
     unattributed_change: bool = False,
 ) -> list[Relation]:
     """Keep the wording a reader already read for any relation whose call edges did not move.
@@ -630,9 +624,7 @@ def _untouched_baseline_matches(
     ]
 
 
-def _same_backing_calls(
-    rebuilt: Relation, previous: Relation, canonical_name: Callable[[str], str] = _as_spelled
-) -> bool:
+def _same_backing_calls(rebuilt: Relation, previous: Relation, canonical_name: Callable[[str], str] = str) -> bool:
     """True when the rebuilt pair is backed by the same calls as the baseline, both empty counting as equal."""
     return _backing_edge_pairs(rebuilt, canonical_name) == _backing_edge_pairs(previous, canonical_name)
 
