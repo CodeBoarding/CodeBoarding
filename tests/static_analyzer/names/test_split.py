@@ -95,7 +95,8 @@ class TestFolders:
         """Polly's Reactive/ beside a Program.cs of top-level statements: one part would draw
         nothing, so the folder split would be one child; the files split another way instead."""
         units, facts = build({"app/core/a.py": 10, "app/core/b.py": 10, "app/Program.cs": 0})
-        assert split_scope("1", units, facts).rung == FOLDERS, "with Program.cs drawn, two parts"
+        drawn = replace(facts, classes={"app/Program.cs": 3})
+        assert split_scope("1", units, drawn).rung == FOLDERS, "with Program.cs drawn, two parts"
         facts = replace(facts, classes={})
         scope = split_scope("1", units, facts)
         assert scope.rung == FILES and not replay(units, scope).unplaced
@@ -148,37 +149,29 @@ class TestFolders:
             links={("app/svc/a.py", "app/errors/e.py"): 3},
         )
         scope = fold_undrawn(split_scope("1", units, facts), units, facts)
-        assert names_of(scope) == ["svc/", "views/"]
-        svc = scope.rules[0]
-        assert (svc.prefixes, svc.guests) == ((("app", "svc"),), (("app", "errors"),))
+        svc = next(rule for rule in scope.rules if rule.name == "svc/")
+        assert names_of(scope) == ["svc/", "views/"] and svc.guests == (("app", "errors"),)
         inside = replay(units, scope).members[svc.component_id]
         child = split_scope(svc.component_id, inside, facts, svc.guests)
         assert child.rung == FILES, "the moved file never makes svc/ look like two folders"
         assert [rule.guests for rule in child.rules] == [(("app", "errors"),), ()], "its folder goes down with it"
 
-    def test_a_tiny_folder_with_no_link_and_no_loose_files_stays_a_box(self):
-        """nango's providers/: one-file folders that call nothing are no part of the heaviest sibling."""
-        units, facts = build(
-            {"app/svc/a.py": 10, "app/svc/b.py": 10, "app/views/v.py": 10, "app/views/w.py": 10, "app/errors/e.py": 1}
-        )
+    def test_a_part_with_no_link_joins_the_loose_files_of_its_folder(self):
+        """A tiny folder and a folder of constants that call nothing explain nothing src/a/ does."""
+        files = {"p/src/a/x.py": 20, "p/src/b/y.py": 20, "p/src/main.py": 3, "p/src/t/z.py": 1, "p/top.py": 5}
+        units, facts = build(files | {"p/src/k/c.py": 0, "p/src/k/d.py": 0})
+        facts = replace(facts, classes={})
         scope = fold_undrawn(split_scope("1", units, facts), units, facts)
-        assert names_of(scope) == ["svc/", "views/", "errors/"] and not any(rule.guests for rule in scope.rules)
+        assert names_of(scope) == ["src/a/", "src/b/", "files in this folder", "files in src/"]
+        assert scope.rules[3].guests == (("p", "src", "t"), ("p", "src", "k"))
 
-    def test_a_tiny_folder_with_no_link_joins_the_loose_files_of_the_folder_it_sits_in(self):
-        files = {"p/src/a/x.py": 20, "p/src/b/y.py": 20, "p/src/main.py": 3, "p/src/t/z.py": 1, "p/top.py": 1}
-        units, facts = build(files)
-        scope = fold_undrawn(split_scope("1", units, facts), units, facts)
-        assert names_of(scope) == ["src/a/", "src/b/", "files in src/", "files in this folder"]
-        assert scope.rules[2].guests == (("p", "src", "t"),)
-
-    def test_a_part_that_draws_nothing_and_links_nowhere_joins_the_loose_files(self):
-        """A folder of constants explains nothing the heaviest folder does: it goes where nothing explains."""
-        files = {"app/svc/a.py": 10, "app/svc/b.py": 10, "app/views/v.py": 9, "app/main.py": 3}
+    def test_a_sub_folder_with_no_link_and_no_loose_files_stays_a_box(self):
+        """The first sibling's label would mislead; a folder that declares nothing still joins it."""
+        files = {"app/svc/a.py": 10, "app/svc/b.py": 10, "app/views/v.py": 10, "app/errors/e.py": 1}
         units, facts = build(files | {"app/consts/c.py": 0, "app/consts/d.py": 0})
         facts = replace(facts, classes={})
         scope = fold_undrawn(split_scope("1", units, facts), units, facts)
-        assert names_of(scope) == ["svc/", "views/", "files in this folder"]
-        assert scope.rules[2].guests == (("app", "consts"),)
+        assert names_of(scope) == ["svc/", "views/", "errors/"] and scope.rules[0].guests == (("app", "consts"),)
 
     def test_two_sibling_folders_with_the_same_name_keep_distinct_labels(self):
         """src/ holds nearly everything, so it opens in place next to x/: its own x/ keeps its path."""
@@ -215,42 +208,21 @@ class TestGuests:
         assert holding[0].guests == (("t",),), "a later file in t/ follows its guests"
         assert not replay(units, scope).unplaced
 
-    def test_a_guest_that_joins_a_tiny_folder_does_not_make_it_a_box(self):
-        units, facts = build(
-            {"a/x/p.py": 10, "a/x/q.py": 10, "a/y/r.py": 10, "a/y/s.py": 10, "a/t/e.py": 1, "g/h.py": 1},
-            links={("g/h.py", "a/t/e.py"): 2, ("a/t/e.py", "a/x/p.py"): 1},
-        )
-        scope = fold_undrawn(split_scope("1", units, facts, guests=(("g",),)), units, facts)
-        assert names_of(scope) == ["x/", "y/"] and scope.rules[0].guests == (("a", "t"), ("g",))
-
-    def test_a_guest_that_draws_does_not_keep_a_part_that_draws_nothing(self):
-        units, facts = build(
-            {
-                "a/x/p.py": 10,
-                "a/x/q.py": 10,
-                "a/y/r.py": 10,
-                "a/y/s.py": 10,
-                "a/c/k1.py": 0,
-                "a/c/k2.py": 0,
-                "g/h.py": 1,
-            },
-            links={("g/h.py", "a/c/k1.py"): 2},
-        )
-        facts = replace(facts, classes={})
-        scope = fold_undrawn(split_scope("1", units, facts, guests=(("g",),)), units, facts)
-        assert names_of(scope) == ["x/", "y/"] and scope.rules[0].guests == (("a", "c"), ("g",))
-
-    def test_a_guest_does_not_decide_where_a_tiny_folder_with_no_link_falls(self):
-        units, facts = build(
-            {"a/x/p.py": 10, "a/x/q.py": 10, "a/y/r.py": 10, "a/main.py": 3, "a/t/e.py": 1, "0/h.py": 1},
-            links={("0/h.py", "a/t/e.py"): 2},
-        )
-        scope = fold_undrawn(split_scope("1", units, facts, guests=(("0",),)), units, facts)
-        assert names_of(scope) == ["x/", "y/", "files in this folder"]
-        assert scope.rules[2].guests == (("a", "t"), ("0",))
-
 
 class TestNamesCallsAndFans:
+    def test_the_part_for_what_nothing_explains_keeps_its_one_small_file(self):
+        units, facts = build({"m/a.py": 10, "m/b.py": 10, "m/s.py": 1})
+        scope = fold_undrawn(split_scope("1", units, facts), units, facts)
+        assert names_of(scope) == ["a.py", "b.py", "small files"]
+
+    def test_a_part_with_no_link_joins_the_other_files_a_guest_made(self):
+        files = {f"lib/{w}_{r}.py": 10 if r != "x" else 5 for w in ("user", "order") for r in ("api", "db", "x")}
+        units, facts = build(files | {f"lib/const_{c}.py": 0 for c in "abc"} | {"lib/g/g.py": 3})
+        facts = replace(facts, classes={})
+        scope = fold_undrawn(split_scope("1", units, facts, (("lib", "g"),)), units, facts)
+        assert names_of(scope) == ["order files", "user files", "Other files"]
+        assert scope.rules[2].guests[1:] == tuple(("lib", f"const_{c}.py") for c in "abc")
+
     def test_a_flat_fan_with_no_calls_groups_its_files_by_name(self):
         units, facts = build(
             {f"conv/{fmt}_{part}.py": 4 for fmt in ("docx", "pdf", "pptx") for part in ("reader", "writer", "util")}

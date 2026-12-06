@@ -69,20 +69,22 @@ classes, interfaces, records and enums as well as its functions.
 
 | # | Split | Taken when | Size check | Rule owns |
 |---|---|---|---|---|
-| 1 | Sub-folders | two or more children below the folder the files share, not counting one-file folders of ≤ 2 functions and ≤ 2 classes nor parts whose files declare no function, method or class (beside a single folder they are no split, and the splits below are tried); a folder with 80% of the functions and classes is opened in place; such a one-file folder is folded like a part that draws nothing (below). Labels are the path below the shared folder, so two folders of one name stay apart | none | folders |
+| 1 | Sub-folders | two or more children below the folder the files share, counting only parts drawn as their own box (below; the loose files too must be more than one file of ≤ 2 functions and ≤ 2 classes), since beside a single folder the rest is no split and the splits below are tried; a folder with 80% of the functions and classes is opened in place. Labels are the path below the shared folder, so two folders of one name stay apart | none | folders |
 | 2 | File-name families (first non-role word, or last word; a word every file carries is ignored) | families of two or more files, three on average, holding ≥ 60% of the functions, and calls stay inside them ≥ 0.2 better than random (or, with no telling calls, do not contradict them); the rest is "Other files" | two children of ≥ 8 functions | file keys |
-| 3 | Groups of files that call each other (Louvain, seed 0, over the links in a fixed order) | they hold ≥ 75% of the functions and keep calls inside at least 0.2 better than random **and** 0.15 better than the best name split, unless that split's heaviest family is on a word of the folder it splits ("activity files" in `Activities/` tells the reader nothing the folder does not); a file no group takes is its own box | two children of ≥ 8 functions | file keys |
+| 3 | Groups of files that call each other (Louvain, seed 0, over the links in a fixed order) | they hold ≥ 75% of the functions and keep calls inside at least 0.2 better than random **and** 0.15 better than the best name split, unless that split's heaviest family is on a word of the folder it splits ("activity files" in `Activities/` tells the reader nothing the folder does not); a file no group takes is its own box, unless it is not drawn as one (below) | two children of ≥ 8 functions | file keys |
 | 4 | One box per file | a folder nothing above explains, with two or more files of more than 2 functions; a file of ≤ 2 functions joins the file it links to most, or "small files" | two children of ≥ 8 functions | file keys |
 
-**A part that is not drawn as its own box.** A child whose own files declare no function,
-method or class (a `Program.cs` of top-level statements, a folder of constants), or a
-one-file sub-folder of ≤ 2 functions and ≤ 2 classes, is not a component of its own. When the
-scope is drafted (`fold_undrawn`), its folders (or, for files in a folder that holds other
-parts, their keys) become guests of the drawn sibling its own files link to most, else of the
-loose files of the folder they sit in; with neither, files that draw nothing join the first
-part and a tiny folder stays a box. A split left with one part is a leaf. Only a part's own
-files decide this, never the guests it already holds. The stored rules then place those files on every later run, partial
-runs included, so no file of a box goes missing one level below. A part that stops declaring
+**A part that is not drawn as its own box.** A child whose files declare no function, method
+or class (a `Program.cs` of top-level statements, a folder of constants), or a child of one
+file with ≤ 2 functions and ≤ 2 classes, is not a component of its own, unless it is the part
+for what nothing explains (the loose files, "Other files", "small files") and declares
+something. When the scope is drafted (`fold_undrawn`), it joins the drawn part its files link
+to most, else the part for what nothing explains (for loose files, those of the folder its
+files sit in), else the first part; a sub-folder that declares something stays a box instead,
+since the first part's label would mislead. Its folders (or, for files in a folder that holds
+other parts, their keys) become guests of that part. Guests a part already holds count among its
+files here. A split left with one part is a leaf.
+The stored rules then place those files on every later run, partial runs included, so no file of a box goes missing one level below. A part that stops declaring
 anything after an update keeps its rule and its files until the next full run.
 
 **What a link is.** Wherever a file follows its links above, a link is a recorded edge
