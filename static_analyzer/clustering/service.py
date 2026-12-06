@@ -13,7 +13,7 @@ from infra.repo_utils.path_utils import normalize_repo_path
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
 from static_analyzer.cfg.edge import EdgeKind
-from static_analyzer.clustering.exceptions import IncrementalCacheMissingError, PlannerUnavailableError
+from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
 from static_analyzer.clustering.models import (
     ClusterConnectionEdge,
     ClusterGroup,
@@ -21,23 +21,19 @@ from static_analyzer.clustering.models import (
     ClusterScopeResult,
     GroupConnection,
 )
-from static_analyzer.clustering.names import (
-    AffinityGrouper,
+from static_analyzer.clustering.names.inventory import Unit, units_from_graphs
+from static_analyzer.clustering.names.replay import FALLBACK, PREFIX, TERM, Partition, divergence, replay
+from static_analyzer.clustering.names.root import Links, draft_root, loose_rule
+from static_analyzer.clustering.names.spec import (
+    KEYED_RUNGS,
+    LEAF,
     ComponentRule,
-    Grouper,
-    Partition,
+    Prefix,
     ScopeSpec,
     TreeSpec,
-    Unit,
-    draft_scope,
-    draft_tree,
-    replay,
-    role_words_for,
-    units_from_graphs,
+    is_root,
 )
-from static_analyzer.clustering.names.draft import DETERMINISTIC_GROUPERS, Links, loose_rule
-from static_analyzer.clustering.names.replay import FALLBACK, PREFIX, TERM, divergence
-from static_analyzer.clustering.names.spec import Prefix, is_root
+from static_analyzer.clustering.names.split import Facts, fold_undrawn, follow, split_scope
 from static_analyzer.config import CALLABLE_TYPES, CLASS_TYPES
 
 AFFINE_REFERENCE_KINDS = frozenset({EdgeKind.INHERITS, EdgeKind.TYPEREF})
@@ -94,29 +90,32 @@ def unit_links(graphs: Mapping[str, CallGraph]) -> Links:
 
 
 class ClusteringService:
-    """Build the component hierarchy from what the qualified names say.
+    """Build the component hierarchy: the top level from the directory frontier, every scope
+    below it from the first split its evidence supports.
 
-    A full run drafts a ``TreeSpec`` one level deeper than it materializes, so that whether
-    a component is expandable is a recorded decision. An incremental run replays the stored
-    specification over the live names, appends a rule for every new scope, and never moves
-    an unchanged unit. A partial run replays or drafts one scope. ``spec`` holds whatever the
-    last build produced or extended; the caller persists it.
+    A full run drafts each scope as it materializes it, and the scope below each component
+    too, so whether a component is expandable is a recorded decision. An incremental run
+    replays the stored specification over the live names, appends a rule for every new scope,
+    and never moves an unchanged unit. A partial run replays or drafts one scope. ``spec``
+    holds whatever the last build produced or extended; the caller persists it.
     """
 
-    def __init__(self, grouper: Grouper | None = None, repo_dir: Path | None = None) -> None:
-        self.grouper: Grouper = grouper if grouper is not None else AffinityGrouper()
+    def __init__(self, repo_dir: Path | None = None) -> None:
         self._repo_dir = repo_dir
         """Where the files live: a unit's position is its directory under this root."""
-        self.spec = TreeSpec(grouper=self.grouper.name)
+        self.spec = TreeSpec()
         self._links: Links = {}
+        self._facts = Facts.of({}, {})
         self._baseline: _Baseline | None = None
 
     def build_full_hierarchy(self, static_analysis: StaticAnalysisResults, max_depth: int) -> ClusterScopeResult:
         """Draft the specification from every language's names and materialize the tree."""
+        if max_depth < 1:
+            raise ValueError("max_depth must be at least 1")
         graphs = static_analysis.available_cfgs()
         units = units_from_graphs(graphs, self._repo_dir)
-        self._links = unit_links(graphs)
-        self.spec = draft_tree(units, self.grouper, max_depth + 1, links=self._links)
+        self._read(graphs)
+        self.spec = TreeSpec()
         hierarchy = self._materialize(graphs, units, ROOT_SCOPE_ID, 1, max_depth)
         hierarchy.index_hierarchy()
         return hierarchy
@@ -131,6 +130,8 @@ class ClusteringService:
         artifact_dir: Path,
     ) -> ClusterScopeResult:
         """Replay ``spec`` over the live names; a new scope becomes a new rule, nothing else moves."""
+        if max_depth < 1:
+            raise ValueError("max_depth must be at least 1")
         base = static_analysis.incremental_base_results
         graphs = static_analysis.available_cfgs()
         if base is None:
@@ -139,10 +140,10 @@ class ClusteringService:
             raise IncrementalCacheMissingError(artifact_dir, "the baseline carries no tree specification")
         if graphs and not base.available_cfgs():
             raise IncrementalCacheMissingError(artifact_dir, "the baseline static analysis carries no call graph")
-        self._adopt(spec)
+        self.spec = spec
         self._repo_dir = repo_dir
         units = units_from_graphs(graphs, repo_dir)
-        self._links = unit_links(graphs)
+        self._read(graphs)
         baseline = _Baseline(persisted_scopes, repo_dir, units_from_graphs(base.available_cfgs(), repo_dir))
         self._baseline = baseline
         hierarchy = self._materialize(graphs, units, ROOT_SCOPE_ID, 1, max_depth, baseline=baseline)
@@ -163,17 +164,21 @@ class ClusteringService:
         """
         if max_depth < 1:
             raise ValueError("max_depth must be at least 1")
-        self._adopt(spec)
-        role_words = role_words_for(spec.machinery)
-        units = self._scope_units(units_from_graphs(graphs, self._repo_dir), root_scope_id, role_words)
+        self.spec = spec
+        self._read(graphs)
+        units = self._scope_units(units_from_graphs(graphs, self._repo_dir), root_scope_id)
         if not is_root(root_scope_id):
             # The scope's own graphs, induced by the files its ancestors' replay placed in it, so a
             # partial run sees the units a full run would have handed it, data-only files included.
             graphs = self._induced_graphs(units, graphs)
-        self._links = unit_links(graphs)
         hierarchy = self._materialize(graphs, units, root_scope_id, 1, max_depth)
         hierarchy.index_hierarchy()
         return hierarchy
+
+    def _read(self, graphs: Mapping[str, CallGraph]) -> None:
+        """The file links and facts every split of this run weighs."""
+        self._links = unit_links(graphs)
+        self._facts = Facts.of(graphs, self._links)
 
     def _materialize(
         self,
@@ -184,16 +189,15 @@ class ClusteringService:
         max_depth: int,
         *,
         baseline: _Baseline | None = None,
+        opened: tuple[ScopeSpec, Partition] | None = None,
     ) -> ClusterScopeResult:
-        scope = self._scope_rules(scope_id, units)
+        """The scope's groups and, down to ``max_depth``, theirs. ``opened`` is the scope already
+        read by its parent, which reads each child to tell whether it opens."""
         result = ClusterScopeResult(scope_id=scope_id, graphs_by_language=dict(graphs))
-        if scope.is_leaf:
+        opened = opened or self._open(scope_id, units, baseline)
+        if opened is None:
             return result
-        role_words = role_words_for(self.spec.machinery)
-        partition = replay(units, scope, role_words)
-        if baseline is not None:
-            partition = self._admit_new_scopes(scope, units, partition, role_words, baseline)
-            self._retire_empty_rules(scope, partition)
+        scope, partition = opened
         result.leaf_clusters_by_language = self._leaf_clusters(graphs)
         leaf_by_unit = {
             file_path: cluster_id
@@ -202,54 +206,76 @@ class ClusteringService:
             for file_path in files
         }
         previous_ids = baseline.component_ids(scope_id) if baseline is not None else frozenset()
+        members_of = partition.members
         for rule in scope.rules:
-            members = partition.members.get(rule.component_id, [])
+            members = members_of.get(rule.component_id)
             if not members:
                 continue
             # Every name voted; the members the agents own are the callables and classes.
-            # Why skip a rule without any: its component would own no file and draw nothing.
             owned_by_language: dict[str, set[str]] = {}
             for unit in members:
                 nodes = graphs[unit.language].nodes
                 owned = {name for name in unit.names if nodes[name].type in CALLABLE_TYPES | CLASS_TYPES}
                 owned_by_language.setdefault(unit.language, set()).update(owned)
-            if not any(owned_by_language.values()):
-                logger.info("Scope %s: rule %s owns no callable or class; not drawn", scope_id, rule.component_id)
-                continue
             group = ClusterGroup(
                 group_id=rule.component_id,
                 name=rule.name,
-                cluster_ids=sorted(leaf_by_unit[unit.unit_id] for unit in members),
+                cluster_ids=sorted({leaf_by_unit[unit.unit_id] for unit in members}),
                 previous_component_id=rule.component_id if rule.component_id in previous_ids else "",
             )
             group.symbol_members_by_language = owned_by_language
             for unit in members:
-                group.file_reasons[unit.unit_id] = self._placement_reason(
-                    unit,
-                    rule,
-                    partition.placed_by[unit.unit_id],
-                )
+                group.file_reasons[unit.unit_id] = self._placement_reason(unit, rule, partition.placed_by[unit.unit_id])
             result.groups.append(group)
         result.connections = self._build_connections(graphs, result.groups)
         for group in result.groups:
-            child_graphs = self._induced_graphs(partition.members.get(group.group_id, []), graphs)
+            child_graphs = self._induced_graphs(members_of[group.group_id], graphs)
             child_units = units_from_graphs(child_graphs, self._repo_dir)
-            child = self._scope_rules(group.group_id, child_units)
-            group.expandable = not child.is_leaf and bool(child_units)
-            if not group.expandable or depth >= max_depth:
+            child = self._open(group.group_id, child_units, baseline) if child_units else None
+            group.expandable = child is not None
+            if child is None or depth >= max_depth:
                 continue
-            group.children = self._materialize(
-                child_graphs, child_units, group.group_id, depth + 1, max_depth, baseline=baseline
+            children = self._materialize(
+                child_graphs, child_units, group.group_id, depth + 1, max_depth, baseline=baseline, opened=child
             )
+            group.expandable = bool(children.groups)
+            group.children = children if children.groups else None
         return result
 
-    def _adopt(self, spec: TreeSpec) -> None:
-        """Replay ``spec`` with the grouper that drew it, so a scope it never reached is drafted the same way."""
-        self.spec = spec
-        if spec.grouper in DETERMINISTIC_GROUPERS:
-            self.grouper = DETERMINISTIC_GROUPERS[spec.grouper]()
+    def _open(
+        self, scope_id: ScopeId, units: list[Unit], baseline: _Baseline | None
+    ) -> tuple[ScopeSpec, Partition] | None:
+        """The scope's rules and where they place ``units``; ``None`` for a closed box.
 
-    def _scope_units(self, units: list[Unit], scope_id: ScopeId, role_words: frozenset[str]) -> list[Unit]:
+        A box is closed when its spec calls it a leaf, or when its rules place the units in fewer
+        than two parts: a split is two parts or more. Units no rule claims become the loose files,
+        on every path, so none is dropped. Files deleted since the split was drawn
+        leave it with one, whichever path reads it (an update, an expand on demand, a parent
+        checking whether a child opens), and the box then closes for good. Incremental runs never
+        draft a scope again, so a closed box does not reopen and a leaf does not split as it grows.
+        """
+        scope = self._scope_rules(scope_id, units)
+        if scope.is_leaf:
+            return None
+        partition = replay(units, scope)
+        if baseline is not None:
+            partition = self._admit_new_scopes(scope, units, partition, baseline)
+        if partition.unplaced:
+            # Files no rule claims (new since the scope was drafted, on an update or an expand
+            # of a box the update never reached) are never dropped: they are the loose files.
+            taken = baseline.component_ids(scope_id) if baseline is not None else ()
+            scope.rules.append(replace(loose_rule(units), component_id=scope.next_id(taken)))
+            partition = replay(units, scope)
+        if baseline is not None:
+            self._retire_empty_rules(scope, partition)
+        if not is_root(scope_id) and sum(1 for rule in scope.rules if partition.members.get(rule.component_id)) < 2:
+            self.spec.set_scope(ScopeSpec(scope_id, rung=LEAF, leaf_reason="one part left after an update"))
+            for rule in scope.rules:
+                self._drop_scopes_below(rule.component_id)
+            return None
+        return scope, partition
+
+    def _scope_units(self, units: list[Unit], scope_id: ScopeId) -> list[Unit]:
         """The units a scope holds: every unit at the root, else its rule's members in the parent's replay."""
         if is_root(scope_id):
             return units
@@ -257,37 +283,36 @@ class ClusteringService:
         parent = self.spec.scope(parent_id)
         if parent is None:
             return []
-        return replay(self._scope_units(units, parent_id, role_words), parent, role_words).members.get(scope_id, [])
+        return replay(self._scope_units(units, parent_id), parent).members.get(scope_id, [])
 
     def _scope_rules(self, scope_id: ScopeId, units: list[Unit]) -> ScopeSpec:
-        """The scope's rules from the specification, drafted now if it was never reached."""
+        """The scope's rules from the specification, drafted now if it was never reached.
+
+        A drafted scope folds its parts that draw nothing into the parts they link to, so its
+        stored rules alone place every unit where it is drawn, on this run and every later one.
+        """
         scope = self.spec.scope(scope_id)
         if scope is not None:
             return scope
-        if self.spec.grouper and self.spec.grouper != self.grouper.name:
-            # No silent fallback: a scope the planner never drew must not be drawn by another grouper.
-            raise PlannerUnavailableError(
-                f"scope {scope_id} was never drafted and the baseline was drawn by the {self.spec.grouper} grouper; "
-                "run a full analysis"
-            )
-        parts: tuple[ComponentRule, ...] = ()
-        parent_id = scope_id.rpartition(".")[0] or ROOT_SCOPE_ID
-        parent = self.spec.scope(parent_id) if scope_id != ROOT_SCOPE_ID else None
-        if parent is not None:
-            rule = parent.rule(scope_id)
-            parts = rule.parts if rule is not None else ()
-        scope, _ = draft_scope(
-            scope_id, units, role_words_for(self.spec.machinery), self.grouper, parts=parts, links=self._links
-        )
+        if is_root(scope_id):
+            scope = draft_root(units, self._links)
+        else:
+            parent = self.spec.scope(scope_id.rpartition(".")[0] or ROOT_SCOPE_ID)
+            rule = next((rule for rule in parent.rules if rule.component_id == scope_id), None) if parent else None
+            scope = split_scope(scope_id, units, self._facts, rule.guests if rule else ())
+        scope = fold_undrawn(scope, units, self._facts)
         self.spec.set_scope(scope)
         return scope
+
+    def _drop_scopes_below(self, component_id: ComponentId) -> None:
+        for scope_id in [s for s in self.spec.scopes if s == component_id or s.startswith(f"{component_id}.")]:
+            del self.spec.scopes[scope_id]
 
     def _admit_new_scopes(
         self,
         scope: ScopeSpec,
         units: list[Unit],
         partition: Partition,
-        role_words: frozenset[str],
         baseline: _Baseline,
     ) -> Partition:
         """Append a rule for every group of new units that leaves the tree of the baseline's units in this scope.
@@ -299,26 +324,55 @@ class ClusteringService:
         new rule with words could re-vote an existing unit.
         """
         taken = baseline.component_ids(scope.scope_id)
+        if scope.rung in KEYED_RUNGS:
+            return self._admit_by_links(scope, units, partition, baseline, taken)
         owned = {prefix for rule in scope.rules for prefix in rule.prefixes + rule.fallback_prefixes}
-        settled = {unit.position for unit in self._scope_units(baseline.units, scope.scope_id, role_words)}
+        settled = {unit.position for unit in self._scope_units(baseline.units, scope.scope_id)}
         fresh: dict[Prefix, list[Unit]] = {}
         for unit in (unit for members in partition.new_scopes.values() for unit in members if baseline.is_new(unit)):
             fresh.setdefault(divergence(unit.position, settled), []).append(unit)
         added = False
         for key, members in sorted(fresh.items()):
-            if len(members) < 2 or key in owned:
+            # Files that declare nothing are no part of their own: they stay with the rule whose
+            # fallback holds them, else the loose files.
+            # A folder the baseline already had is not new: a rule on it would take its unchanged files.
+            existing = any(position[: len(key)] == key for position in settled)
+            if (
+                len(members) < 2
+                or key in owned
+                or existing
+                or not any(unit.unit_id in self._facts.drawn for unit in members)
+            ):
                 continue
             scope.rules.append(
                 ComponentRule(scope.next_id(taken), key[-1] if key else "New scope", prefixes=(key,), origin=NEW_SCOPE)
             )
             added = True
             logger.info("[Names] %s: new scope %s (%d units)", scope.scope_id, ".".join(key), len(members))
-        if added:
-            partition = replay(units, scope, role_words)
-        if partition.unplaced:
-            scope.rules.append(replace(loose_rule(units), component_id=scope.next_id(taken)))
-            partition = replay(units, scope, role_words)
-        return partition
+        return replay(units, scope) if added else partition
+
+    def _admit_by_links(
+        self, scope: ScopeSpec, units: list[Unit], partition: Partition, baseline: _Baseline, taken: frozenset[str]
+    ) -> Partition:
+        """A split of files by name, calls or one box per file owns files, not folders: a new file
+        joins the child it shares the most links with, which records its key; one with no link
+        joins the loose files.
+
+        Why every new file no key claims, and not only the unplaced ones: once the loose files
+        exist, their fallback catches each later new file before its links are read.
+        """
+        fresh = [unit for unit in units if baseline.is_new(unit) and partition.placed_by.get(unit.unit_id) != PREFIX]
+        if not fresh:
+            return partition
+        rules = list(scope.rules)
+        named = [index for index, rule in enumerate(rules) if not rule.is_fallback_only]
+        for unit in fresh:
+            found = follow([unit], [partition.members.get(rules[i].component_id, []) for i in named], self._links)
+            if found is not None:
+                index = named[found]
+                rules[index] = replace(rules[index], prefixes=rules[index].prefixes + (unit.key,))
+        scope.rules[:] = rules
+        return replay(units, scope)
 
     def _retire_empty_rules(self, scope: ScopeSpec, partition: Partition) -> None:
         """Drop a rule that claims nothing, and the scopes below it, so the spec matches the tree.
@@ -329,17 +383,19 @@ class ClusteringService:
             if rule.is_fallback_only or partition.size(rule.component_id):
                 continue
             scope.rules.remove(rule)
-            for scope_id in [
-                s for s in self.spec.scopes if s == rule.component_id or s.startswith(f"{rule.component_id}.")
-            ]:
-                del self.spec.scopes[scope_id]
+            self._drop_scopes_below(rule.component_id)
             logger.info("[Names] %s: retired %s (%s), it claims nothing", scope.scope_id, rule.component_id, rule.name)
 
     @staticmethod
     def _placement_reason(unit: Unit, rule: ComponentRule, placed_by: str) -> str:
         """Explain the deterministic rule that assigned one file to a group."""
+        if placed_by == PREFIX and unit.key in rule.guests:
+            return (
+                "a guest: moved in from a tiny folder or a part that declares no function, method or class, "
+                "to the part it links to most"
+            )
         if placed_by == PREFIX:
-            matches = [prefix for prefix in rule.prefixes if unit.position[: len(prefix)] == prefix]
+            matches = [prefix for prefix in rule.prefixes if unit.key[: len(prefix)] == prefix]
             prefix = max(matches, key=len, default=())
             return f"matches namespace prefix {'.'.join(prefix) or '<root>'}"
         if placed_by == TERM:

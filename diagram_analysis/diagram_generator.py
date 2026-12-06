@@ -81,13 +81,10 @@ from static_analyzer.clustering import (
     ClusterGroup,
     ClusterScopeResult,
 )
-from static_analyzer.clustering.exceptions import IncrementalCacheMissingError, PlannerUnavailableError
-from static_analyzer.clustering.names import AffinityGrouper, Grouper, KinshipGrouper, TreeSpec
-from static_analyzer.clustering.names.spec import SPEC_VERSION
+from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
+from static_analyzer.clustering.names.spec import SPEC_VERSION, TreeSpec
 from static_analyzer.clustering.names.tokens import is_natural_name
 from static_analyzer.clustering.service import ClusteringService, hierarchy_differs
-from agents.tree_planner_agent import TreePlannerAgent
-from infra.user_config import GROUPER_ENV, GROUPERS
 from static_analyzer.config import AdapterName
 from static_analyzer.programming_language import ProgrammingLanguage
 from static_analyzer.scanner import ProjectScanner
@@ -699,7 +696,7 @@ class DiagramGenerator:
             if not static_analysis.present_languages():
                 scanned = ProjectScanner(self.repo_location).scan()
                 raise StaticAnalysisFatalError(_empty_analysis_message(self.repo_name, scanned))
-            service = ClusteringService(self._grouper(), self.repo_location)
+            service = ClusteringService(self.repo_location)
             self.clustering_hierarchy = service.build_full_hierarchy(static_analysis, depth)
             self.tree_spec = service.spec
         else:
@@ -751,23 +748,6 @@ class DiagramGenerator:
                 f"the baseline tree specification is version {stored.get('version')}; this build replays {SPEC_VERSION}",
             )
         return TreeSpec.from_dict(stored)
-
-    def _grouper(self) -> Grouper:
-        """The configured grouper: affinity unless another was asked for; the planner needs an LLM."""
-        choice = os.getenv(GROUPER_ENV, GROUPERS[0])
-        if choice not in GROUPERS:
-            raise ValueError(f"{GROUPER_ENV} must be one of {', '.join(GROUPERS)}, not {choice!r}")
-        if choice == "affinity":
-            return AffinityGrouper()
-        if choice == "kinship":
-            return KinshipGrouper()
-        if self.static_analysis is None:
-            raise PlannerUnavailableError("no LLM was initialised before clustering")
-        if self._agent_llm is None:
-            self._agent_llm = initialize_agent_llm()
-        planner = TreePlannerAgent(self._agent_llm)
-        self._monitoring_agents["TreePlannerAgent"] = planner
-        return planner
 
     def _scope_agent(self) -> ScopeAnalysisAgent:
         """Initialize the shared semantic agent only when a scope needs analysis."""
@@ -1283,7 +1263,7 @@ class DiagramGenerator:
             raise ClusteringScopeUnavailableError(component.component_id, "no owned CFG nodes")
         remaining_depth = max(1, hierarchy_depth - _component_depth(component.component_id))
         assert self.tree_spec is not None
-        service = ClusteringService(self._grouper(), self.repo_location)
+        service = ClusteringService(self.repo_location)
         # The service replays the specification from the root down to this component, so the
         # scope holds the units a full run placed in it, data-only files included.
         scope = service.build_scope_hierarchy(graphs, remaining_depth, component.component_id, self.tree_spec)

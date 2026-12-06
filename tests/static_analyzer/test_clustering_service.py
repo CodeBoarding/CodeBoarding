@@ -10,8 +10,8 @@ from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
 from static_analyzer.cfg.edge import EdgeKind, ReferenceEdge
 from static_analyzer.clustering import ClusterGroup, ClusterScopeResult
-from static_analyzer.clustering.exceptions import IncrementalCacheMissingError, PlannerUnavailableError
-from static_analyzer.clustering.names import ComponentRule, ScopeSpec, TreeSpec
+from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
+from static_analyzer.clustering.names.spec import FOLDERS, FRONTIER, NAMES, ComponentRule, ScopeSpec, TreeSpec
 from static_analyzer.clustering.service import NEW_SCOPE, ClusteringService, hierarchy_differs, unit_links
 from static_analyzer.config import Language, NodeType
 from static_analyzer.node import Node
@@ -21,7 +21,8 @@ REPO = Path("/repo")
 
 
 def graph(language: str, files: dict[str, list[str]], edges: list[tuple[str, str]] = ()) -> CallGraph:
-    """``{relative path: [qualified names]}``; a capitalised last segment is a class, ``_var`` a variable."""
+    """``{relative path: [qualified names]}``; ``()`` ends a method, ``_var`` a variable, any other capitalised
+    last segment is a class."""
     out = CallGraph(language=language)
     for path, names in files.items():
         for index, name in enumerate(names):
@@ -29,7 +30,7 @@ def graph(language: str, files: dict[str, list[str]], edges: list[tuple[str, str
             kind = (
                 NodeType.VARIABLE
                 if last.endswith("_var")
-                else NodeType.CLASS if last[:1].isupper() else NodeType.FUNCTION
+                else NodeType.CLASS if last[:1].isupper() and not last.endswith("()") else NodeType.FUNCTION
             )
             out.add_node(Node(name, kind, str(REPO / path), index * 4 + 1, index * 4 + 3))
     for source, target in edges:
@@ -53,7 +54,7 @@ def project(name: str, count: int, *subdirs: str, prefix: str = "") -> dict[str,
 def eshop() -> dict[str, list[str]]:
     return (
         project("Ordering.API", 12, "Apis", "Application")
-        | project("Ordering.Domain", 4)
+        | project("Ordering.Domain", 8)
         | project("OrderProcessor", 3)
         | project("Catalog.API", 8, "Model", "Apis")
         | project("Basket.API", 4, "Model")
@@ -67,6 +68,36 @@ def analysis_for(csharp: CallGraph) -> StaticAnalysisResults:
     results = StaticAnalysisResults()
     results.add_cfg(Language.CSHARP, csharp)
     return results
+
+
+def declares(path: str, name: str, count: int = 5) -> dict[str, list[str]]:
+    """A file declaring one class ``name`` and ``count`` methods of it."""
+    return {path: [name] + [f"{name}.M{i}()" for i in range(count)]}
+
+
+def update(
+    previous: "ClusteringService", base: ClusterScopeResult, before: CallGraph, after: CallGraph, max_depth: int = 3
+) -> tuple["ClusteringService", ClusterScopeResult]:
+    """An incremental run from ``before`` (whose full run is ``previous`` and ``base``) to ``after``."""
+    analysis = analysis_for(after)
+    analysis.incremental_base_results = analysis_for(before)
+    service = ClusteringService(repo_dir=REPO)
+    spec = TreeSpec.from_dict(previous.spec.to_dict())
+    return service, service.build_incremental_hierarchy(analysis, max_depth, spec, persisted_from(base), REPO, REPO)
+
+
+def basket(**extra: int) -> dict[str, list[str]]:
+    """eShop with a Basket.API of Grpc/A/{X,Y}, Grpc/B, Repositories and a tiny Tools/T.cs, plus
+    ``extra`` files (path below Basket.API -> methods)."""
+    files = {"Grpc/A/X/S1.cs": 5, "Grpc/A/X/S2.cs": 5, "Grpc/A/Y/S3.cs": 5, "Grpc/A/Y/S4.cs": 5}
+    files |= {"Grpc/B/M1.cs": 5, "Grpc/B/M2.cs": 5} | {f"Repositories/R{i}.cs": 8 for i in range(1, 5)}
+    layout = {path: names for path, names in eshop().items() if "Basket.API" not in path}
+    for path, count in (files | extra).items():
+        layout |= declares(f"src/Basket.API/{path}", "Basket.API." + path.removesuffix(".cs").replace("/", "."), count)
+    return layout | {"src/Basket.API/Tools/T.cs": ["Basket.API.Tools.t()"]}
+
+
+BASKET_EDGES = [("Basket.API.Tools.t()", "Basket.API.Grpc.A.X.S1.M0()")]
 
 
 def persisted_from(hierarchy: ClusterScopeResult) -> dict[str, AnalysisInsights]:
@@ -139,7 +170,7 @@ class TestFullHierarchy(unittest.TestCase):
         )
         self.assertIn(consts, [cluster_id for group in ordering.children.groups for cluster_id in group.cluster_ids])
 
-    def test_children_follow_the_ladder_and_expandable_is_a_decision(self):
+    def test_children_are_split_below_the_top_level_and_expandable_is_a_decision(self):
         ordering, basket = self.hierarchy.groups[0], self.hierarchy.groups[3]
         self.assertTrue(ordering.expandable)
         assert ordering.children is not None
@@ -149,9 +180,8 @@ class TestFullHierarchy(unittest.TestCase):
         self.assertIn("1.1", self.service.spec.scopes, "the spec is drafted one level deeper than the tree")
         self.assertTrue(scope_of(self.service.spec, "4").is_leaf)
 
-    def test_the_default_grouper_folds_along_the_graph(self):
+    def test_the_top_level_folds_along_the_graph(self):
         """Fifteen root boxes, Tiny.API calling Ordering: the smallest box joins the one it calls."""
-        self.assertEqual(self.service.spec.grouper, "affinity")
         layout = eshop() | project("Tiny.API", 2)
         for name in ("Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota"):
             layout |= project(name, 3)
@@ -159,9 +189,9 @@ class TestFullHierarchy(unittest.TestCase):
         service = ClusteringService(repo_dir=Path("/repo"))
         service.build_full_hierarchy(analysis_for(graph("csharp", layout, edges)), max_depth=1)
         ordering = rule_of(scope_of(service.spec, ROOT_SCOPE_ID), "1")
-        self.assertIn(("src", "Tiny.API"), ordering.prefixes)
         self.assertEqual(
-            [part.name for part in ordering.parts], ["OrderProcessor", "Ordering.API", "Ordering.Domain", "Tiny.API"]
+            sorted(prefix[-1] for prefix in ordering.prefixes),
+            ["OrderProcessor", "Ordering.API", "Ordering.Domain", "Tiny.API"],
         )
 
     def test_unit_links_count_calls_and_reference_edges_between_files(self):
@@ -171,7 +201,7 @@ class TestFullHierarchy(unittest.TestCase):
         csharp.add_reference_edge(ReferenceEdge("B", "B.Run()", EdgeKind.CONTAINS))
         self.assertEqual(unit_links({"csharp": csharp}), {(str(REPO / "a.cs"), str(REPO / "b.cs")): 2})
 
-    def test_a_rule_whose_units_own_no_callable_or_class_is_not_drawn(self):
+    def test_a_part_whose_units_own_no_callable_or_class_is_not_drawn_but_its_files_stay(self):
         layout = eshop() | {f"src/Assets/Asset{i}.cs": [f"Assets.asset{i}_var"] for i in range(6)}
         hierarchy = ClusteringService(repo_dir=Path("/repo")).build_full_hierarchy(
             analysis_for(graph("csharp", layout)), max_depth=2
@@ -185,6 +215,132 @@ class TestFullHierarchy(unittest.TestCase):
 
         visit(hierarchy)
         self.assertNotIn("Assets", {group.name for group in hierarchy.groups})
+        placed = {path for group in hierarchy.groups for path in group.file_reasons}
+        self.assertTrue({str(REPO / f"src/Assets/Asset{i}.cs") for i in range(6)} <= placed)
+
+    def test_a_child_holding_no_callable_or_class_joins_the_sibling_it_links_to(self):
+        """eShop's Basket.API: Program.cs is top-level statements only. Its "files in this folder"
+        child would draw nothing, so it joins Repositories/, which it calls, not the first part."""
+        service, repository = "Basket.API.Grpc.BasketService", "Basket.API.Repositories.RedisRepository"
+        basket = {
+            "src/Basket.API/Grpc/BasketService.cs": [service]
+            + [f"{service}.{m}()" for m in ("Get", "Update", "Delete")],
+            "src/Basket.API/Repositories/RedisRepository.cs": [repository]
+            + [f"{repository}.{m}()" for m in ("Load", "Save", "Remove")],
+            "src/Basket.API/Program.cs": ["Basket.API.app_var"],
+        }
+        layout = {path: names for path, names in eshop().items() if "Basket.API" not in path} | basket
+        edges = [("Basket.API.app_var", f"{repository}.Load()")]
+        hierarchy = ClusteringService(repo_dir=Path("/repo")).build_full_hierarchy(
+            analysis_for(graph("csharp", layout, edges)), max_depth=2
+        )
+        box = next(group for group in hierarchy.groups if group.name == "Basket.API")
+        assert box.children is not None
+        self.assertEqual([group.name for group in box.children.groups], ["Grpc/", "Repositories/"])
+        self.assertEqual({path for group in box.children.groups for path in group.file_reasons}, set(box.file_reasons))
+        repositories = next(group for group in box.children.groups if group.name == "Repositories/")
+        self.assertIn("a guest", repositories.file_reasons[str(REPO / "src/Basket.API/Program.cs")])
+
+    def test_every_box_opened_alone_holds_what_the_full_run_drew_and_its_children_hold_all_its_files(self):
+        """The stored rules alone place every file: a Program.cs that draws nothing, a tiny Tools/
+        and loose files beside folders all land where the full run drew them, at every depth."""
+
+        grpc = "Basket.API.Grpc"
+        layout = {path: names for path, names in eshop().items() if "Basket.API" not in path} | (
+            declares("src/Basket.API/Grpc/A/Svc.cs", f"{grpc}.A.Svc")
+            | declares("src/Basket.API/Grpc/B/Map.cs", f"{grpc}.B.Map")
+            | declares("src/Basket.API/Grpc/Base.cs", f"{grpc}.Base")
+            | declares("src/Basket.API/Repositories/Repo.cs", "Basket.API.Repositories.Repo")
+            | declares("src/Basket.API/Tools/Tool.cs", "Basket.API.Tools.Tool", 1)
+            | {"src/Basket.API/Program.cs": ["Basket.API.app_var"]}
+        )
+        edges = [("Basket.API.app_var", f"{grpc}.A.Svc.M0()"), ("Basket.API.Tools.Tool.M0()", f"{grpc}.B.Map.M0()")]
+        graphs = graph("csharp", layout, edges)
+        service = ClusteringService(repo_dir=Path("/repo"))
+        full = service.build_full_hierarchy(analysis_for(graphs), max_depth=4)
+
+        def check(groups: list) -> int:
+            opened = 0
+            for group in groups:
+                if group.children is None:
+                    continue
+                opened += 1
+                below = [path for child in group.children.groups for path in child.file_reasons]
+                self.assertEqual(sorted(below), sorted(group.file_reasons), f"{group.name}: every file in one child")
+                alone = ClusteringService(repo_dir=Path("/repo")).build_scope_hierarchy(
+                    {"csharp": graphs}, 1, group.group_id, service.spec
+                )
+                self.assertEqual(
+                    {g.name: set(g.file_reasons) for g in alone.groups},
+                    {g.name: set(g.file_reasons) for g in group.children.groups},
+                    f"{group.name} opened alone",
+                )
+                opened += check(group.children.groups)
+            return opened
+
+        self.assertGreaterEqual(check(full.groups), 3)
+        box = next(group for group in full.groups if group.name == "Basket.API")
+        assert box.children is not None
+        grpc_box = next(group for group in box.children.groups if "Program.cs" in str(list(group.file_reasons)))
+        assert grpc_box.children is not None
+        self.assertEqual(
+            sorted(group.name for group in grpc_box.children.groups),
+            ["A/", "B/", "files in this folder"],
+            "a guest from the parent folder never widens the folder its host splits",
+        )
+
+    def test_a_guest_that_joins_the_loose_files_does_not_open_them(self):
+        """Tools/t.cs (one function) calls q.cs and joins the loose files. On their own, p.cs (8)
+        and q.cs (7) are no split of two substantial parts; the guest must not make q.cs's part 8."""
+
+        shop = (
+            declares("src/Shop.API/p.cs", "Shop.API.P", 8)
+            | declares("src/Shop.API/q.cs", "Shop.API.Q", 7)
+            | declares("src/Shop.API/Core/r.cs", "Shop.API.Core.R", 10)
+            | declares("src/Shop.API/Tools/t.cs", "Shop.API.Tools.T", 1)
+        )
+        layout = {path: names for path, names in eshop().items() if "Basket.API" not in path} | shop
+        graphs = graph("csharp", layout, [("Shop.API.Tools.T.M0()", "Shop.API.Q.M0()")])
+        hierarchy = ClusteringService(repo_dir=REPO).build_full_hierarchy(analysis_for(graphs), max_depth=3)
+        box = next(group for group in hierarchy.groups if group.name == "Shop.API")
+        assert box.children is not None
+        loose = next(group for group in box.children.groups if group.name.startswith("files in"))
+        self.assertIn(str(REPO / "src/Shop.API/Tools/t.cs"), loose.file_reasons)
+        self.assertFalse(loose.expandable)
+
+    def test_every_run_needs_a_depth_of_one_or_more(self):
+        service, graphs = ClusteringService(repo_dir=REPO), graph("csharp", eshop())
+        with self.assertRaises(ValueError):
+            service.build_full_hierarchy(analysis_for(graphs), max_depth=0)
+        with self.assertRaises(ValueError):
+            service.build_incremental_hierarchy(analysis_for(graphs), 0, TreeSpec(), {}, REPO, REPO)
+        with self.assertRaises(ValueError):
+            service.build_scope_hierarchy({"csharp": graphs}, 0, ROOT_SCOPE_ID, TreeSpec())
+
+    def test_a_part_that_draws_nothing_never_makes_a_split_of_its_own(self):
+        """Core/ beside a Program.cs of top-level statements is no folder split (it would open into
+        Core/ alone): the box opens by its files instead, Program.cs folded into them."""
+        layout = (
+            {path: names for path, names in eshop().items() if "Basket.API" not in path}
+            | declares("src/Ledger.API/Core/Ledger.cs", "Ledger.API.Core.Ledger", 9)
+            | declares("src/Ledger.API/Core/Entry.cs", "Ledger.API.Core.Entry", 9)
+            | {"src/Ledger.API/Program.cs": ["Ledger.API.app_var"]}
+        )
+        hierarchy = ClusteringService(repo_dir=Path("/repo")).build_full_hierarchy(
+            analysis_for(graph("csharp", layout)), max_depth=3
+        )
+
+        def visit(scope: ClusterScopeResult) -> None:
+            for group in scope.groups:
+                if group.children is not None:
+                    self.assertGreaterEqual(len(group.children.groups), 2, f"{group.group_id} opens into one child")
+                    visit(group.children)
+
+        visit(hierarchy)
+        box = next(group for group in hierarchy.groups if group.name == "Ledger.API")
+        assert box.children is not None
+        self.assertEqual([group.name for group in box.children.groups], ["Entry.cs", "Ledger.cs"])
+        self.assertIn(str(REPO / "src/Ledger.API/Program.cs"), box.children.groups[0].file_reasons)
 
     def test_connections_come_from_the_graph(self):
         edges = [("Catalog.API.Model.CatalogType0.Run()", "Ordering.API.Apis.OrderingType0.Run()")]
@@ -298,14 +454,6 @@ class TestIncrementalHierarchy(unittest.TestCase):
         self.assertIsNone(scope_of(service.spec, ROOT_SCOPE_ID).rule("5"))
         self.assertNotIn("5", service.spec.scopes)
 
-    def test_the_scopes_the_baseline_never_reached_are_drafted_by_the_grouper_that_drew_it(self):
-        spec = TreeSpec.from_dict(self.spec.to_dict() | {"grouper": "kinship"})
-        analysis = analysis_for(graph("csharp", self.layout))
-        analysis.incremental_base_results = analysis_for(graph("csharp", self.layout))
-        service = ClusteringService(repo_dir=Path("/repo"))
-        service.build_incremental_hierarchy(analysis, 2, spec, self.persisted, REPO, REPO)
-        self.assertEqual(service.grouper.name, "kinship")
-
     def test_a_baseline_without_a_call_graph_cannot_be_built_on(self):
         analysis = analysis_for(graph("csharp", self.layout))
         analysis.incremental_base_results = StaticAnalysisResults()
@@ -317,7 +465,7 @@ class TestIncrementalHierarchy(unittest.TestCase):
     def test_a_new_directory_in_a_scope_drawn_from_words_is_still_a_new_component(self):
         """No rule owns a prefix here, so the new files must be keyed by where they leave the old units."""
         rules = [ComponentRule("1", "Sink", terms=("sink",)), ComponentRule("2", "Logger", terms=("logger",))]
-        spec = TreeSpec(scopes={ROOT_SCOPE_ID: ScopeSpec(ROOT_SCOPE_ID, rules, rung="vocabulary")})
+        spec = TreeSpec(scopes={ROOT_SCOPE_ID: ScopeSpec(ROOT_SCOPE_ID, rules, rung=FRONTIER)})
         old = {
             f"src/Serilog/Core/{name}.cs": [f"Serilog.Core.{name}", f"Serilog.Core.{name}.Emit()"]
             for name in ("FileSink", "ConsoleSink", "Logger", "LoggerConfiguration")
@@ -361,6 +509,225 @@ class TestIncrementalHierarchy(unittest.TestCase):
             )
 
 
+class TestIncrementalOnSplitsBelowTheTop(unittest.TestCase):
+    @staticmethod
+    def files(folder: str, *stems: str) -> dict[str, list[str]]:
+        return {f"src/{folder}/{s}.cs": [f"X.{s}", *(f"X.{s}.m{i}()" for i in range(4))] for s in stems}
+
+    def test_a_new_folder_beside_folders_whose_files_were_all_replaced_is_recorded_where_it_is(self):
+        """Alpha/X and Alpha/Y keep their folders but every file is renamed; Alpha/Z is new. The
+        baseline's X and Y still settle where Alpha's folders are, so Z is a rule of its own folder."""
+
+        def layout(x: str, y: str, z: str | None = None) -> dict[str, list[str]]:
+            folders = {"Beta": "Beta", "Alpha/X": x, "Alpha/Y": y} | ({"Alpha/Z": z} if z else {})
+            out = {path: names for path, names in eshop().items() if "Basket.API" not in path}
+            for folder, stem in folders.items():
+                for i in range(3):
+                    name = f"Pay.API.{folder.replace('/', '.')}.{stem}{i}"
+                    out[f"src/Pay.API/{folder}/{stem}{i}.cs"] = [name] + [f"{name}.M{j}()" for j in range(6)]
+            return out
+
+        before, after = layout("Xa", "Ya"), layout("Xn", "Yn", "Zn")
+        first = ClusteringService(repo_dir=REPO)
+        base = first.build_full_hierarchy(analysis_for(graph("csharp", before)), max_depth=3)
+        analysis = analysis_for(graph("csharp", after))
+        analysis.incremental_base_results = analysis_for(graph("csharp", before))
+        service = ClusteringService(repo_dir=REPO)
+        hierarchy = service.build_incremental_hierarchy(
+            analysis, 3, TreeSpec.from_dict(first.spec.to_dict()), persisted_from(base), REPO, REPO
+        )
+        box = next(group for group in hierarchy.groups if group.name == "Pay.API")
+        alpha = next(
+            scope
+            for sid, scope in service.spec.scopes.items()
+            if sid.startswith(box.group_id + ".") and any(rule.name == "X/" for rule in scope.rules)
+        )
+        added = [rule for rule in alpha.rules if rule.name not in ("X/", "Y/")]
+        self.assertEqual([rule.prefixes for rule in added], [(("src", "Pay.API", "Alpha", "Z"),)])
+
+    def test_a_part_whose_files_stop_declaring_anything_keeps_them(self):
+        """C/ drew two classes; an update leaves it constants only. Nothing is replayed by a fold of
+        live facts, so C/ keeps its files and A/'s split of files never loses them."""
+
+        def layout(drawn: bool) -> dict[str, list[str]]:
+
+            out = {path: names for path, names in eshop().items() if "Basket.API" not in path}
+            out |= declares("src/Pay.API/A/Alpha.cs", "Pay.API.A.Alpha", 9) | declares(
+                "src/Pay.API/A/Beta.cs", "Pay.API.A.Beta", 9
+            )
+            out |= declares("src/Pay.API/B/Gamma.cs", "Pay.API.B.Gamma", 6) | declares(
+                "src/Pay.API/B/Delta.cs", "Pay.API.B.Delta", 6
+            )
+            if drawn:
+                return (
+                    out
+                    | declares("src/Pay.API/C/Cfg.cs", "Pay.API.C.Cfg", 3)
+                    | declares("src/Pay.API/C/Cfg2.cs", "Pay.API.C.Cfg2", 3)
+                )
+            return out | {
+                "src/Pay.API/C/Cfg.cs": ["Pay.API.C.cfg_var"],
+                "src/Pay.API/C/Cfg2.cs": ["Pay.API.C.cfg2_var"],
+            }
+
+        before = graph("csharp", layout(True), [("Pay.API.C.Cfg.M0()", "Pay.API.A.Alpha.M0()")])
+        after = graph("csharp", layout(False), [("Pay.API.C.cfg_var", "Pay.API.A.Alpha.M0()")])
+        first = ClusteringService(repo_dir=REPO)
+        base = first.build_full_hierarchy(analysis_for(before), max_depth=3)
+        _, hierarchy = update(first, base, before, after)
+        box = next(group for group in hierarchy.groups if group.name == "Pay.API")
+        assert box.children is not None
+        below = sorted(path for child in box.children.groups for path in child.file_reasons)
+        self.assertEqual(below, sorted(box.file_reasons))
+        for child in box.children.groups:
+            if child.children is not None:
+                grand = sorted(path for g in child.children.groups for path in g.file_reasons)
+                self.assertEqual(grand, sorted(child.file_reasons), f"{child.name} loses no file")
+
+    def test_a_new_sub_folder_beside_loose_files_becomes_its_own_part(self):
+        """Grpc/ has loose files (Base.cs) beside A/ and B/. They claim their folder only as a
+        fallback, so a new Grpc/C/ is a new part, not more loose files."""
+        loose, new = {"Grpc/Base.cs": 5}, {"Grpc/C/X.cs": 5, "Grpc/C/Y.cs": 5}
+        before = graph("csharp", basket(**loose), BASKET_EDGES)
+        after = graph("csharp", basket(**loose, **new), BASKET_EDGES)
+        first = ClusteringService(repo_dir=REPO)
+        _, hierarchy = update(first, first.build_full_hierarchy(analysis_for(before), max_depth=3), before, after)
+        box = next(group for group in hierarchy.groups if group.name == "Basket.API")
+        assert box.children is not None
+        grpc_box = next(group for group in box.children.groups if group.name == "Grpc/")
+        assert grpc_box.children is not None
+        parts = {group.name: {Path(path).name for path in group.file_reasons} for group in grpc_box.children.groups}
+        self.assertEqual(parts.get("C"), {"X.cs", "Y.cs"})
+        self.assertEqual(parts.get("files in this folder"), {"Base.cs"})
+
+    def test_a_later_file_in_a_tiny_folder_is_a_guest_and_never_shapes_its_hosts_split(self):
+        """Tools/T.cs is a guest of Grpc/. Two files an update adds to Tools/ reach Grpc/ by the
+        folder's fallback; when Grpc/ is split later they are guests too, not a Tools/ part."""
+        layout = basket(**{"Tools/T2.cs": 6, "Tools/T3.cs": 6})
+        before, after = graph("csharp", basket(), BASKET_EDGES), graph("csharp", layout, BASKET_EDGES)
+        first = ClusteringService(repo_dir=REPO)
+        base = first.build_full_hierarchy(analysis_for(before), max_depth=1)
+        _, hierarchy = update(first, base, before, after)
+        box = next(group for group in hierarchy.groups if group.name == "Basket.API")
+        assert box.children is not None
+        grpc = next(group for group in box.children.groups if group.name == "Grpc/")
+        assert grpc.children is not None
+        self.assertEqual(sorted(group.name for group in grpc.children.groups), ["A/", "B/"])
+
+    def test_a_box_expanded_after_an_update_keeps_the_files_the_update_added_below_it(self):
+        """The full run draws depth 1 and Basket.API is expanded once (its scopes are stored); an
+        update at depth 1 adds Grpc/A/Loose.cs; expanding Basket.API again still shows it."""
+        before = graph("csharp", basket(), BASKET_EDGES)
+        after = graph("csharp", basket(**{"Grpc/A/Loose.cs": 5}), BASKET_EDGES)
+        first = ClusteringService(repo_dir=REPO)
+        base = first.build_full_hierarchy(analysis_for(before), max_depth=1)
+        box_id = next(group.group_id for group in base.groups if group.name == "Basket.API")
+        first.build_scope_hierarchy({"csharp": before}, 3, box_id, first.spec)
+        service, _ = update(first, base, before, after, max_depth=1)
+        expanded = ClusteringService(repo_dir=REPO).build_scope_hierarchy({"csharp": after}, 4, box_id, service.spec)
+
+        def leaves(groups: list) -> set[str]:
+            """Files of the deepest boxes, each opened box's children holding all of its files."""
+            out: set[str] = set()
+            for group in groups:
+                if group.children is None:
+                    out |= set(group.file_reasons)
+                    continue
+                below = leaves(group.children.groups)
+                self.assertEqual(below, set(group.file_reasons), f"{group.name} loses a file")
+                out |= below
+            return out
+
+        self.assertIn(str(REPO / "src/Basket.API/Grpc/A/Loose.cs"), leaves(expanded.groups))
+
+    def test_an_update_never_moves_a_file_an_earlier_update_left_in_the_loose_files(self):
+        """The first update adds a lone F/U.cs, which the loose files take; the second adds F/V.cs
+        and F/W.cs. F/ existed already, so it gets no rule that would take U.cs along."""
+        u, vw = {"F/U.cs": 5}, {"F/V.cs": 5, "F/W.cs": 5}
+        graphs = [graph("csharp", basket(**{"L1.cs": 5, "L2.cs": 5, **extra})) for extra in ({}, u, u | vw)]
+        first = ClusteringService(repo_dir=REPO)
+        base = first.build_full_hierarchy(analysis_for(graphs[0]), max_depth=3)
+        second, middle = update(first, base, graphs[0], graphs[1])
+        _, last = update(second, middle, graphs[1], graphs[2])
+
+        def holder(scope: ClusterScopeResult) -> str:
+            """The deepest box holding F/U.cs."""
+            path = str(REPO / "src/Basket.API/F/U.cs")
+            group = next(group for group in scope.groups if path in group.file_reasons)
+            return holder(group.children) if group.children else group.group_id
+
+        self.assertEqual(holder(last), holder(middle))
+
+    def test_a_new_file_the_loose_files_would_catch_still_follows_its_links(self):
+        """Once a split of files has loose files, their fallback must not keep new files from their links."""
+        old = self.files("conv", "DocxReader", "DocxWriter", "PdfReader", "PdfWriter", "Notes")
+        key = lambda stem: ("src", "conv", f"{stem}.cs")  # noqa: E731
+        rules = [
+            ComponentRule("1", "docx files", prefixes=(key("DocxReader"), key("DocxWriter")), origin=NAMES),
+            ComponentRule("2", "pdf files", prefixes=(key("PdfReader"), key("PdfWriter")), origin=NAMES),
+            ComponentRule("3", "Loose files in src.conv", fallback_prefixes=(("src", "conv"),), origin="loose"),
+        ]
+        spec = TreeSpec(scopes={ROOT_SCOPE_ID: ScopeSpec(ROOT_SCOPE_ID, rules, rung=NAMES)})
+        new = old | self.files("conv", "PdfOutline", "Scratch")
+        analysis = analysis_for(graph("csharp", new, [("X.PdfOutline.m0()", "X.PdfReader.m0()")]))
+        analysis.incremental_base_results = analysis_for(graph("csharp", old))
+        service = ClusteringService(repo_dir=REPO)
+        hierarchy = service.build_incremental_hierarchy(analysis, 1, spec, {}, REPO, REPO)
+        root = scope_of(service.spec, ROOT_SCOPE_ID)
+        self.assertIn(key("PdfOutline"), rule_of(root, "2").prefixes, "a linked new file joins by its key")
+        self.assertEqual(
+            [rule.origin for rule in root.rules], [NAMES, NAMES, "loose"], "no folder rule, no second loose"
+        )
+        self.assertTrue(rule_of(root, "3").is_fallback_only, "an unlinked new file leaves the loose files a fallback")
+        loose = next(group for group in hierarchy.groups if group.group_id == "3")
+        self.assertEqual({name.split(".")[1] for name in loose.qualified_names}, {"Notes", "Scratch"})
+
+    def one_part_left(self) -> tuple[dict[str, list[str]], dict[str, list[str]], TreeSpec]:
+        """app/ was split into a/ and b/; every file of b/ has since been deleted."""
+        old = self.files("app/a", "A1", "A2", "A3") | self.files("app/b", "B1", "B2", "B3")
+        new = self.files("app/a", "A1", "A2", "A3")
+        spec = TreeSpec(
+            scopes={
+                ROOT_SCOPE_ID: ScopeSpec(
+                    ROOT_SCOPE_ID, [ComponentRule("1", "app", prefixes=(("src", "app"),))], rung=FRONTIER
+                ),
+                "1": ScopeSpec(
+                    "1",
+                    [
+                        ComponentRule("1.1", "a/", prefixes=(("src", "app", "a"),), origin=FOLDERS),
+                        ComponentRule("1.2", "b/", prefixes=(("src", "app", "b"),), origin=FOLDERS),
+                    ],
+                    rung=FOLDERS,
+                ),
+            }
+        )
+        return old, new, spec
+
+    def test_a_split_left_with_one_part_after_an_update_closes(self):
+        old, new, spec = self.one_part_left()
+        for max_depth in (2, 1):
+            analysis = analysis_for(graph("csharp", new))
+            analysis.incremental_base_results = analysis_for(graph("csharp", old))
+            service = ClusteringService(repo_dir=REPO)
+            hierarchy = service.build_incremental_hierarchy(
+                analysis, max_depth, TreeSpec.from_dict(spec.to_dict()), {}, REPO, REPO
+            )
+            self.assertTrue(scope_of(service.spec, "1").is_leaf, f"max_depth={max_depth}")
+            app = next(group for group in hierarchy.groups if group.group_id == "1")
+            self.assertEqual((app.expandable, app.children), (False, None), f"max_depth={max_depth}")
+
+    def test_a_split_left_with_one_part_closes_when_expanded_on_demand(self):
+        """No baseline here: the box is read against today's files all the same."""
+        _, new, spec = self.one_part_left()
+        service = ClusteringService(repo_dir=REPO)
+        self.assertEqual(service.build_scope_hierarchy({"csharp": graph("csharp", new)}, 1, "1", spec).groups, [])
+        self.assertTrue(scope_of(service.spec, "1").is_leaf)
+        _, new, spec = self.one_part_left()
+        top = ClusteringService(repo_dir=REPO).build_scope_hierarchy(
+            {"csharp": graph("csharp", new)}, 1, ROOT_SCOPE_ID, spec
+        )
+        self.assertFalse(next(group for group in top.groups if group.group_id == "1").expandable)
+
+
 class TestScopeHierarchy(unittest.TestCase):
     def setUp(self):
         self.graph = graph("csharp", eshop())
@@ -373,7 +740,7 @@ class TestScopeHierarchy(unittest.TestCase):
             {"csharp": self.graph}, 1, component_id, self.spec
         )
 
-    def test_a_grouped_component_replays_its_parts(self):
+    def test_a_component_replays_its_folders(self):
         scope = self._scope("1")
         self.assertEqual([group.group_id for group in scope.groups], ["1.1", "1.2", "1.3"])
 
@@ -391,11 +758,6 @@ class TestScopeHierarchy(unittest.TestCase):
             [(g.group_id, sorted(g.cluster_ids)) for g in partial.groups],
             [(g.group_id, sorted(g.cluster_ids)) for g in full.groups[0].children.groups],
         )
-
-    def test_a_scope_the_planner_never_drew_is_not_drawn_by_another_grouper(self):
-        spec = TreeSpec.from_dict(self.spec.to_dict() | {"grouper": "planner"})
-        with self.assertRaisesRegex(PlannerUnavailableError, "never drafted"):
-            ClusteringService(repo_dir=Path("/repo")).build_scope_hierarchy({"csharp": self.graph}, 2, "1", spec)
 
     def test_a_small_component_comes_back_without_groups(self):
         self.assertEqual(self._scope("4").groups, [])

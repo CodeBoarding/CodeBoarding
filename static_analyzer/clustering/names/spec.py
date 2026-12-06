@@ -11,29 +11,29 @@ from infra.clustering_ids import ROOT_SCOPE_ID, CodeBoardingClusterIds, ScopeId
 Prefix = tuple[str, ...]
 
 
-UNMERGE = "unmerge"
 FRONTIER = "frontier"
-VOCABULARY = "vocabulary"
-SEGMENT = "segment"
-LAYERS = "layers"
 FILES = "files"
-ROLE = "role"
-ISLAND = "island"
+FOLDERS = "folders"
+NAMES = "names"
+CALLS = "calls"
 LEAF = "leaf"
-"""The rungs of the ladder, recorded on the scope they drew."""
+"""How a scope was split, recorded on it: the top level by the frontier or its files, every
+scope below it by the first split of ``split.py`` its evidence supports."""
 
-KEYED_RUNGS = frozenset({FILES, ROLE, ISLAND})
-"""Rungs whose rules own files by their key rather than directories by their position: replay
-matches the key only there, so a class named like a sibling directory moves nothing above."""
+KEYED_RUNGS = frozenset({FILES, NAMES, CALLS})
+"""Splits whose rules own files by their key rather than folders: an update places a new file
+there by its links, not by a new folder rule."""
 
 
 @dataclass(frozen=True)
 class ComponentRule:
     """What a component owns: prefixes of the trie, words of the names, and a last resort.
 
-    Replay tries the longest matching ``prefixes`` entry, then a weighted vote over
-    ``terms``, then the longest matching ``fallback_prefixes`` entry. ``parts`` are the
-    candidates a grouping merged into this rule; the un-merge rung splits them back out.
+    Replay tries the longest matching ``prefixes`` or ``guests`` entry, then a weighted vote
+    over ``terms`` (top level only), then the longest matching ``fallback_prefixes`` entry.
+    ``guests`` are the folders, or the keys of files sitting in a folder that holds other parts,
+    that the split moved in from a part that is not drawn (a tiny folder, files that declare
+    nothing): the component owns their files, but they never shape its split, at any depth.
     """
 
     component_id: str
@@ -41,13 +41,13 @@ class ComponentRule:
     prefixes: tuple[Prefix, ...] = ()
     terms: tuple[str, ...] = ()
     fallback_prefixes: tuple[Prefix, ...] = ()
-    parts: tuple[ComponentRule, ...] = ()
     origin: str = "frontier"
+    guests: tuple[Prefix, ...] = ()
 
     @property
     def is_fallback_only(self) -> bool:
         """A rule that claims units only as a last resort: loose files, a layer's residue."""
-        return not self.prefixes and not self.terms
+        return not self.prefixes and not self.terms and not self.guests
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.component_id, "name": self.name, "origin": self.origin}
@@ -57,8 +57,8 @@ class ComponentRule:
             out["terms"] = list(self.terms)
         if self.fallback_prefixes:
             out["fallback_prefixes"] = [list(prefix) for prefix in self.fallback_prefixes]
-        if self.parts:
-            out["parts"] = [part.to_dict() for part in self.parts]
+        if self.guests:
+            out["guests"] = [list(key) for key in self.guests]
         return out
 
     @classmethod
@@ -69,21 +69,20 @@ class ComponentRule:
             prefixes=tuple(tuple(prefix) for prefix in raw.get("prefixes", ())),
             terms=tuple(raw.get("terms", ())),
             fallback_prefixes=tuple(tuple(prefix) for prefix in raw.get("fallback_prefixes", ())),
-            parts=tuple(cls.from_dict(part) for part in raw.get("parts", ())),
             origin=str(raw.get("origin", "frontier")),
+            guests=tuple(tuple(key) for key in raw.get("guests", ())),
         )
 
 
 @dataclass
 class ScopeSpec:
-    """The rules of one scope, and which rung of the ladder produced them.
+    """The rules of one scope and how it was split.
 
-    No rules means the scope is a leaf: ``leaf_reason`` says why the names ran out.
+    No rules means the scope is a leaf: ``leaf_reason`` says why.
     """
 
     scope_id: ScopeId
     rules: list[ComponentRule] = field(default_factory=list)
-    axis: str = ""
     rung: str = ""
     leaf_reason: str = ""
     last_id: int = 0
@@ -110,7 +109,6 @@ class ScopeSpec:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "axis": self.axis,
             "rung": self.rung,
             "leaf_reason": self.leaf_reason,
             "last_id": self.last_id,
@@ -122,25 +120,21 @@ class ScopeSpec:
         return cls(
             scope_id=scope_id,
             rules=[ComponentRule.from_dict(rule) for rule in raw.get("rules", ())],
-            axis=str(raw.get("axis", "")),
             rung=str(raw.get("rung", "")),
             leaf_reason=str(raw.get("leaf_reason", "")),
             last_id=int(raw.get("last_id", 0)),
         )
 
 
-SPEC_VERSION = 4
-"""3: the files and role rungs below the old floor of forty units, whose rules claim a unit by its
-key and may own a role word. 2: ``last_id`` per scope."""
+SPEC_VERSION = 5
+"""5: every scope below the top level split by ``split.py``. 2: ``last_id`` per scope."""
 
 
 @dataclass
 class TreeSpec:
-    """Every scope's rules plus the per-repo machinery words, written once per full run."""
+    """Every scope's rules, written once per full run."""
 
     scopes: dict[ScopeId, ScopeSpec] = field(default_factory=dict)
-    machinery: frozenset[str] = frozenset()
-    grouper: str = ""
     version: int = SPEC_VERSION
 
     def scope(self, scope_id: ScopeId) -> ScopeSpec | None:
@@ -177,7 +171,6 @@ class TreeSpec:
             scopes[parent_scope_id] = ScopeSpec(
                 parent_scope_id,
                 [replace(rule, component_id=moved(rule.component_id)) for rule in child.rules],
-                child.axis,
                 child.rung,
                 child.leaf_reason,
                 child.last_id,
@@ -187,8 +180,6 @@ class TreeSpec:
     def to_dict(self) -> dict[str, Any]:
         return {
             "version": self.version,
-            "grouper": self.grouper,
-            "machinery": sorted(self.machinery),
             "scopes": {scope_id: self.scopes[scope_id].to_dict() for scope_id in self._tree_order()},
         }
 
@@ -198,8 +189,6 @@ class TreeSpec:
             scopes={
                 scope_id: ScopeSpec.from_dict(scope_id, scope) for scope_id, scope in raw.get("scopes", {}).items()
             },
-            machinery=frozenset(raw.get("machinery", ())),
-            grouper=str(raw.get("grouper", "")),
             version=int(raw.get("version", SPEC_VERSION)),
         )
 

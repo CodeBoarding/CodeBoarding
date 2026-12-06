@@ -1,6 +1,6 @@
 from infra.clustering_ids import ROOT_SCOPE_ID
-from static_analyzer.clustering.names import ComponentRule, KinshipGrouper, ScopeSpec, TreeSpec, draft_tree
-from static_analyzer.clustering.names.spec import SPEC_VERSION
+from static_analyzer.clustering.names.root import draft_root
+from static_analyzer.clustering.names.spec import SPEC_VERSION, ComponentRule, ScopeSpec, TreeSpec
 from tests.static_analyzer.names.conftest import units_from_layout
 
 
@@ -14,20 +14,24 @@ def layout() -> dict[str, list[str]]:
 
 class TestTreeSpecRoundTrip:
     def test_a_drafted_tree_survives_json(self):
-        spec = draft_tree(units_from_layout(layout(), "csharp"), KinshipGrouper(), 2, machinery=("Handler",))
+        spec = TreeSpec()
+        spec.set_scope(draft_root(units_from_layout(layout(), "csharp"), {}))
+        spec.set_scope(
+            ScopeSpec("1", [ComponentRule("1.1", "a.cs", prefixes=(("src", "a.cs"),), origin="files")], rung="files")
+        )
         raw = spec.to_dict()
-        assert raw["version"] == SPEC_VERSION and raw["grouper"] == "kinship" and raw["machinery"] == ["Handler"]
+        assert raw["version"] == SPEC_VERSION
         assert TreeSpec.from_dict(raw).to_dict() == raw
 
-    def test_parts_prefixes_and_terms_are_preserved(self):
+    def test_every_claim_of_a_rule_is_preserved(self):
         rule = ComponentRule(
             "1",
             "Ordering",
             prefixes=(("Ordering",), ("OrderProcessor",)),
             terms=("order",),
-            fallback_prefixes=((),),
-            parts=(ComponentRule("", "Ordering", prefixes=(("Ordering",),)), ComponentRule("", "OrderProcessor")),
+            fallback_prefixes=((), ("Tools",)),
             origin="grouped",
+            guests=(("Tools", "Seed.cs"),),
         )
         assert ComponentRule.from_dict(rule.to_dict()) == rule
 

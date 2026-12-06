@@ -81,6 +81,16 @@ def units_from_graphs(graphs: Mapping[str, CallGraph], repo_dir: Path | None = N
     return units
 
 
+def common_prefix(units: Iterable[Unit]) -> tuple[str, ...]:
+    """The directory every unit sits under."""
+    shared: list[str] = []
+    for parts in zip(*(unit.position for unit in units)):
+        if len(set(parts)) != 1:
+            break
+        shared.append(parts[0])
+    return tuple(shared)
+
+
 def _project_root(repo_dir: Path, position: tuple[str, ...]) -> tuple[str, ...] | None:
     """The nearest directory at or above ``position`` that holds a manifest; the repository root does not count."""
     for depth in range(len(position), 0, -1):

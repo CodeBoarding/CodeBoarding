@@ -1,30 +1,4 @@
-"""Prompts for tree planning and deterministic scope analysis."""
-
-TREE_PLAN_SYSTEM_MESSAGE = (
-    "You group the candidate groups of one scope of a codebase into the components a maintainer "
-    "would draw in an architecture diagram. Answer with JSON only."
-)
-
-TREE_PLAN_MESSAGE = """Scope: {scope} ({units} files in {count} candidate groups, listed largest first)
-{groups}
-
-Each candidate group has already merged the scopes that share a name. Fold them into at most
-{budget} components, each for one responsibility, for example the web app, the mobile app and the
-hybrid app into "Customer experiences".
-
-Rules:
-- Every label appears in exactly one component's members. Never split a candidate group.
-- A component holds at least {floor} files. A group with fewer files joins the component whose
-  purpose it serves; it never stands alone.
-- Keep apart what does not belong together: use the budget before lumping unrelated groups.
-- Name each component for its one responsibility. Never join two things with "and" or "&".
-- owns: at most 5 lowercase single words this component claims beyond its group names, taken from
-  the identifiers listed under its own groups. Never words naming how software is built (handler,
-  service, repository, converter).
-
-Answer with JSON only, no prose, in this shape:
-{{"groups": [{{"name": "Customer experiences", "members": ["G1", "G4"], "owns": ["customer"]}}]}}
-"""
+"""Prompts for deterministic scope analysis."""
 
 SCOPE_ANALYSIS_SYSTEM_MESSAGE = """You name and describe fixed, deterministic component groups in one code scope.
 
@@ -93,15 +67,6 @@ SCOPE_NAME_RETRY_MESSAGE = """These component names are identifiers or directory
 
 Call `ScopeAnalysisResult` again with the same content, giving each of these groups a natural-language name of
 two to five words separated by spaces that says what it does. Do not call any other tool."""
-
-STRICT_TREE_PLAN_SYSTEM_SUFFIX = """
-
-Follow every constraint literally. Do not explain your reasoning or emit markdown."""
-
-STRICT_TREE_PLAN_MESSAGE_SUFFIX = """
-
-Before answering, verify that every supplied G-label appears exactly once, no unknown label appears,
-and the result has no more than {budget} groups. Emit one JSON object and nothing else."""
 
 STRICT_SCOPE_ANALYSIS_SYSTEM_SUFFIX = """
 

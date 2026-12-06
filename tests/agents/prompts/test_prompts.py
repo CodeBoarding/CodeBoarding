@@ -1,29 +1,22 @@
 from agents.prompts import (
     PromptProfile,
     get_scope_analysis_prompts,
-    get_tree_plan_prompts,
     resolve_prompt_profile,
 )
 
 
-def test_standard_prompts_cover_both_remaining_model_tasks() -> None:
+def test_standard_prompts_cover_the_scope_analysis_task() -> None:
     scope_system, scope_task = get_scope_analysis_prompts(PromptProfile.STANDARD)
-    tree_system, tree_task = get_tree_plan_prompts(PromptProfile.STANDARD)
 
     assert "deterministic component groups" in scope_system
     assert "{scope_context}" in scope_task
-    assert "candidate groups" in tree_system
-    assert "{groups}" in tree_task
 
 
 def test_strict_prompts_add_output_checklists() -> None:
     scope_system, scope_task = get_scope_analysis_prompts(PromptProfile.STRICT)
-    tree_system, tree_task = get_tree_plan_prompts(PromptProfile.STRICT)
 
     assert "Mandatory execution order" in scope_system
     assert "Final checklist" in scope_task
-    assert "Do not explain" in tree_system
-    assert "every supplied G-label appears exactly once" in tree_task
 
 
 def test_local_model_families_resolve_to_strict_profile() -> None:

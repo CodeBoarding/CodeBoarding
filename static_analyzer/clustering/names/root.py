@@ -1,57 +1,38 @@
-"""The ladder: a scope's rules drafted one rung at a time, the grouper its one judgement."""
+"""The top level: the directory frontier (or, failing that, the files) folded toward a budget.
+
+Every scope below it is split by ``split.py``.
+"""
 
 from __future__ import annotations
 
 from pathlib import Path
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Protocol
 
-from infra.clustering_ids import ROOT_SCOPE_ID, ScopeId
-from static_analyzer.clustering.names.frontier import BOX, FILE, HEAD, LOOSE, RESIDUAL, WORD, Candidate, walk
-from static_analyzer.clustering.names.inventory import Trie, Unit
-from static_analyzer.clustering.names.replay import Partition, replay
-from static_analyzer.clustering.names.spec import (
-    FILES,
-    FRONTIER,
-    ISLAND,
-    LAYERS,
-    LEAF,
-    ROLE,
-    SEGMENT,
-    UNMERGE,
-    ComponentRule,
-    Prefix,
-    ScopeSpec,
-    TreeSpec,
-    is_root,
-)
+from infra.clustering_ids import ROOT_SCOPE_ID
+from static_analyzer.clustering.names.frontier import BOX, FILE, LOOSE, RESIDUAL, Candidate, walk
+from static_analyzer.clustering.names.inventory import Trie, Unit, common_prefix
+from static_analyzer.clustering.names.replay import replay
+from static_analyzer.clustering.names.spec import FILES, FRONTIER, LEAF, ComponentRule, ScopeSpec
 from static_analyzer.clustering.names.tokens import (
     ROLE_WORDS,
     distinctive_word,
-    segments,
     stem,
     stems,
     tokenize,
     ubiquitous_words,
 )
-from static_analyzer.config import ClusteringConfig
 
 MIN_UNITS = 2
 GUARD_SHARE = 0.05
-LEAF_UNITS = 7
-"""Units at or under which a component is a leaf: a box a reader takes in at a glance."""
-LEAF_CAP = 135
-"""Units above which a component transposes a layered sub-tree."""
 BUDGET = 9
 """Components a scope is folded toward along its links, and only along links that carry
 at least half of what the folded candidate exchanges; the guard, not the budget, is what
 a rung must clear."""
 LIMIT = 15
-"""Children a scope never exceeds. Every rung's rules pass through ``_settle``, which pools the
-smallest of them into one "Other files" past the limit, whatever grouper drew them and whatever
-their roles."""
+"""Boxes the top level never exceeds: ``_settle`` pools the smallest of them into one "Other
+files" past the limit, whatever their roles. Below the top level there is no limit."""
 MIN_LINKS = 2
 """Graph links two candidates must exchange before they count as affine: one is noise."""
 HUB_SHARE = 0.4
@@ -70,10 +51,6 @@ joined are a new box, and a home carrying less is one partner of many. Measured:
 built a bag carried at most 0.18 of them, the families kept at least 0.33."""
 LOOSE_NAME = "Loose files"
 OTHER_NAME = "Other files"
-ISLAND_SHARE = 1 / 3
-"""Share of a scope one family must hold to be drawn on its own against the rest."""
-ISLAND_STRAYS = 1
-"""Links a family may exchange with the rest and still count as an island: one is noise."""
 CONSUMER_WORDS = frozenset(
     {"test", "spec", "e2e", "sample", "example", "doc", "bench", "benchmark", "snippet", "demo", "script", "cypress"}
 )
@@ -85,16 +62,11 @@ Links = Mapping[tuple[str, str], int]
 
 @dataclass(frozen=True)
 class GroupingContext:
-    """What a grouper may know beyond the candidates: the scope, and per candidate its size,
-    a few identifiers and the graph links it exchanges with each sibling, so a grouper can
-    judge without ever seeing a unit."""
+    """What the fold knows beyond the candidates: per candidate its size and the graph links it
+    exchanges with each sibling."""
 
-    scope_id: ScopeId
-    role_words: frozenset[str]
     unit_count: int
-    rung: str
     sizes: dict[str, int] = field(default_factory=dict)
-    samples: dict[str, tuple[str, ...]] = field(default_factory=dict)
     links: dict[tuple[str, str], int] = field(default_factory=dict)
     """Graph edges between two candidates' units, keyed by their keys in sorted order."""
     calls: dict[tuple[str, str], int] = field(default_factory=dict)
@@ -117,46 +89,27 @@ class CandidateGroup:
     under the floor a rung would otherwise pool it at."""
 
 
-class Grouper(Protocol):
-    """Turns the candidates of one rung into named components: the one judgement in the tree.
-
-    A grouper sees candidates, never units, so a wrong answer can only merge boxes. Every
-    candidate key must land in exactly one group.
-    """
-
-    name: str
-
-    def group(self, candidates: Sequence[Candidate], context: GroupingContext) -> list[CandidateGroup]: ...
-
-
-class KinshipGrouper:
+def _kinship(candidates: Sequence[Candidate]) -> list[CandidateGroup]:
     """Merge candidates that share their distinctive word: ``Ordering`` with ``OrderProcessor``."""
-
-    name = "kinship"
-
-    def group(self, candidates: Sequence[Candidate], context: GroupingContext) -> list[CandidateGroup]:
-        if context.rung == UNMERGE:
-            # The parts of a fold are past kinship: merging them again would undo the un-merge.
-            return [CandidateGroup(candidate_name(candidate), (candidate.key,)) for candidate in candidates]
-        ubiquitous = ubiquitous_words(candidate.label for candidate in candidates if candidate.label)
-        by_word: dict[str, list[Candidate]] = {}
-        solo: list[Candidate] = []
-        for candidate in candidates:
-            word = distinctive_word(candidate.label, context.role_words, ubiquitous) if candidate.label else ""
-            if word:
-                by_word.setdefault(word, []).append(candidate)
-            else:
-                solo.append(candidate)
-        groups = [
-            CandidateGroup(_plainest(members), tuple(candidate.key for candidate in members), (word,))
-            for word, members in by_word.items()
-        ]
-        groups.extend(CandidateGroup(candidate_name(candidate), (candidate.key,)) for candidate in solo)
-        return groups
+    ubiquitous = ubiquitous_words(candidate.label for candidate in candidates if candidate.label)
+    by_word: dict[str, list[Candidate]] = {}
+    solo: list[Candidate] = []
+    for candidate in candidates:
+        word = distinctive_word(candidate.label, ubiquitous) if candidate.label else ""
+        if word:
+            by_word.setdefault(word, []).append(candidate)
+        else:
+            solo.append(candidate)
+    groups = [
+        CandidateGroup(_plainest(members), tuple(candidate.key for candidate in members), (word,))
+        for word, members in by_word.items()
+    ]
+    groups.extend(CandidateGroup(candidate_name(candidate), (candidate.key,)) for candidate in solo)
+    return groups
 
 
-class AffinityGrouper:
-    """Kinship, then the graph, in two steps that read the same at every depth.
+def fold_candidates(candidates: Sequence[Candidate], context: GroupingContext) -> list[CandidateGroup]:
+    """Kinship, then the graph, in two steps.
 
     1. Every small candidate is placed by its role: a hub or an application stays, a helper
        (called by one sibling only) goes inside that sibling, one shared by three stays, the
@@ -165,20 +118,16 @@ class AffinityGrouper:
     2. Over the budget, the smallest candidate joins the sibling holding half of the links it
        could follow, never a hub, until nothing affine is left.
 
-    The limit is the ladder's: past fifteen rules ``_settle`` pools the smallest, whatever
+    The limit is applied after the fold: past fifteen rules ``_settle`` pools the smallest, whatever
     their roles. Why hubs are out of the budget fold: shared infrastructure (an event bus, a
     ``core`` package) is what every small sibling links to most, so by counts every service
     belongs to it; a reader wants the infrastructure drawn as one box and the services that
     use it as theirs.
     """
-
-    name = "affinity"
-
-    def group(self, candidates: Sequence[Candidate], context: GroupingContext) -> list[CandidateGroup]:
-        fold = _Fold(KinshipGrouper().group(candidates, context), candidates, context)
-        fold.place()
-        fold.toward_budget()
-        return fold.groups()
+    fold = _Fold(_kinship(candidates), candidates, context)
+    fold.place()
+    fold.toward_budget()
+    return fold.groups()
 
 
 class _Fold:
@@ -351,300 +300,47 @@ class _Fold:
         return any(set(stems(label)) & CONSUMER_WORDS for label in labels)
 
 
-DETERMINISTIC_GROUPERS: dict[str, type[Grouper]] = {
-    KinshipGrouper.name: KinshipGrouper,
-    AffinityGrouper.name: AffinityGrouper,
-}
-"""The groupers a run can construct without a model, by the name a specification records."""
-
-
 def candidate_name(candidate: Candidate) -> str:
     if candidate.kind == LOOSE:
         where = ".".join(candidate.fallback_prefixes[0]) if candidate.fallback_prefixes else ""
         return f"Loose files in {where}" if where else "Loose files"
     if candidate.kind == RESIDUAL:
         return f"{candidate.label} (residual)"
-    if candidate.kind in (WORD, HEAD):
-        return candidate.label.capitalize()
     if candidate.kind == BOX and not candidate.label:
         return "All files"
     return candidate.label
 
 
-def role_words_for(machinery: Iterable[str]) -> frozenset[str]:
-    return ROLE_WORDS | frozenset(stem(word) for word in machinery)
+def draft_root(units: Sequence[Unit], links: Links) -> ScopeSpec:
+    """The top level's rules: the directory frontier, else the files, else the frontier as one box."""
+    frontier = _frontier_rules(units, links)
+    settled = _settle(units, frontier, FRONTIER, guard=False)
+    if settled is None:
+        # Only now: the files' fold weighs every pair of files, quadratic in the repository.
+        settled = _settle(units, _file_rules(units, links), FILES, guard=True)
+    if settled is None and units:
+        settled = _settle(units, frontier, FRONTIER, guard=False, min_rules=1)
+    return settled or ScopeSpec(ROOT_SCOPE_ID, rung=LEAF, leaf_reason=f"nothing splits {len(units)} units")
 
 
-def draft_tree(
-    units: Iterable[Unit],
-    grouper: Grouper,
-    max_depth: int,
-    *,
-    machinery: Iterable[str] = (),
-    links: Links | None = None,
-) -> TreeSpec:
-    """Draft the root and every scope below it down to ``max_depth``.
-
-    ``links`` are the graph's edges between units; they reach the grouper as affinities
-    between candidates and never place a unit.
-    """
-    if max_depth < 1:
-        raise ValueError("max_depth must be at least 1")
-    machinery = frozenset(machinery)
-    spec = TreeSpec(machinery=machinery, grouper=grouper.name)
-    role_words = role_words_for(machinery)
-
-    def build(scope_id: ScopeId, scope_units: list[Unit], parts: tuple[ComponentRule, ...], depth: int) -> None:
-        scope, partition = draft_scope(scope_id, scope_units, role_words, grouper, parts=parts, links=links)
-        spec.set_scope(scope)
-        if depth >= max_depth:
-            return
-        for rule in scope.components:
-            build(rule.component_id, partition.members[rule.component_id], rule.parts, depth + 1)
-
-    build(ROOT_SCOPE_ID, list(units), (), 1)
-    return spec
-
-
-def draft_scope(
-    scope_id: ScopeId,
-    units: Iterable[Unit],
-    role_words: frozenset[str],
-    grouper: Grouper,
-    *,
-    parts: tuple[ComponentRule, ...] = (),
-    links: Links | None = None,
-) -> tuple[ScopeSpec, Partition]:
-    """Draft one scope's rules from its units: the first rung that splits it wins.
-
-    The ladder is the same at every depth: the parts a fold merged, the directory frontier,
-    the layers of a layered directory, the files, their role words, and an island. The root
-    is never refused: a root nothing splits is drawn as the one box the frontier gave it.
-    """
-    scope_units = list(units)
-    links = links or {}
-    rungs: list[tuple[str, Callable[[], tuple[list[ComponentRule], str]]]] = []
-
-    def frontier(rung: str, transpose: bool, layers: bool = False) -> tuple[list[ComponentRule], str]:
-        return _frontier_rules(scope_id, scope_units, role_words, grouper, rung, links, transpose, layers)
-
-    if len(parts) >= 2:
-        rungs.append((UNMERGE, lambda: _unmerge_rules(scope_id, scope_units, parts, role_words, grouper, links)))
-    if is_root(scope_id) or len(scope_units) > LEAF_UNITS:
-        transpose = is_root(scope_id) or len(scope_units) > LEAF_CAP
-        rung = FRONTIER if is_root(scope_id) else SEGMENT
-        rungs.append((rung, lambda: frontier(rung, transpose)))
-        rungs.append((LAYERS, lambda: frontier(LAYERS, False, layers=True)))
-        rungs.append((FILES, lambda: _file_rules(scope_id, scope_units, role_words, grouper, links)))
-        rungs.append((ROLE, lambda: _role_rules(scope_id, scope_units, role_words, grouper, links)))
-        rungs.append((ISLAND, lambda: _island_rules(scope_id, scope_units, role_words, grouper, links)))
-    produced: dict[str, tuple[list[ComponentRule], str]] = {}
-    for rung, produce in rungs:
-        produced[rung] = rules, axis = produce()
-        settled = _settle(scope_id, scope_units, rules, role_words, rung, guard=rung != FRONTIER)
-        if settled is None:
-            continue
-        scope, partition = settled
-        scope.axis = axis
-        return scope, partition
-    if is_root(scope_id) and scope_units:
-        rules, axis = produced[FRONTIER]
-        settled = _settle(scope_id, scope_units, rules, role_words, FRONTIER, guard=False, min_rules=1)
-        if settled is not None:
-            scope, partition = settled
-            scope.axis = axis
-            return scope, partition
-    return ScopeSpec(
-        scope_id, rung=LEAF, leaf_reason=_leaf_reason(scope_id, len(scope_units), parts, rungs)
-    ), Partition(scope_id)
-
-
-def _leaf_reason(
-    scope_id: ScopeId, unit_count: int, parts: tuple[ComponentRule, ...], rungs: Sequence[tuple[str, object]]
-) -> str:
-    if is_root(scope_id):
-        return f"no rung ({', '.join(rung for rung, _ in rungs)}) yields two children of {unit_count} units"
-    unmerge = "un-merge failed the guard" if len(parts) >= 2 else "nothing to un-merge"
-    if unit_count <= LEAF_UNITS:
-        return f"small: {unit_count} units, at most {LEAF_UNITS}; {unmerge}"
-    tried = ", ".join(rung for rung, _ in rungs if rung != UNMERGE)
-    kind = "cohesive" if unit_count <= LEAF_CAP else "exhausted"
-    return f"{kind}: {unit_count} units; {unmerge}; no rung ({tried}) yields two children"
-
-
-def _unmerge_rules(
-    scope_id: ScopeId,
-    units: list[Unit],
-    parts: tuple[ComponentRule, ...],
-    role_words: frozenset[str],
-    grouper: Grouper,
-    links: Links,
-) -> tuple[list[ComponentRule], str]:
-    """The candidates a grouping merged, offered to the grouper again in the scope they now share.
-
-    Why through the grouper: the fold that merged them answered for the parent's budget; a
-    scope of seventy parts is over its own, and folds toward it along its own links. A residual
-    part is offered by its bare label, since ``candidate_name`` appends the suffix again.
-    """
-    candidates = [
-        Candidate(
-            f"part:{index}:{part.name}",
-            part.origin,
-            part.name.removesuffix(" (residual)") if part.origin == RESIDUAL else part.name,
-            part.prefixes,
-            part.fallback_prefixes,
-            part.terms,
-        )
-        for index, part in enumerate(parts)
-    ]
-    context = _context(scope_id, units, candidates, role_words, UNMERGE, links)
-    return _rules_from_groups(grouper.group(candidates, context), candidates), "structural"
-
-
-def _frontier_rules(
-    scope_id: ScopeId,
-    units: list[Unit],
-    role_words: frozenset[str],
-    grouper: Grouper,
-    rung: str,
-    links: Links,
-    transpose: bool,
-    layers: bool = False,
-) -> tuple[list[ComponentRule], str]:
-    frontier = walk(Trie(units), role_words, transpose=transpose, layers=layers)
-    candidates = sorted(frontier.candidates, key=lambda candidate: candidate.key)
+def _frontier_rules(units: Sequence[Unit], links: Links) -> list[ComponentRule]:
+    candidates = sorted(walk(Trie(units)), key=lambda candidate: candidate.key)
     if not candidates:
-        return [], frontier.axis
-    context = _context(scope_id, units, candidates, role_words, rung, links)
-    return _rules_from_groups(grouper.group(candidates, context), candidates), frontier.axis
+        return []
+    return _rules_from_groups(fold_candidates(candidates, _context(units, candidates, FRONTIER, links)), candidates)
 
 
-def _file_rules(
-    scope_id: ScopeId,
-    units: list[Unit],
-    role_words: frozenset[str],
-    grouper: Grouper,
-    links: Links,
-) -> tuple[list[ComponentRule], str]:
-    """One candidate per file, labelled by its own name: kinship on the names, then the fold along the graph."""
-    by_key: dict[Prefix, list[Unit]] = {}
-    for unit in units:
-        by_key.setdefault(unit.key, []).append(unit)
-    candidates = [Candidate(f"{FILE}:{'/'.join(key)}", FILE, _label(key), prefixes=(key,)) for key in sorted(by_key)]
-    return _grouped_rules(scope_id, units, candidates, role_words, grouper, FILES, links), FILES
+def _file_rules(units: Sequence[Unit], links: Links) -> list[ComponentRule]:
+    """One candidate per file, labelled by its own name: kinship on the names, then the fold along the graph.
 
-
-def _role_rules(
-    scope_id: ScopeId,
-    units: list[Unit],
-    role_words: frozenset[str],
-    grouper: Grouper,
-    links: Links,
-) -> tuple[list[ComponentRule], str]:
-    """One candidate per head word of the files' names (``Strategy``, ``Options``, ``Converter``).
-
-    Why here and nowhere else: a role word never defines a box above a leaf, but inside a
-    feature the roles are the structure there is.
+    A group under the floor pools into one loose bucket, never a one-file box.
     """
-    by_head: dict[str, list[Unit]] = {}
-    for unit in units:
-        words = stems(_label(unit.key))
-        if words:
-            by_head.setdefault(words[-1], []).append(unit)
-    candidates = [
-        Candidate(
-            f"{HEAD}:{word}",
-            HEAD,
-            word,
-            prefixes=tuple(dict.fromkeys(unit.key for unit in members)),
-            terms=(word,),
-        )
-        for word, members in sorted(by_head.items())
-    ]
-    return _grouped_rules(scope_id, units, candidates, role_words, grouper, ROLE, links), ROLE
-
-
-def _island_rules(
-    scope_id: ScopeId,
-    units: list[Unit],
-    role_words: frozenset[str],
-    grouper: Grouper,
-    links: Links,
-) -> tuple[list[ComponentRule], str]:
-    """One family that talks to itself and to nobody else, against the rest of a fan.
-
-    The files rung wants two families; a fan of parallel implementations usually has one at
-    most, the files that route through a shared sibling, beside siblings that share nothing.
-    That family is a box only when no link crosses to the rest: a family the rest calls is
-    the fold cutting a hub's neighbours in two, which is arbitrary, and stays whole.
-    """
-    by_key: dict[Prefix, list[Unit]] = {}
-    for unit in units:
-        by_key.setdefault(unit.key, []).append(unit)
-    candidates = [Candidate(f"{FILE}:{'/'.join(key)}", FILE, _label(key), prefixes=(key,)) for key in sorted(by_key)]
-    if len(candidates) < 2:
-        return [], ISLAND
-    context = _context(scope_id, units, candidates, role_words, ISLAND, links)
-    groups = grouper.group(candidates, context)
-    strong = [group for group in groups if sum(context.sizes.get(key, 0) for key in group.keys) >= context.floor]
-    if len(strong) != 1:
-        return [], ISLAND
-    family_keys = set(strong[0].keys)
-    family = [unit for unit in units if f"{FILE}:{'/'.join(unit.key)}" in family_keys]
-    rest = [unit for unit in units if f"{FILE}:{'/'.join(unit.key)}" not in family_keys]
-    if len(family) < ISLAND_SHARE * len(units) or len(rest) < context.floor:
-        return [], ISLAND
-    family_ids = {unit.unit_id for unit in family}
-    rest_ids = {unit.unit_id for unit in rest}
-    crossing = sum(
-        weight
-        for (left, right), weight in links.items()
-        if (left in family_ids and right in rest_ids) or (left in rest_ids and right in family_ids)
-    )
-    if crossing > ISLAND_STRAYS:
-        return [], ISLAND
-    rules = _rules_from_groups(strong, [candidate for candidate in candidates if candidate.key in family_keys])
-    rules.append(
-        ComponentRule(
-            "",
-            _rest_name(rest),
-            prefixes=tuple(dict.fromkeys(unit.key for unit in rest)),
-            fallback_prefixes=(_common_prefix(units),),
-            origin=ISLAND,
-        )
-    )
-    return rules, ISLAND
-
-
-def _rest_name(units: list[Unit]) -> str:
-    """``Other converters``: the word most of the fan's names end in, else ``Other files``."""
-    heads: Counter[str] = Counter()
-    for unit in units:
-        words = tokenize(_label(unit.key))
-        if words:
-            heads[words[-1].casefold()] += 1
-    if not heads:
-        return "Other files"
-    word, count = heads.most_common(1)[0]
-    if count < len(units) / 2:
-        return "Other files"
-    return f"Other {word}" if word.endswith("s") else f"Other {word}s"
-
-
-def _grouped_rules(
-    scope_id: ScopeId,
-    units: list[Unit],
-    candidates: list[Candidate],
-    role_words: frozenset[str],
-    grouper: Grouper,
-    rung: str,
-    links: Links,
-) -> list[ComponentRule]:
-    """Group the candidates; a group under the floor pools into one loose bucket, never a one-file box."""
+    keys = sorted({unit.key for unit in units})
+    candidates = [Candidate(f"{FILE}:{'/'.join(key)}", FILE, Path(key[-1]).stem, prefixes=(key,)) for key in keys]
     if len(candidates) < 2:
         return []
-    context = _context(scope_id, units, candidates, role_words, rung, links)
-    groups = grouper.group(candidates, context)
+    context = _context(units, candidates, FILES, links)
+    groups = fold_candidates(candidates, context)
     # A hub or a project is a box under the floor too.
     strong = [
         group
@@ -656,42 +352,18 @@ def _grouped_rules(
     kept = {key for group in strong for key in group.keys}
     rules = _rules_from_groups(strong, [candidate for candidate in candidates if candidate.key in kept])
     if len(strong) < len(groups):
-        rules.append(ComponentRule("", LOOSE_NAME, fallback_prefixes=(_common_prefix(units),), origin=LOOSE))
+        rules.append(ComponentRule("", LOOSE_NAME, fallback_prefixes=(common_prefix(units),), origin=LOOSE))
     return rules
 
 
-def _label(key: Prefix) -> str:
-    """The last segment, without a file's extension."""
-    return Path(key[-1]).stem if key else ""
-
-
-def _common_prefix(units: list[Unit]) -> Prefix:
-    shared: list[str] = []
-    for parts in zip(*(unit.position for unit in units)):
-        if len(set(parts)) != 1:
-            break
-        shared.append(parts[0])
-    return tuple(shared)
-
-
-SAMPLE_IDENTIFIERS = 6
-
-
-def _context(
-    scope_id: ScopeId,
-    units: list[Unit],
-    candidates: Sequence[Candidate],
-    role_words: frozenset[str],
-    rung: str,
-    links: Links,
-) -> GroupingContext:
-    """Size, a few identifiers, calls and projects per candidate, from a replay of the candidates as rules."""
+def _context(units: Sequence[Unit], candidates: Sequence[Candidate], rung: str, links: Links) -> GroupingContext:
+    """Size, calls and projects per candidate, from a replay of the candidates as rules."""
     provisional = ScopeSpec(
-        scope_id,
+        ROOT_SCOPE_ID,
         [replace(_candidate_rule(candidate), component_id=candidate.key) for candidate in candidates],
         rung=rung,
     )
-    partition = replay(units, provisional, role_words)
+    partition = replay(units, provisional)
     between: Counter[tuple[str, str]] = Counter()
     calls: Counter[tuple[str, str]] = Counter()
     for (left, right), weight in links.items():
@@ -699,24 +371,16 @@ def _context(
         if left_owner and right_owner and left_owner != right_owner:
             between[(min(left_owner, right_owner), max(left_owner, right_owner))] += weight
             calls[(left_owner, right_owner)] += weight
-    samples: dict[str, tuple[str, ...]] = {}
-    projects: set[str] = set()
-    for candidate in candidates:
-        seen: dict[str, None] = {}
-        for unit in partition.members.get(candidate.key, []):
-            if unit.project is not None and unit.project in candidate.prefixes:
-                projects.add(candidate.key)
-            for name in unit.names:
-                seen.setdefault(segments(name, ClusteringConfig.QUALIFIED_NAME_DELIMITER)[-1], None)
-        samples[candidate.key] = tuple(list(seen)[:SAMPLE_IDENTIFIERS])
+    projects = {
+        candidate.key
+        for candidate in candidates
+        for unit in partition.members.get(candidate.key, [])
+        if unit.project is not None and unit.project in candidate.prefixes
+    }
     sizes = {candidate.key: partition.size(candidate.key) for candidate in candidates}
     return GroupingContext(
-        scope_id,
-        role_words,
         len(units),
-        rung,
         sizes,
-        samples,
         dict(between),
         dict(calls),
         frozenset(projects),
@@ -739,16 +403,6 @@ def _plainest(members: list[Candidate]) -> str:
 
 def _rules_from_groups(groups: list[CandidateGroup], candidates: Sequence[Candidate]) -> list[ComponentRule]:
     by_key = {candidate.key: candidate for candidate in candidates}
-    seen: Counter[str] = Counter(key for group in groups for key in group.keys)
-    missing = sorted(set(by_key) - set(seen))
-    unknown = sorted(set(seen) - set(by_key))
-    repeated = sorted(key for key, count in seen.items() if count > 1)
-    empty = [group.name for group in groups if not group.keys]
-    if missing or unknown or repeated or empty:
-        raise ValueError(
-            "grouping must cover every candidate once and name no empty group: "
-            f"missing={missing} unknown={unknown} repeated={repeated} empty={empty}"
-        )
     rules: list[ComponentRule] = []
     for group in groups:
         members = [by_key[key] for key in group.keys]
@@ -759,7 +413,6 @@ def _rules_from_groups(groups: list[CandidateGroup], candidates: Sequence[Candid
                 prefixes=tuple(prefix for candidate in members for prefix in candidate.prefixes),
                 terms=_dedupe(group.terms + tuple(term for candidate in members for term in candidate.terms)),
                 fallback_prefixes=tuple(prefix for candidate in members for prefix in candidate.fallback_prefixes),
-                parts=tuple(_candidate_rule(candidate) for candidate in members) if len(members) > 1 else (),
                 origin="grouped" if len(members) > 1 else members[0].kind,
             )
         )
@@ -778,30 +431,23 @@ def _candidate_rule(candidate: Candidate) -> ComponentRule:
 
 
 def _settle(
-    scope_id: ScopeId,
-    units: list[Unit],
-    rules: list[ComponentRule],
-    role_words: frozenset[str],
-    rung: str,
-    *,
-    guard: bool,
-    min_rules: int = 2,
-) -> tuple[ScopeSpec, Partition] | None:
+    units: Sequence[Unit], rules: list[ComponentRule], rung: str, *, guard: bool, min_rules: int = 2
+) -> ScopeSpec | None:
     """Replay the rules, apply the guard and the limit, number the survivors, and bucket what is left.
 
     The guard: at least ``min_rules`` rules with a prefix or a word must each hold
     ``max(MIN_UNITS, int(GUARD_SHARE * parent))`` units, else the rung does not count. A
-    smaller rule the grouper found no sibling for stays its own small box: the names drew
+    smaller rule the fold found no sibling for stays its own small box: the names drew
     it, and folding it into the largest rule was measured to make a grab bag of that rule.
     A fallback-only rule (loose files, a layer's residue) is not counted: it is the scope's
     last resort and stays its own box however small. The limit: past ``LIMIT`` children, the
     loose-files rule the unplaced units will need included, the smallest rules that are not a
-    fallback become one "Other files" rule, whatever grouper drew them.
+    fallback become one "Other files" rule.
     """
     if len(rules) < min_rules:
         return None
     provisional = [replace(rule, component_id=f"?{index}") for index, rule in enumerate(rules)]
-    partition = replay(units, ScopeSpec(scope_id, provisional, rung=rung), role_words)
+    partition = replay(units, ScopeSpec(ROOT_SCOPE_ID, provisional, rung=rung))
     sizes = {rule.component_id: partition.size(rule.component_id) for rule in provisional}
     floor = _floor(len(units)) if guard else 1
     strong = [rule for rule in provisional if not rule.is_fallback_only and sizes[rule.component_id] >= floor]
@@ -809,15 +455,13 @@ def _settle(
         return None
     kept = [rule for rule in provisional if sizes[rule.component_id] or rule.is_fallback_only]
     ordered = _within_limit(kept, sizes, LIMIT - (1 if partition.unplaced else 0))
-    scope = ScopeSpec(scope_id, rung=rung)
+    scope = ScopeSpec(ROOT_SCOPE_ID, rung=rung)
     for rule in ordered:
         scope.rules.append(replace(rule, component_id=scope.next_id()))
-    partition = replay(units, scope, role_words)
-    if partition.unplaced:
+    if replay(units, scope).unplaced:
         # What no rule claims is loose: a fallback on the scope's own prefix takes it, so nothing is hidden.
         scope.rules.append(replace(loose_rule(units), component_id=scope.next_id()))
-        partition = replay(units, scope, role_words)
-    return scope, partition
+    return scope
 
 
 def _within_limit(rules: list[ComponentRule], sizes: Mapping[str, int], room: int) -> list[ComponentRule]:
@@ -834,7 +478,6 @@ def _within_limit(rules: list[ComponentRule], sizes: Mapping[str, int], room: in
         prefixes=tuple(prefix for rule in pooled for prefix in rule.prefixes),
         terms=_dedupe(tuple(term for rule in pooled for term in rule.terms)),
         fallback_prefixes=tuple(prefix for rule in pooled for prefix in rule.fallback_prefixes),
-        parts=tuple(pooled),
         origin="grouped",
     )
     remaining = [rule for rule in ordered if rule not in pooled]
@@ -842,9 +485,9 @@ def _within_limit(rules: list[ComponentRule], sizes: Mapping[str, int], room: in
     return sorted(remaining + [pool], key=lambda rule: (-pooled_sizes[rule.component_id], rule.name))
 
 
-def loose_rule(units: list[Unit]) -> ComponentRule:
+def loose_rule(units: Sequence[Unit]) -> ComponentRule:
     """The scope's last resort: a fallback-only rule on the prefix every unit shares."""
-    prefix = _common_prefix(units)
+    prefix = common_prefix(units)
     return _candidate_rule(Candidate(f"{LOOSE}:{'/'.join(prefix)}", LOOSE, "", fallback_prefixes=(prefix,)))
 
 

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from static_analyzer.clustering.names import Trie, units_from_graph, units_from_graphs
+from static_analyzer.clustering.names.inventory import Trie, units_from_graph, units_from_graphs
 from tests.static_analyzer.names.conftest import graph_from_layout, node_of, unit
 
 

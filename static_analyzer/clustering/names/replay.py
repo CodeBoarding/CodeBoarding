@@ -1,10 +1,11 @@
 """One pure function from units and a scope's rules to a partition.
 
 A unit's box depends on its own names and the rules alone, never on a statistic over the
-collection, so a file added beside it cannot move it. Order of trial: the longest prefix
-matching the unit's position (its key, in a scope the files or role rung drew), then a
-weighted vote over the words the rules own, then the longest matching fallback prefix; what
-is left is unplaced and reported.
+collection, so a file added beside it cannot move it. Order of trial: the longest prefix or
+guest matching the unit's key (a folder prefix matches every file below it, a file key that
+file only), then a weighted vote over the words the rules own (only the top level's rules own
+any), then the longest fallback prefix matching its folder; what is left is unplaced and
+reported.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from static_analyzer.clustering.names.inventory import Unit
-from static_analyzer.clustering.names.spec import KEYED_RUNGS, Prefix, ScopeSpec
+from static_analyzer.clustering.names.spec import Prefix, ScopeSpec
 from static_analyzer.clustering.names.tokens import segments, stem, tokenize
 from static_analyzer.config import ClusteringConfig
 
@@ -22,7 +23,7 @@ PREFIX = "prefix"
 TERM = "term"
 FALLBACK = "fallback"
 UNPLACED = "unplaced"
-"""How a unit that no rule claims is reported; the drafting gives every scope a loose-files rule so none is."""
+"""How a unit that no rule claims is reported; an update adds a loose-files rule to the scope so none stays so."""
 
 
 @dataclass
@@ -47,11 +48,11 @@ class Partition:
         return len(self.members.get(component_id, ()))
 
 
-def replay(units: Iterable[Unit], scope: ScopeSpec, role_words: frozenset[str]) -> Partition:
+def replay(units: Iterable[Unit], scope: ScopeSpec) -> Partition:
     partition = Partition(scope.scope_id, members={rule.component_id: [] for rule in scope.rules})
     components = scope.components
     rank = {rule.component_id: index for index, rule in enumerate(components)}
-    primary = [(prefix, rule.component_id) for rule in components for prefix in rule.prefixes]
+    primary = [(prefix, rule.component_id) for rule in components for prefix in (*rule.prefixes, *rule.guests)]
     fallback = [(prefix, rule.component_id) for rule in components for prefix in rule.fallback_prefixes]
     owner_by_term: dict[str, str] = {}
     for rule in components:
@@ -61,11 +62,9 @@ def replay(units: Iterable[Unit], scope: ScopeSpec, role_words: frozenset[str]) 
     # directories added after it, so only a named prefix settles a unit.
     named = [(prefix, component_id) for prefix, component_id in primary if prefix]
     known = {prefix for prefix, _ in named}
-    keyed = scope.rung in KEYED_RUNGS
     for unit in units:
-        where = unit.key if keyed else unit.position
-        component_id, how = _place(unit, where, primary, fallback, owner_by_term, rank, role_words)
-        if how != PREFIX or _longest_match(where, named) is None:
+        component_id, how = _place(unit, primary, fallback, owner_by_term, rank)
+        if how != PREFIX or _longest_match(unit.key, named) is None:
             partition.new_scopes.setdefault(divergence(unit.position, known), []).append(unit)
         if component_id is None:
             partition.unplaced.append(unit)
@@ -77,13 +76,11 @@ def replay(units: Iterable[Unit], scope: ScopeSpec, role_words: frozenset[str]) 
     return partition
 
 
-def term_votes(unit: Unit, owner_by_term: dict[str, str], role_words: frozenset[str]) -> Counter[str]:
+def term_votes(unit: Unit, owner_by_term: dict[str, str]) -> Counter[str]:
     """Weighted votes of a unit's words for the rules that own them.
 
     Why the weighting: a noun phrase modifies rightwards, so a word nearer the head weighs
-    more; ``IncidentResolvedMetricsHandler`` is about metrics and reacts to an incident. A
-    role word votes only for a rule that owns it: the role rung draws boxes by role inside a
-    feature, and no rule above a leaf ever owns one.
+    more; ``IncidentResolvedMetricsHandler`` is about metrics and reacts to an incident.
     """
     votes: Counter[str] = Counter()
     for qualified_name in unit.names:
@@ -99,18 +96,16 @@ def term_votes(unit: Unit, owner_by_term: dict[str, str], role_words: frozenset[
 
 def _place(
     unit: Unit,
-    where: Prefix,
     primary: list[tuple[Prefix, str]],
     fallback: list[tuple[Prefix, str]],
     owner_by_term: dict[str, str],
     rank: dict[str, int],
-    role_words: frozenset[str],
 ) -> tuple[str | None, str]:
-    owner = _longest_match(where, primary)
+    owner = _longest_match(unit.key, primary)
     if owner is not None:
         return owner, PREFIX
     if owner_by_term:
-        votes = term_votes(unit, owner_by_term, role_words)
+        votes = term_votes(unit, owner_by_term)
         if votes:
             # Ties go to the rule that comes first in the scope, never to the id's spelling.
             return max(votes, key=lambda component_id: (votes[component_id], -rank[component_id])), TERM
