@@ -138,6 +138,14 @@ class Facts:
         kept = {a: tuple(sorted(b for b in bs if b in file_of and b != a)) for a, bs in callees.items() if a in file_of}
         return cls(functions, file_of, kept, links, classes)
 
+    def stands(self, units: Sequence[Unit], folder: bool = False) -> bool:
+        """Whether a part's own files are drawn as a box: one declares something, and a sub-folder is
+        no one file of at most ``TINY`` functions and ``TINY`` classes."""
+        file = units[0].unit_id if folder and len(units) == 1 else None
+        if file is not None and self.functions.get(file, 0) <= TINY and self.classes.get(file, 0) <= TINY:
+            return False
+        return any(unit.unit_id in self.drawn for unit in units)
+
 
 def follow(
     units: Iterable[Unit], candidates: Sequence[Iterable[Unit]], links: Mapping[tuple[str, str], int]
@@ -192,24 +200,33 @@ def split_scope(
 
 
 def fold_undrawn(scope: ScopeSpec, units: Iterable[Unit], facts: Facts) -> ScopeSpec:
-    """The scope with each part whose files declare no function, method or class (a Program.cs of
-    top-level statements, a folder of constants) folded into the drawn part its files link to
-    most, else the first: its folders (or, for files that sit in a folder holding other parts,
-    their keys) become that part's guests, so the stored rules alone place every file where it is
-    drawn and none shapes the split below. A split left with one part is a leaf."""
+    """The scope with each part not drawn as its own box (files that declare nothing; a tiny
+    sub-folder) folded into the drawn part its own files link to most, else the loose files of their
+    folder, else the first, though a tiny folder with nowhere to go stays a box. Its folders (or keys
+    of files in a folder holding other parts) become that part's guests. A split left with one part
+    is a leaf."""
     if scope.is_leaf:
         return scope
     partition = replay(units, scope)
     members = {rule.component_id: partition.members.get(rule.component_id, []) for rule in scope.rules}
-    drawn = [rule for rule in scope.rules if any(unit.unit_id in facts.drawn for unit in members[rule.component_id])]
-    undrawn = [rule for rule in scope.rules if rule not in drawn and members[rule.component_id]]
-    if not drawn or not undrawn:
-        return scope
-    hosts = {rule.component_id: rule for rule in drawn}
-    for rule in undrawn:
+    own = {}
+    for rule in scope.rules:
         files = members[rule.component_id]
-        found = follow(files, [members[host.component_id] for host in drawn], facts.links)
-        host = hosts[drawn[found if found is not None else 0].component_id]
+        # A part made only of guests (a split's "small files") has no files of its own to keep them out of.
+        own[rule.component_id] = [u for u in files if not any(u.key[: len(g)] == g for g in rule.guests)] or files
+    drawn = [r for r in scope.rules if facts.stands(own[r.component_id], r.origin == FOLDERS and bool(r.prefixes))]
+    hosts = {rule.component_id: rule for rule in drawn}
+    loose_files = replace(scope, rules=[rule for rule in drawn if not rule.prefixes and not rule.terms])
+    folded = []
+    for rule in (rule for rule in scope.rules if rule not in drawn and members[rule.component_id]):
+        files, mine = members[rule.component_id], own[rule.component_id]
+        found = follow(mine, [own[host.component_id] for host in drawn], facts.links)
+        fallen = replay(mine, loose_files).assignment.get(mine[0].unit_id)
+        target = drawn[found].component_id if found is not None else fallen
+        if target is None and (not drawn or facts.stands(mine)):
+            continue
+        folded.append(rule)
+        host = hosts[target or drawn[0].component_id]
         members[host.component_id] = members[host.component_id] + files
         claims = (*rule.prefixes, *rule.guests)
         loose = [unit.key for unit in files if not any(unit.key[: len(claim)] == claim for claim in claims)]
@@ -219,11 +236,11 @@ def fold_undrawn(scope: ScopeSpec, units: Iterable[Unit], facts: Facts) -> Scope
             fallback_prefixes=tuple(dict.fromkeys((*host.fallback_prefixes, *rule.fallback_prefixes))),
             terms=tuple(dict.fromkeys((*host.terms, *rule.terms))),
         )
-    if not is_root(scope.scope_id) and len(drawn) < 2:
+    if not folded:
+        return scope
+    kept = [hosts.get(rule.component_id, rule) for rule in scope.rules if rule not in folded]
+    if not is_root(scope.scope_id) and sum(1 for rule in kept if members[rule.component_id]) < 2:
         return ScopeSpec(scope.scope_id, rung=LEAF, leaf_reason="one part draws something")
-    kept = [
-        hosts[rule.component_id] if rule.component_id in hosts else rule for rule in scope.rules if rule not in undrawn
-    ]
     return replace(scope, rules=kept)
 
 
@@ -357,45 +374,22 @@ class _Scope:
         if len(groups) < 2:
             return None
         prefixes = {key: [base + tuple(key.rstrip("/").split("/"))] if key.rstrip("/") else [base] for key in groups}
-        keys = sorted(groups)
-        tiny = [
-            k
-            for k in keys
-            if k
-            and not k.endswith("/")
-            and len(groups[k]) == 1
-            and self.weight(groups[k]) <= TINY
-            and self.facts.classes.get(groups[k][0].unit_id, 0) <= TINY
-        ]
-        hosts = [k for k in keys if k not in tiny]
-        if sum(1 for k in hosts if any(unit.unit_id in self.facts.drawn for unit in groups[k])) < 2:
+        loose = {k for k in groups if not k or k.endswith("/")}
+        if sum(1 for k, members in groups.items() if self.facts.stands(members, folder=k not in loose)) < 2:
             # Scraps beside one folder, or files with nothing to draw (a Program.cs, a types.ts), are
-            # no split of it: the files may still split another way.
+            # no split of it: the files may still split another way. ``fold_undrawn`` folds them.
             return None
-        loose = next((k for k in hosts if not k or k.endswith("/")), None)
         # The loose files' folder holds every sibling folder: it is only their fallback, so it claims
         # the files directly in it and none a later sub-folder brings.
-        children = {
-            k: (
-                Child(f"files in {k or 'this folder'}", groups[k], fallbacks=tuple(prefixes[k]), catch_all=True)
-                if not k or k.endswith("/")
-                else Child(f"{k}/", groups[k], prefixes=tuple(prefixes[k]))
+        children = [
+            (
+                Child(f"files in {k or 'this folder'}", members, fallbacks=tuple(prefixes[k]), catch_all=True)
+                if k in loose
+                else Child(f"{k}/", members, prefixes=tuple(prefixes[k]))
             )
-            for k in keys
-        }
-        for k in tiny:
-            index = follow(groups[k], [groups[h] for h in hosts], self.facts.links)
-            target = hosts[index] if index is not None else loose
-            if target is None:
-                continue
-            # A tiny folder's file is a guest of the sibling it links to, which also takes the
-            # folder's later files; it never shapes that sibling's split.
-            host, tiny_child = children[target], children.pop(k)
-            host.members = host.members + tiny_child.members
-            host.guests = (*host.guests, *tiny_child.prefixes)
-        for child in children.values():
-            child.members = sorted(child.members, key=lambda unit: unit.unit_id)
-        return sorted(children.values(), key=lambda child: (-self.weight(child.members), child.label))
+            for k, members in groups.items()
+        ]
+        return sorted(children, key=lambda child: (-self.weight(child.members), child.label))
 
     def names(self, which: str) -> tuple[list[Child], float, bool] | None:
         """Families sharing a file name's first non-role word (``feature``) or last word (``role``):

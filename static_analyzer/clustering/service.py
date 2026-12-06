@@ -337,12 +337,7 @@ class ClusteringService:
             # fallback holds them, else the loose files.
             # A folder the baseline already had is not new: a rule on it would take its unchanged files.
             existing = any(position[: len(key)] == key for position in settled)
-            if (
-                len(members) < 2
-                or key in owned
-                or existing
-                or not any(unit.unit_id in self._facts.drawn for unit in members)
-            ):
+            if len(members) < 2 or key in owned or existing or not self._facts.stands(members):
                 continue
             scope.rules.append(
                 ComponentRule(scope.next_id(taken), key[-1] if key else "New scope", prefixes=(key,), origin=NEW_SCOPE)
@@ -389,14 +384,14 @@ class ClusteringService:
     @staticmethod
     def _placement_reason(unit: Unit, rule: ComponentRule, placed_by: str) -> str:
         """Explain the deterministic rule that assigned one file to a group."""
-        if placed_by == PREFIX and unit.key in rule.guests:
-            return (
-                "a guest: moved in from a tiny folder or a part that declares no function, method or class, "
-                "to the part it links to most"
-            )
         if placed_by == PREFIX:
             matches = [prefix for prefix in rule.prefixes if unit.key[: len(prefix)] == prefix]
             prefix = max(matches, key=len, default=())
+            if any(len(guest) > len(prefix) and unit.key[: len(guest)] == guest for guest in rule.guests):
+                return (
+                    "a guest: moved in from a tiny folder or a part that declares no function, method or class, "
+                    "to the part it links to most"
+                )
             return f"matches namespace prefix {'.'.join(prefix) or '<root>'}"
         if placed_by == TERM:
             return f"qualified names match group terms: {', '.join(rule.terms)}"

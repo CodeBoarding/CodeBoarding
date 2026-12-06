@@ -69,17 +69,19 @@ classes, interfaces, records and enums as well as its functions.
 
 | # | Split | Taken when | Size check | Rule owns |
 |---|---|---|---|---|
-| 1 | Sub-folders | two or more children below the folder the files share, not counting one-file folders of ≤ 2 functions and ≤ 2 classes nor parts whose files declare no function, method or class (beside a single folder they are no split, and the splits below are tried); a folder with 80% of the functions and classes is opened in place; such a one-file folder joins the sibling it links to most (or the loose files). Labels are the path below the shared folder, so two folders of one name stay apart | none | folders |
+| 1 | Sub-folders | two or more children below the folder the files share, not counting one-file folders of ≤ 2 functions and ≤ 2 classes nor parts whose files declare no function, method or class (beside a single folder they are no split, and the splits below are tried); a folder with 80% of the functions and classes is opened in place; such a one-file folder is folded like a part that draws nothing (below). Labels are the path below the shared folder, so two folders of one name stay apart | none | folders |
 | 2 | File-name families (first non-role word, or last word; a word every file carries is ignored) | families of two or more files, three on average, holding ≥ 60% of the functions, and calls stay inside them ≥ 0.2 better than random (or, with no telling calls, do not contradict them); the rest is "Other files" | two children of ≥ 8 functions | file keys |
 | 3 | Groups of files that call each other (Louvain, seed 0, over the links in a fixed order) | they hold ≥ 75% of the functions and keep calls inside at least 0.2 better than random **and** 0.15 better than the best name split, unless that split's heaviest family is on a word of the folder it splits ("activity files" in `Activities/` tells the reader nothing the folder does not); a file no group takes is its own box | two children of ≥ 8 functions | file keys |
 | 4 | One box per file | a folder nothing above explains, with two or more files of more than 2 functions; a file of ≤ 2 functions joins the file it links to most, or "small files" | two children of ≥ 8 functions | file keys |
 
-**A part that would draw nothing.** A child whose files declare no function, method or class
-(a `Program.cs` of top-level statements, a folder of constants) is not a component of its
-own. When the scope is drafted, its folders (or, for files in a folder that holds other
-parts, their keys) become guests of the drawn sibling it links to most, else the first
-(`fold_undrawn`); a split left
-with one part is a leaf. The stored rules then place those files on every later run, partial
+**A part that is not drawn as its own box.** A child whose own files declare no function,
+method or class (a `Program.cs` of top-level statements, a folder of constants), or a
+one-file sub-folder of ≤ 2 functions and ≤ 2 classes, is not a component of its own. When the
+scope is drafted (`fold_undrawn`), its folders (or, for files in a folder that holds other
+parts, their keys) become guests of the drawn sibling its own files link to most, else of the
+loose files of the folder they sit in; with neither, files that draw nothing join the first
+part and a tiny folder stays a box. A split left with one part is a leaf. Only a part's own
+files decide this, never the guests it already holds. The stored rules then place those files on every later run, partial
 runs included, so no file of a box goes missing one level below. A part that stops declaring
 anything after an update keeps its rule and its files until the next full run.
 
@@ -88,7 +90,7 @@ between two files' symbols: a call, an inheritance or a type reference, counted 
 direction. An import, or a read of a constant, is not one. A module of constants that other
 files only import (`infra/constants.py`, read by `static_analyzer/config.py`) therefore has
 no links: when its folder splits one box per file it goes to "small files", and as a part
-that draws nothing it joins the first part.
+that draws nothing it joins the loose files of its folder, else the first part.
 
 "Better than random" is the lift: 1 − (share of edges crossing children) / (share a random
 split of the same sizes would cross), over calls, inheritance and type references between
@@ -97,13 +99,14 @@ languages' symbols of one name never meet. The lift still counts calls inside on
 no split of whole files can cut, so it passes most splits; computing it over cross-file edges
 and refitting the thresholds is open.
 
-**Guests.** A folder split moves a tiny folder into the sibling it links to most, and a drafted
-scope moves a part that draws nothing the same way. The receiving rule records the folder as a
+**Guests.** A drafted scope moves a part that is not drawn as its own box into a drawn
+sibling, as above. The receiving rule records the folder as a
 guest (or, for files in a folder that holds other parts, their keys, so no guest ever claims an
 ancestor folder), and the folder's later files follow it. One level down, and at every level
 below, a guest stays a guest: the split is chosen and its sizes checked over the scope's own
-files, then the files of each guest entry join the child they share the most links with (the
-first, heaviest, child without any), whose rule records the entry. Guests are read from the
+files, then the files of each guest entry join the child they share the most links with (without any, the
+part for what nothing explains: the loose files, "Other files" or "small files", made if
+absent in a split by names or files, else the first child), whose rule records the entry. Guests are read from the
 scope's own rule, never inferred, so a guest from the parent folder never widens the folder its
 host splits.
 

@@ -288,6 +288,9 @@ class TestFullHierarchy(unittest.TestCase):
             ["A/", "B/", "files in this folder"],
             "a guest from the parent folder never widens the folder its host splits",
         )
+        self.assertIn(
+            "a guest", grpc_box.file_reasons[str(REPO / "src/Basket.API/Tools/Tool.cs")], "a tiny folder's file"
+        )
 
     def test_a_guest_that_joins_the_loose_files_does_not_open_them(self):
         """Tools/t.cs (one function) calls q.cs and joins the loose files. On their own, p.cs (8)
