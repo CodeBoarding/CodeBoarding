@@ -31,9 +31,8 @@ jobs:
        startsWith(github.event.comment.body, '/codeboarding') &&
        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
     steps:
-      - uses: CodeBoarding/CodeBoarding-action@16bf1640df809a2644da1dcc551d14324a4cb677 # Action PR 185
+      - uses: CodeBoarding/CodeBoarding-action@v1
         with:
-          review_guide_url: 'https://grui7mcfjbptmq5e5ymwsxji4e0bplap.lambda-url.us-east-1.on.aws/'
           # Cap review analysis at depth 4, including baseline bootstrapping.
           # Requires the licensed tier (the free tier caps depth at 3).
           depth_cap: 4
