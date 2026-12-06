@@ -415,11 +415,12 @@ def _check_quota(env: dict[str, str], answer: httpx.Response | Exception, reques
 
 
 class TestQuotaCheckBeforeTheRun:
-    def test_a_spent_quota_raises_the_runtime_error(self):
+    def test_a_spent_quota_raises_the_runtime_error_and_reports_it(self):
         requests: list[httpx.Request] = []
-        with pytest.raises(LLMQuotaError) as caught:
+        with patch("agents.llm_errors.capture_error") as capture_error, pytest.raises(LLMQuotaError) as caught:
             _check_quota(_HOSTED_ENV, _SPENT_QUOTA, requests)
 
+        capture_error.assert_called_once_with("quota_check", caught.value)
         assert caught.value.telemetry_properties["error_code"] == "free_credits_exhausted"
         assert "https://codeboarding.org/pricing" in str(caught.value)
         assert [(request.method, str(request.url)) for request in requests] == [("GET", "http://127.0.0.1:4000/models")]
@@ -438,8 +439,10 @@ class TestQuotaCheckBeforeTheRun:
     )
     def test_any_other_answer_lets_the_run_go_on(self, answer: httpx.Response | Exception):
         requests: list[httpx.Request] = []
-        _check_quota(_HOSTED_ENV, answer, requests)
+        with patch("agents.llm_errors.capture_error") as capture_error:
+            _check_quota(_HOSTED_ENV, answer, requests)
         assert len(requests) == 1
+        capture_error.assert_not_called()
 
     def test_an_own_key_is_not_checked(self):
         requests: list[httpx.Request] = []

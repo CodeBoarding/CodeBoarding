@@ -15,7 +15,6 @@ from pydantic import SecretStr
 from agents.agent_responses import AnalysisInsights, Component
 from agents.llm_config import OIDC_RELAY_PLACEHOLDER_KEY
 from agents.llm_errors import LLMQuotaError
-from codeboarding_cli.bootstrap import bootstrap_environment
 from agents.scope_analysis_agent import ScopeAnalysisAgent
 from agents.tree_planner_agent import BUDGET, TreePlannerAgent
 from codeboarding_cli.main import main
@@ -137,16 +136,24 @@ def _hosted_run_with_spent_quota(stack: ExitStack, requests: list[httpx.Request]
         stack.enter_context(patch(f"codeboarding_cli.bootstrap.{name}"))
 
 
-def test_spent_quota_stops_a_full_run_before_tool_installs_and_static_analysis(tmp_path, caplog):
+@pytest.mark.parametrize(
+    "command,analysis",
+    [
+        (["full"], "full_analysis.run_analysis_pipeline"),
+        # Incremental too: its engine-change recovery is a full run, started after bootstrap.
+        (["incremental"], "incremental_analysis.run_incremental"),
+        (["partial", "--component-id", "1"], "partial_analysis.run_analysis_pipeline"),
+    ],
+)
+def test_spent_quota_stops_every_run_before_tool_installs_and_static_analysis(tmp_path, caplog, command, analysis):
     requests: list[httpx.Request] = []
     with ExitStack() as stack:
         _hosted_run_with_spent_quota(stack, requests)
         ensure_tools = stack.enter_context(patch("codeboarding_cli.bootstrap.ensure_tools"))
-        capture_error = stack.enter_context(patch("codeboarding_cli.bootstrap.capture_error"))
-        run_analysis = stack.enter_context(patch("codeboarding_cli.commands.full_analysis.run_analysis_pipeline"))
+        run_analysis = stack.enter_context(patch(f"codeboarding_cli.commands.{analysis}"))
         stack.enter_context(caplog.at_level(logging.ERROR, logger="codeboarding_cli.main"))
         exit_info = stack.enter_context(pytest.raises(SystemExit))
-        main(["full", "--local", str(tmp_path)])
+        main([command[0], "--local", str(tmp_path), *command[1:]])
 
     assert exit_info.value.code == 3
     assert [request.url.path for request in requests] == ["/models"]
@@ -154,18 +161,5 @@ def test_spent_quota_stops_a_full_run_before_tool_installs_and_static_analysis(t
     run_analysis.assert_not_called()
     quota_error = exit_info.value.__cause__
     assert isinstance(quota_error, LLMQuotaError)
-    capture_error.assert_called_once_with("quota_check", quota_error)
     assert caplog.records[-1].getMessage() == f"CodeBoarding: {quota_error}"
     assert "https://codeboarding.org/pricing" in caplog.records[-1].getMessage()
-
-
-def test_other_runs_are_not_checked_up_front(tmp_path):
-    # An incremental run may need no LLM call; a spent quota stops it only if it reaches one.
-    requests: list[httpx.Request] = []
-    with ExitStack() as stack:
-        _hosted_run_with_spent_quota(stack, requests)
-        stack.enter_context(patch("codeboarding_cli.bootstrap.ensure_tools"))
-        stack.enter_context(patch("codeboarding_cli.bootstrap.enable_on_demand_install"))
-        bootstrap_environment(tmp_path, None)
-
-    assert requests == []

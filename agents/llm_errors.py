@@ -11,6 +11,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
 from agents.llm_config import CODEBOARDING_KEY_TAIL, LLM_PROVIDERS, current_provider_key_context
+from infra.monitoring.telemetry.events import capture_error
 
 logger = logging.getLogger(__name__)
 
@@ -135,18 +136,16 @@ class LLMQuotaError(RuntimeError):
 
 
 def raise_if_codeboarding_quota_spent() -> None:
-    """Raise LLMQuotaError before the run starts when the hosted proxy says the CodeBoarding quota is spent.
+    """Raise LLMQuotaError when the hosted proxy says the CodeBoarding quota is spent; any other answer passes.
 
-    Why: a large repository spends minutes on static analysis before its first LLM call. The proxy checks
-    the caller's weekly quota before forwarding any request and meters only completions, so GET /models
-    costs nothing. Any other answer lets the run go on; a quota spent mid-run is still caught at the LLM call.
-    ChatOpenAI is used for its OpenAI client, since Core does not depend on ``openai`` directly.
+    Why: a run spends minutes on static analysis before its first LLM call, and the proxy does not meter GET /models.
     """
     provider, key_tail = current_provider_key_context()
     if key_tail != CODEBOARDING_KEY_TAIL:
         return
     config = LLM_PROVIDERS[provider]
     try:
+        # ChatOpenAI for its OpenAI client: Core does not depend on ``openai`` directly.
         client = ChatOpenAI(
             api_key=SecretStr(config.get_api_key() or ""),
             base_url=config.get_resolved_extra_args().get("base_url"),
@@ -155,9 +154,13 @@ def raise_if_codeboarding_quota_spent() -> None:
         ).root_client
         client.models.list()
     except Exception as error:
-        if _is_codeboarding_quota(error):
-            raise LLMQuotaError(error) from error
-        logger.exception("Quota check before the run got no usable answer; continuing without it")
+        if not _is_codeboarding_quota(error):
+            logger.exception("Quota check before the run got no usable answer; continuing without it")
+            return
+        quota = LLMQuotaError(error)
+        # Mid-run quota errors reach PostHog through track_analysis; this stop comes before any tracked run.
+        capture_error("quota_check", quota)
+        raise quota from error
 
 
 def llm_failure_properties(exc: BaseException) -> dict:

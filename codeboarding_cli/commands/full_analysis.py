@@ -94,7 +94,7 @@ def _run_local(args: argparse.Namespace) -> None:
     run_paths = resolve_local_run_paths(args)
 
     try:
-        bootstrap_environment(run_paths.output_dir, args.binary_location, full_run=True)
+        bootstrap_environment(run_paths.output_dir, args.binary_location)
     except LLMConfigError as exc:
         logger.error("LLM provider not configured: %s", exc)
         raise SystemExit(1) from exc
@@ -132,7 +132,7 @@ def _run_remote(args: argparse.Namespace) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     try:
-        bootstrap_environment(output_dir, args.binary_location, full_run=True)
+        bootstrap_environment(output_dir, args.binary_location)
     except LLMConfigError as exc:
         logger.error("LLM provider not configured: %s", exc)
         raise SystemExit(1) from exc
