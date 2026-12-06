@@ -169,7 +169,9 @@ class TestGuests:
         units, facts = build(own | {"tools/beta_three.py": 1})
         alone = split_scope("1", *build(own))
         with_guest = split_scope("1", units, facts, guests=(("tools", "beta_three.py"),))
-        assert names_of(with_guest) == names_of(alone)
+        assert names_of(with_guest) == names_of(alone) + [
+            "small files"
+        ], "an unlinked guest joins no box it would mislabel"
 
     def test_a_guest_cannot_lift_a_child_to_the_size_that_opens_the_split(self):
         """A fan of own files of 8 and 7 functions stays closed, whatever a one-function guest beside the 7 adds."""

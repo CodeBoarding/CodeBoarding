@@ -573,11 +573,7 @@ class TestIncrementalOnSplitsBelowTheTop(unittest.TestCase):
         after = graph("csharp", layout(False), [("Pay.API.C.cfg_var", "Pay.API.A.Alpha.M0()")])
         first = ClusteringService(repo_dir=REPO)
         base = first.build_full_hierarchy(analysis_for(before), max_depth=3)
-        analysis = analysis_for(after)
-        analysis.incremental_base_results = analysis_for(before)
-        hierarchy = ClusteringService(repo_dir=REPO).build_incremental_hierarchy(
-            analysis, 3, TreeSpec.from_dict(first.spec.to_dict()), persisted_from(base), REPO, REPO
-        )
+        _, hierarchy = update(first, base, before, after)
         box = next(group for group in hierarchy.groups if group.name == "Pay.API")
         assert box.children is not None
         below = sorted(path for child in box.children.groups for path in child.file_reasons)
@@ -590,29 +586,11 @@ class TestIncrementalOnSplitsBelowTheTop(unittest.TestCase):
     def test_a_new_sub_folder_beside_loose_files_becomes_its_own_part(self):
         """Grpc/ has loose files (Base.cs) beside A/ and B/. They claim their folder only as a
         fallback, so a new Grpc/C/ is a new part, not more loose files."""
-
-        def layout(new: bool) -> dict[str, list[str]]:
-
-            grpc = "Basket.API.Grpc"
-            out = {path: names for path, names in eshop().items() if "Basket.API" not in path}
-            out |= declares("src/Basket.API/Grpc/A/Svc.cs", f"{grpc}.A.Svc") | declares(
-                "src/Basket.API/Grpc/B/Map.cs", f"{grpc}.B.Map"
-            )
-            out |= declares("src/Basket.API/Grpc/Base.cs", f"{grpc}.Base")
-            out |= declares("src/Basket.API/Repositories/Repo.cs", "Basket.API.Repositories.Repo")
-            if new:
-                out |= declares("src/Basket.API/Grpc/C/X.cs", f"{grpc}.C.X") | declares(
-                    "src/Basket.API/Grpc/C/Y.cs", f"{grpc}.C.Y"
-                )
-            return out
-
+        loose, new = {"Grpc/Base.cs": 5}, {"Grpc/C/X.cs": 5, "Grpc/C/Y.cs": 5}
+        before = graph("csharp", basket(**loose), BASKET_EDGES)
+        after = graph("csharp", basket(**loose, **new), BASKET_EDGES)
         first = ClusteringService(repo_dir=REPO)
-        base = first.build_full_hierarchy(analysis_for(graph("csharp", layout(False))), max_depth=3)
-        analysis = analysis_for(graph("csharp", layout(True)))
-        analysis.incremental_base_results = analysis_for(graph("csharp", layout(False)))
-        hierarchy = ClusteringService(repo_dir=REPO).build_incremental_hierarchy(
-            analysis, 3, TreeSpec.from_dict(first.spec.to_dict()), persisted_from(base), REPO, REPO
-        )
+        _, hierarchy = update(first, first.build_full_hierarchy(analysis_for(before), max_depth=3), before, after)
         box = next(group for group in hierarchy.groups if group.name == "Basket.API")
         assert box.children is not None
         grpc_box = next(group for group in box.children.groups if group.name == "Grpc/")

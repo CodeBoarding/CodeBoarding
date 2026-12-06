@@ -82,6 +82,8 @@ class Child:
     """Folders or file keys moved in from a part that is not drawn: owned, but never shaping a split below."""
     fallbacks: tuple[Prefix, ...] = ()
     """Folders whose otherwise unclaimed files come here: the loose files' own folder."""
+    catch_all: bool = False
+    """The part for what nothing explains: the loose files, "Other files", "small files"."""
 
 
 Symbol = tuple[str, str]
@@ -175,7 +177,7 @@ def split_scope(
         reason = f"one part: the {rung} split's second-largest child holds {sizes[1]} functions"
         return ScopeSpec(scope_id, rung=LEAF, leaf_reason=reason)
     spec = ScopeSpec(scope_id, rung=rung)
-    for child in scope.with_guests(groups):
+    for child in scope.with_guests(rung, groups):
         spec.rules.append(
             ComponentRule(
                 spec.next_id(),
@@ -299,15 +301,23 @@ class _Scope:
         """The guest folder or key that claims ``unit``, the longest one."""
         return max((entry for entry in self.entries if unit.key[: len(entry)] == entry), key=len, default=None)
 
-    def with_guests(self, groups: list[Child]) -> list[Child]:
-        """The guests of each guest entry join the child they share the most links with, else the
-        first (heaviest), which records the entry, so the entry's later files follow them."""
+    def with_guests(self, rung: str, groups: list[Child]) -> list[Child]:
+        """The guests of each guest entry join the child they share the most links with, which
+        records the entry, so the entry's later files follow them. Guests with no link join the
+        part for what nothing explains, as a file of the scope's own with no link would: the loose
+        files, "Other files" or "small files", made for them if the split has none."""
         by_entry: dict[Prefix, list[Unit]] = defaultdict(list)
         for unit in self.guests:
             entry = self.entry_of(unit)
             by_entry[entry if entry is not None else unit.key].append(unit)
         for entry, units in sorted(by_entry.items()):
-            child = groups[follow(units, [child.members for child in groups], self.facts.links) or 0]
+            index = follow(units, [child.members for child in groups], self.facts.links)
+            if index is None:
+                index = next((i for i, child in enumerate(groups) if child.catch_all), None)
+            if index is None and rung in (FILES, NAMES):
+                groups.append(Child("small files" if rung == FILES else "Other files", [], catch_all=True))
+                index = len(groups) - 1
+            child = groups[index or 0]
             child.members = child.members + units
             child.guests = tuple(dict.fromkeys((*child.guests, entry)))
         return groups
@@ -367,7 +377,7 @@ class _Scope:
         # the files directly in it and none a later sub-folder brings.
         children = {
             k: (
-                Child(f"files in {k or 'this folder'}", groups[k], fallbacks=tuple(prefixes[k]))
+                Child(f"files in {k or 'this folder'}", groups[k], fallbacks=tuple(prefixes[k]), catch_all=True)
                 if not k or k.endswith("/")
                 else Child(f"{k}/", groups[k], prefixes=tuple(prefixes[k]))
             )
@@ -479,5 +489,11 @@ class _Scope:
         tail = named[-1:] if small_last else []
         ordered = sorted(named[: len(named) - len(tail)], key=lambda g: (-self.weight(g[1]), g[0])) + tail
         return [
-            Child(label, members, prefixes=tuple(dict.fromkeys(u.key for u in members))) for label, members in ordered
+            Child(
+                label,
+                members,
+                prefixes=tuple(dict.fromkeys(u.key for u in members)),
+                catch_all=label in ("Other files", "small files"),
+            )
+            for label, members in ordered
         ]
