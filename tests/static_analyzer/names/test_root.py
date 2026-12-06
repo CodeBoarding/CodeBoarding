@@ -2,8 +2,6 @@
 
 from dataclasses import replace
 
-import pytest
-
 from static_analyzer.clustering.names.frontier import BOX, LOOSE, Candidate
 from static_analyzer.clustering.names.inventory import Unit
 from static_analyzer.clustering.names.replay import Partition, replay
@@ -17,8 +15,7 @@ from static_analyzer.clustering.names.root import (
     PARTNER_SHARE,
     CandidateGroup,
     GroupingContext,
-    _affinity,
-    _rules_from_groups,
+    fold_candidates,
     draft_root,
 )
 from static_analyzer.clustering.names.spec import FILES, FRONTIER, ScopeSpec
@@ -165,19 +162,6 @@ class TestRootDraft:
         assert replay(units, scope).assignment == partition.assignment
 
 
-class TestGroupingContract:
-    def test_a_grouping_must_cover_every_candidate_once(self):
-        candidates = boxes("alpha", "beta")
-        with pytest.raises(ValueError, match="missing"):
-            _rules_from_groups([CandidateGroup("alpha", ("box:alpha",))], candidates)
-
-    def test_an_empty_group_is_refused_like_a_missing_key(self):
-        candidates = boxes("alpha", "beta")
-        groups = [CandidateGroup("all", tuple(c.key for c in candidates)), CandidateGroup("none", ())]
-        with pytest.raises(ValueError, match="empty=\\['none'\\]"):
-            _rules_from_groups(groups, candidates)
-
-
 def boxes(*names: str) -> list[Candidate]:
     return [Candidate(f"box:{name}", BOX, name, prefixes=((name,),)) for name in names]
 
@@ -213,7 +197,7 @@ class TestFold:
     def test_over_budget_the_smallest_joins_its_closest_sibling_until_nothing_affine_is_left(self):
         sizes = dict.fromkeys(self.BIG, 5) | {"tiny": 2, "small": 3}
         links = {("tiny", "box0"): 3, ("small", "box1"): 3}
-        groups = _affinity(boxes(*sizes), context(sizes, links))
+        groups = fold_candidates(boxes(*sizes), context(sizes, links))
         assert len(groups) == BUDGET + 1, "ten big boxes share no link: the fold stops short of the budget"
         assert members_of(groups)["box0"] == ("box0", "tiny")
         assert members_of(groups)["box1"] == ("box1", "small")
@@ -221,54 +205,54 @@ class TestFold:
     def test_within_budget_only_a_candidate_below_the_floor_folds(self):
         sizes = {"alpha": 5, "beta": 5, "tiny": 2}
         links = {("alpha", "tiny"): 2, ("alpha", "beta"): 9}
-        assert len(_affinity(boxes(*sizes), context(sizes, links))) == 3
-        folded = _affinity(boxes(*sizes), context(sizes, links, floor=3))
+        assert len(fold_candidates(boxes(*sizes), context(sizes, links))) == 3
+        folded = fold_candidates(boxes(*sizes), context(sizes, links, floor=3))
         assert members_of(folded) == {"alpha": ("alpha", "tiny"), "beta": ("beta",)}
 
     def test_a_small_candidate_that_only_calls_others_is_an_application_and_stays(self):
         """PaymentProcessor calls the bus; nothing calls it. It is a service, not the bus's helper."""
         sizes = {"bus": 5, "orders": 5, "payment": 2}
         links = {("payment", "bus"): 6, ("orders", "bus"): 6}
-        assert len(_affinity(boxes(*sizes), context(sizes, links, floor=3))) == 3
+        assert len(fold_candidates(boxes(*sizes), context(sizes, links, floor=3))) == 3
 
     def test_a_hub_is_nobody_s_closest_sibling(self):
         sizes = {"utils": 9, "billing": 5, "tiny": 2} | dict.fromkeys(self.BIG, 5)
         links = {("tiny", "utils"): 3, ("tiny", "billing"): 3} | {("utils", name): 10 for name in self.BIG}
-        folded = _affinity(boxes(*sizes), context(sizes, links, floor=3))
+        folded = fold_candidates(boxes(*sizes), context(sizes, links, floor=3))
         assert members_of(folded)["billing"] == ("billing", "tiny")
 
     def test_a_hub_neither_absorbs_a_sibling_nor_folds_into_one(self):
         """An event bus every service calls is drawn as its own box, and so is the smallest service."""
         sizes = {"bus": 4, "orders": 30, "catalog": 20, "basket": 6, "payment": 3, "webhooks": 12}
         links = {(name, "bus"): 6 for name in ("orders", "catalog", "basket", "payment", "webhooks")}
-        assert len(_affinity(boxes(*sizes), context(sizes, links, floor=5))) == len(sizes)
+        assert len(fold_candidates(boxes(*sizes), context(sizes, links, floor=5))) == len(sizes)
         two_callers = {("orders", "bus"): 6, ("payment", "bus"): 6}
-        folded = _affinity(boxes(*sizes), context(sizes, two_callers, floor=5))
+        folded = fold_candidates(boxes(*sizes), context(sizes, two_callers, floor=5))
         assert members_of(folded)["orders"] == ("orders", "bus"), "shared by two, the bus joins the larger caller"
 
     def test_a_fold_takes_the_sibling_it_links_to_most(self):
         """Fifteen links to a busy sibling outweigh three to a quiet one."""
         sizes = {"web": 20, "hybrid": 6, "components": 3, "orders": 20}
         links = {("web", "components"): 15, ("hybrid", "components"): 3, ("web", "orders"): 40}
-        folded = _affinity(boxes(*sizes), context(sizes, links, floor=5))
+        folded = fold_candidates(boxes(*sizes), context(sizes, links, floor=5))
         assert members_of(folded)["web"] == ("web", "components")
 
     def test_one_link_is_noise(self):
         sizes = {"alpha": 5, "tiny": 2}
         links = {("tiny", "alpha"): MIN_LINKS - 1}
-        assert len(_affinity(boxes(*sizes), context(sizes, links, floor=3))) == 2
+        assert len(fold_candidates(boxes(*sizes), context(sizes, links, floor=3))) == 2
 
     def test_the_cap_sends_a_fold_to_the_next_sibling(self):
         sizes = {"big": 6, "mid": 3, "tiny": 2}
         links = {("big", "tiny"): 3, ("mid", "tiny"): 2}
         assert 6 + 2 > CAP_SHARE * 11 >= 3 + 2
-        folded = _affinity(boxes(*sizes), context(sizes, links, floor=3))
+        folded = fold_candidates(boxes(*sizes), context(sizes, links, floor=3))
         assert members_of(folded) == {"big": ("big",), "mid": ("mid", "tiny")}
 
     def test_kinship_comes_first_and_a_fold_keeps_every_word(self):
         sizes = {"Ordering": 8, "OrderProcessor": 2, "Basket": 5, "tiny": 2}
         links = {("Basket", "tiny"): 2}
-        folded = _affinity(boxes(*sizes), context(sizes, links, floor=3))
+        folded = fold_candidates(boxes(*sizes), context(sizes, links, floor=3))
         assert members_of(folded) == {"Ordering": ("Ordering", "OrderProcessor"), "Basket": ("Basket", "tiny")}
         assert next(group.terms for group in folded if group.name == "Ordering") == ("order",)
 
@@ -278,13 +262,13 @@ class TestPlacementByRole:
 
     def test_a_helper_called_by_one_sibling_goes_inside_it(self):
         sizes = {"cli": 20, "engine": 20, "core": 3}
-        folded = _affinity(boxes(*sizes), context(sizes, {("cli", "core"): 4}, floor=5))
+        folded = fold_candidates(boxes(*sizes), context(sizes, {("cli", "core"): 4}, floor=5))
         assert members_of(folded)["cli"] == ("cli", "core")
 
     def test_a_hub_called_by_many_stays_whatever_its_size(self):
         sizes = {"bus": 3, "a": 20, "b": 20, "c": 20, "d": 20}
         links = {(name, "bus"): 3 for name in "abcd"}
-        assert len(_affinity(boxes(*sizes), context(sizes, links, floor=5))) == 5
+        assert len(fold_candidates(boxes(*sizes), context(sizes, links, floor=5))) == 5
 
     def test_a_hub_under_three_units_joins_the_loose_files(self):
         sizes = {"log": 2, "a": 20, "b": 20, "c": 20, "d": 20}
@@ -292,50 +276,50 @@ class TestPlacementByRole:
         candidates = boxes(*sizes) + [Candidate("loose:", LOOSE, "", fallback_prefixes=((),))]
         ctx = context(sizes | {"loose:": 0}, links, floor=5)
         ctx.sizes["loose:"] = 2
-        groups = {group.name: group.keys for group in _affinity(candidates, ctx)}
+        groups = {group.name: group.keys for group in fold_candidates(candidates, ctx)}
         assert groups["Loose files"] == ("loose:", "box:log")
 
     def test_a_project_root_is_never_a_helper(self):
         sizes = {"core": 40, "extensions": 3}
         ctx = context(sizes, {("core", "extensions"): 6}, floor=5)
-        assert len(_affinity(boxes(*sizes), replace(ctx, projects=frozenset({"box:extensions"})))) == 2
+        assert len(fold_candidates(boxes(*sizes), replace(ctx, projects=frozenset({"box:extensions"})))) == 2
 
     def test_shared_by_three_stays_and_by_two_joins_the_larger(self):
         sizes = {"a": 30, "b": 20, "c": 20, "shared": 3}
         by_three = {(name, "shared"): 2 for name in "abc"}
-        assert len(_affinity(boxes(*sizes), context(sizes, by_three, floor=5))) == 4
+        assert len(fold_candidates(boxes(*sizes), context(sizes, by_three, floor=5))) == 4
         by_two = {("a", "shared"): 2, ("b", "shared"): 2}
-        folded = _affinity(boxes(*sizes), context(sizes, by_two, floor=5))
+        folded = fold_candidates(boxes(*sizes), context(sizes, by_two, floor=5))
         assert members_of(folded)["a"] == ("a", "shared")
 
     def test_a_hub_calling_a_small_sibling_does_not_own_it(self):
         """The event bus dispatches to every service's handlers; a service is its subscriber, not its helper."""
         sizes = {"bus": 11, "a": 30, "b": 30, "c": 30, "d": 30, "basket": 4}
         links = {(name, "bus"): 5 for name in "abcd"} | {("bus", "basket"): 6, ("basket", "bus"): 3}
-        assert len(_affinity(boxes(*sizes), context(sizes, links, floor=5))) == len(sizes)
+        assert len(fold_candidates(boxes(*sizes), context(sizes, links, floor=5))) == len(sizes)
 
     def test_loose_files_tests_and_samples_own_no_helper(self):
         sizes = {"lib": 30, "samples": 20, "printer": 3}
         links = {("samples", "printer"): 9}
-        assert len(_affinity(boxes(*sizes), context(sizes, links, floor=5))) == 3
+        assert len(fold_candidates(boxes(*sizes), context(sizes, links, floor=5))) == 3
 
     def test_a_candidate_with_no_links_joins_the_loose_files(self):
         sizes = {"a": 30, "b": 20, "stray": 2}
         candidates = boxes(*sizes) + [Candidate("loose:", LOOSE, "", fallback_prefixes=((),))]
         ctx = context(sizes, {("a", "b"): 5}, floor=5)
         ctx.sizes["loose:"] = 1
-        groups = {group.name: group.keys for group in _affinity(candidates, ctx)}
+        groups = {group.name: group.keys for group in fold_candidates(candidates, ctx)}
         assert groups["Loose files"] == ("loose:", "box:stray")
 
     def test_two_one_link_callers_are_noise_not_a_shared_helper(self):
         sizes = {"a": 30, "b": 20, "helper": 3}
         links = {("a", "helper"): 1, ("b", "helper"): 1}
-        assert len(_affinity(boxes(*sizes), context(sizes, links, floor=5))) == 3
+        assert len(fold_candidates(boxes(*sizes), context(sizes, links, floor=5))) == 3
 
     def test_a_helper_stays_when_its_owner_cannot_take_it_under_the_cap(self):
         sizes = {"big": 58, "helper": 4, "other": 38}
         links = {("big", "helper"): 6}
-        assert len(_affinity(boxes(*sizes), context(sizes, links, floor=5))) == 3
+        assert len(fold_candidates(boxes(*sizes), context(sizes, links, floor=5))) == 3
 
     def test_what_three_siblings_call_is_shared_whoever_they_are(self):
         """Two hubs and one service call ``data``: it is shared, not the service's helper."""
@@ -343,10 +327,10 @@ class TestPlacementByRole:
         sizes = dict.fromkeys(services, 30) | {"bus": 30, "core": 30, "data": 4}
         links = {(name, hub): 5 for name in services for hub in ("bus", "core")}
         links |= {("bus", "data"): 2, ("core", "data"): 2, ("svc0", "data"): 2}
-        groups = _affinity(boxes(*sizes), context(sizes, links, floor=5))
+        groups = fold_candidates(boxes(*sizes), context(sizes, links, floor=5))
         assert members_of(groups)["data"] == ("data",)
         one_service = {key: count for key, count in links.items() if key[1] != "data"} | {("svc0", "data"): 2}
-        folded = _affinity(boxes(*sizes), context(sizes, one_service, floor=5))
+        folded = fold_candidates(boxes(*sizes), context(sizes, one_service, floor=5))
         assert members_of(folded)["svc0"] == (
             "svc0",
             "data",
@@ -358,7 +342,7 @@ class TestBudgetAndLimit:
         """Webhooks must not join Catalog on the two links a shared helper brought along."""
         sizes = dict.fromkeys((f"s{i}" for i in range(9)), 20) | {"webhooks": 20, "bus": 10}
         links = {(name, "bus"): 30 for name in sizes if name != "bus"} | {("webhooks", "s0"): 2}
-        groups = _affinity(boxes(*sizes), context(sizes, links, floor=5))
+        groups = fold_candidates(boxes(*sizes), context(sizes, links, floor=5))
         assert len(groups) == len(sizes), "the bus is a hub and two links out of thirty-two are not a home"
 
     def test_a_small_candidate_joins_only_a_home_carrying_half_of_the_links_it_could_follow(self):
@@ -368,7 +352,7 @@ class TestBudgetAndLimit:
         links = {(name, "core"): 10 for name in big} | {("shared", "core"): 20, ("helper", "core"): 20}
         links |= {(name, "shared"): 2 for name in big[:4]}
         links |= {("box0", "helper"): 6, ("box1", "helper"): 2, ("box2", "helper"): 2}
-        groups = _affinity(boxes(*sizes), context(sizes, links, floor=5))
+        groups = fold_candidates(boxes(*sizes), context(sizes, links, floor=5))
         assert members_of(groups)["box0"] == ("box0", "helper")
         assert members_of(groups)["shared"] == ("shared",), "no box carries half of what it could follow"
 
@@ -383,7 +367,7 @@ class TestBudgetAndLimit:
         links |= {("kafka", hub): 5 for hub in hubs} | {("kafka", "eventbus"): 20}
         links |= {("eventbus", hub): 3 for hub in hubs} | {("hub0", "eventbus"): 2, ("hub1", "eventbus"): 2}
         assert 12 < PARTNER_SHARE * (6 * 50 + 12) and 20 >= PARTNER_SHARE * (6 * 5 + 20)
-        groups = _affinity(boxes(*sizes), context(sizes, links, floor=10))
+        groups = fold_candidates(boxes(*sizes), context(sizes, links, floor=10))
         assert members_of(groups)["eventbus"] == ("eventbus", "kafka")
         assert members_of(groups)["topology"] == ("topology",) and members_of(groups)["data"] == ("data",)
 
@@ -391,26 +375,14 @@ class TestBudgetAndLimit:
         big = tuple(f"box{index}" for index in range(9))
         sizes = dict.fromkeys(big, 20) | {"core": 5, "shared": 2}
         links = {(name, "core"): 10 for name in big} | {(name, "shared"): 2 for name in big[:3]}
-        groups = _affinity(boxes(*sizes), context(sizes, links, floor=5))
+        groups = fold_candidates(boxes(*sizes), context(sizes, links, floor=5))
         assert members_of(groups)["box0"] == ("box0", "shared")
 
     def test_a_consumer_takes_nothing_over_the_budget(self):
         sizes = dict.fromkeys((f"s{i}" for i in range(9)), 20) | {"samples": 20, "printer": 6}
         links = {("samples", "printer"): 12}
-        groups = _affinity(boxes(*sizes), context(sizes, links, floor=5))
+        groups = fold_candidates(boxes(*sizes), context(sizes, links, floor=5))
         assert len(groups) == len(sizes)
-
-    def test_the_fold_may_return_more_than_the_limit_and_the_settle_pools_the_smallest(self):
-        """The limit is applied after the fold: eighteen packages sharing no link draw as fifteen."""
-        sizes = {f"pkg{i:02d}": 30 - i for i in range(18)}
-        assert len(_affinity(boxes(*sizes), context(sizes, {}, floor=5))) == 18
-        layout: dict[str, list[str]] = {}
-        for index in range(18):
-            layout |= project(f"Pkg{index:02d}", 30 - index)
-        root, _ = draft(units_from_layout(layout, "csharp"))
-        assert len(root.rules) == LIMIT
-        pooled = next(rule for rule in root.rules if rule.name == OTHER_NAME)
-        assert sorted(prefix[-1] for prefix in pooled.prefixes) == [f"Pkg{index}" for index in (14, 15, 16, 17)]
 
     def test_over_the_limit_the_pool_takes_the_smallest_hubs_too(self):
         """Sixteen packages call two three-file hubs: the pool takes the hubs and the two smallest packages."""

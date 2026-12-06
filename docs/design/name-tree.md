@@ -19,15 +19,20 @@ and replayed on every later run, so an unchanged file never moves.
   and its **key** (position plus file name).
 - **Output.** A `TreeSpec` (`spec.py`), persisted in `analysis.json` metadata as
   `tree_spec`: per scope, ordered `ComponentRule`s, or no rules and a `leaf_reason`.
-  A rule owns position prefixes, or keys in a keyed scope (`KEYED_RUNGS`), plus at the top
-  level words and a fallback prefix.
+  A rule owns folder prefixes, or file keys in a keyed scope (`KEYED_RUNGS`); its **guests**
+  (folders, or keys of files in a folder that holds other parts, moved in from a part that is
+  not drawn); at the top level, words; and fallback prefixes (the loose files' folder).
 - **The one function.** `replay(units, scope) -> Partition` (`replay.py`) assigns every unit
-  to one rule: the longest matching prefix, then (top level only) a head-noun-weighted vote
-  over the words the rules own, then the longest matching fallback prefix. What no rule
-  claims is unplaced and gets a loose-files rule. Drafting, incremental runs and partial
-  runs all go through it.
+  to one rule: the longest prefix or guest key matching the unit's key, then (top level only)
+  a head-noun-weighted vote over the words the rules own, then the longest fallback prefix
+  matching its folder. An update gives what no rule claims a loose-files rule. Drafting,
+  incremental runs and partial runs all go through it, and nothing else places a file.
 - **Invariants.** A unit's box depends only on its own names and the rules. The graph
-  weighs splits and draws arrows; it never places a file at replay time.
+  weighs splits and draws arrows; it never places a file at replay time. Whether a part
+  draws something is judged once, when its scope is drafted (`fold_undrawn`): a part
+  whose files declare no function, method or class is folded into the part it links to, its
+  folders (or its files' keys) that part's guests. A rule claims only what it owns: a folder that holds other
+  parts' folders (the loose files') is a fallback, never a prefix.
 
 ## 3. The top level (`root.py`, `frontier.py`)
 
@@ -71,10 +76,12 @@ classes, interfaces, records and enums as well as its functions.
 
 **A part that would draw nothing.** A child whose files declare no function, method or class
 (a `Program.cs` of top-level statements, a folder of constants) is not a component of its
-own: when the scope is read, its files join the drawn sibling they link to most, else the
-first, and go down with it. No file of a box goes missing one level below. Such a part never
-makes a split on its own: a folder split needs two parts that draw something, and a split an
-update leaves with fewer closes, so no box opens into a single child that repeats it.
+own. When the scope is drafted, its folders (or, for files in a folder that holds other
+parts, their keys) become guests of the drawn sibling it links to most, else the first
+(`fold_undrawn`); a split left
+with one part is a leaf. The stored rules then place those files on every later run, partial
+runs included, so no file of a box goes missing one level below. A part that stops declaring
+anything after an update keeps its rule and its files until the next full run.
 
 **What a link is.** Wherever a file follows its links above, a link is a recorded edge
 between two files' symbols: a call, an inheritance or a type reference, counted in either
@@ -90,12 +97,15 @@ languages' symbols of one name never meet. The lift still counts calls inside on
 no split of whole files can cut, so it passes most splits; computing it over cross-file edges
 and refitting the thresholds is open.
 
-**Guests.** A folder split moves a tiny folder's file into the sibling it links to most; one
-level down, and at every level below, that file is a guest. Guests never shape a split: the
-split is chosen and its sizes checked over the scope's own files, then each guest folder joins the child it shares
-the most links with (the first, heaviest, child without any) and the child's rule records it.
-A scope finds its guests from the stored spec: at the nearest folder split above it, a unit is
-at home in the rule whose own folder (its first prefix) is the longest one holding it.
+**Guests.** A folder split moves a tiny folder into the sibling it links to most, and a drafted
+scope moves a part that draws nothing the same way. The receiving rule records the folder as a
+guest (or, for files in a folder that holds other parts, their keys, so no guest ever claims an
+ancestor folder), and the folder's later files follow it. One level down, and at every level
+below, a guest stays a guest: the split is chosen and its sizes checked over the scope's own
+files, then the files of each guest entry join the child they share the most links with (the
+first, heaviest, child without any), whose rule records the entry. Guests are read from the
+scope's own rule, never inferred, so a guest from the parent folder never widens the folder its
+host splits.
 
 **Never below a file.** A box is a file or a group of whole files. Leaf clusters, component
 ownership and incremental updates all work per file, so a split inside one file (by its
@@ -109,13 +119,15 @@ it, and the scope below each component, so `expandable` is a recorded decision. 
 cap bounds what is materialised, never what a split may do.
 
 **Incremental run.** The stored spec is replayed over the live graph. In a split of folders
-(and at the top level) a group of two or more new files leaving every prefix a rule owns
-becomes a new rule with a fresh id, and a lone new file goes to the loose files. In a split
-that owns files (names, calls, one box per file) a new file no key claims joins the named
-child it shares the most links with, whose rule records its key, or else the loose files; the
-loose files' fallback never keeps a later new file from its links. A rule that claims
-nothing is retired with the scopes below it; a scope the baseline never reached is drafted
-now.
+(and at the top level) a group of two or more new files in a folder the baseline did not have,
+at least one of which declares something, becomes a new rule with a fresh id; files in a
+folder the baseline had stay where its rules or fallbacks put them, so no unchanged file
+moves. In a split that owns files (names, calls, one box per file) a new file no key claims
+joins the named child it shares the most links with, whose rule records its key, or else the
+loose files; the loose files' fallback never keeps a later new file from its links. Whatever
+no rule claims, on an update or when a box the update never reached is expanded later, gets
+a loose-files rule: no file is dropped. A rule that claims nothing is retired with the scopes
+below it; a scope the baseline never reached is drafted now, its guests those its rule names.
 
 **A split left with one part closes.** Whenever a scope is read (an update, an expand on
 demand, or a parent checking whether a child opens, at the depth cap too), a split that now
@@ -146,7 +158,7 @@ the first fails the test (10 to 13), and the children test instead of the 80% st
 The top level was kept as it was; drawing it with `split.py` too was measured (more boxes,
 each inside one of today's) and left for a later decision.
 
-Folders without the size check (4 Dec 2026, 45 repositories). It opens 753 boxes the size check
+Folders without the size check (4 Dec 2026, 45 repositories). It opens 753 boxes (752 as implemented) the size check
 kept closed (33 at level 1, 187 at 2, 318 at 3, 215 at 4), mostly into two or three folders;
 6 get more than 15 children. Box by box, blind judges preferred the folder split to the closed
 box 29 to 16 (4 ties), 19 to 4 on boxes of 10 files or more, and 15 to 0 where it shows three or

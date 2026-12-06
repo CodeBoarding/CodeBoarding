@@ -6,8 +6,9 @@ authors chose, and the one a reader reshapes by moving code. Any other split is 
 at least two of its children hold ``PART_FUNCTIONS`` functions; otherwise the component stays
 closed, as does a component no split holds for.
 
-Files a folder split moved in from tiny sibling folders (guests) never shape a split: it is drawn
-over the component's own files, then each guest folder follows its links into a child. A box is
+Files moved in from a part that is not drawn (a tiny sibling folder, files that declare nothing)
+are guests and never shape a split: it is drawn over the component's own files, then the guests
+of each folder follow their links into a child. A box is
 always a file or a group of whole files, because clusters, ownership and incremental updates all
 work per file. Every split is written as rules that ``replay`` places files by, so a later run
 moves no unchanged file.
@@ -17,7 +18,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import networkx as nx
@@ -27,6 +28,7 @@ from infra.clustering_ids import ScopeId
 from static_analyzer.cfg import CallGraph
 from static_analyzer.cfg.edge import EdgeKind
 from static_analyzer.clustering.names.inventory import Unit, common_prefix
+from static_analyzer.clustering.names.replay import replay
 from static_analyzer.clustering.names.spec import (
     CALLS,
     FILES,
@@ -36,6 +38,7 @@ from static_analyzer.clustering.names.spec import (
     ComponentRule,
     Prefix,
     ScopeSpec,
+    is_root,
 )
 from static_analyzer.clustering.names.tokens import ROLE_WORDS, stem, tokenize
 from static_analyzer.config import CALLABLE_TYPES, CLASS_TYPES
@@ -66,8 +69,20 @@ CALLS_COVER = 0.75
 """Share of the functions the name families or call groups must hold: what they leave over is a
 grab bag."""
 
-Group = tuple[str, list[Unit], tuple[Prefix, ...]]
-"""A child: its label, its units and the prefixes (folders, or file keys in a keyed rung) that claim them."""
+
+@dataclass
+class Child:
+    """A child of a split and what its rule will claim."""
+
+    label: str
+    members: list[Unit]
+    prefixes: tuple[Prefix, ...] = ()
+    """Folders, or file keys in a keyed rung, the child owns."""
+    guests: tuple[Prefix, ...] = ()
+    """Folders or file keys moved in from a part that is not drawn: owned, but never shaping a split below."""
+    fallbacks: tuple[Prefix, ...] = ()
+    """Folders whose otherwise unclaimed files come here: the loose files' own folder."""
+
 
 Symbol = tuple[str, str]
 """``(language, qualified name)``: a name is unique within one language's graph only."""
@@ -138,30 +153,83 @@ def follow(
     return best
 
 
-def split_scope(scope_id: ScopeId, units: Iterable[Unit], facts: Facts, guests: tuple[Prefix, ...] = ()) -> ScopeSpec:
-    """The rules of one component below the top level. ``guests`` are the folders of the files a
-    folder split above moved in from tiny siblings: they follow their links, never shape a split."""
+def split_scope(
+    scope_id: ScopeId,
+    units: Iterable[Unit],
+    facts: Facts,
+    guests: tuple[Prefix, ...] = (),
+) -> ScopeSpec:
+    """The rules of one component below the top level. ``guests`` are its own rule's: the folders or
+    file keys moved in from parts that are not drawn, whose files follow their links and never
+    shape a split."""
     scope = _Scope(units, facts, guests)
     picked = scope.choose()
     if picked is None:
-        reason = "one file" if len(scope.units) == 1 else "no split has evidence"
+        reason = "no split has evidence"
+        if len(scope.units) == 1:
+            reason = f"one file of its own and {len(scope.guests)} moved in" if scope.guests else "one file"
         return ScopeSpec(scope_id, rung=LEAF, leaf_reason=reason)
     rung, groups = picked
-    sizes = sorted((scope.weight(members) for _, members, _ in groups), reverse=True)
+    sizes = sorted((scope.weight(child.members) for child in groups), reverse=True)
     if rung != FOLDERS and sizes[1] < PART_FUNCTIONS:
         reason = f"one part: the {rung} split's second-largest child holds {sizes[1]} functions"
         return ScopeSpec(scope_id, rung=LEAF, leaf_reason=reason)
-    groups = scope.with_guests(rung, groups)
     spec = ScopeSpec(scope_id, rung=rung)
-    for label, _, prefixes in groups:
-        spec.rules.append(ComponentRule(spec.next_id(), label, prefixes=prefixes, origin=rung))
+    for child in scope.with_guests(groups):
+        spec.rules.append(
+            ComponentRule(
+                spec.next_id(),
+                child.label,
+                prefixes=child.prefixes,
+                guests=child.guests,
+                fallback_prefixes=child.fallbacks,
+                origin=rung,
+            )
+        )
     return spec
+
+
+def fold_undrawn(scope: ScopeSpec, units: Iterable[Unit], facts: Facts) -> ScopeSpec:
+    """The scope with each part whose files declare no function, method or class (a Program.cs of
+    top-level statements, a folder of constants) folded into the drawn part its files link to
+    most, else the first: its folders (or, for files that sit in a folder holding other parts,
+    their keys) become that part's guests, so the stored rules alone place every file where it is
+    drawn and none shapes the split below. A split left with one part is a leaf."""
+    if scope.is_leaf:
+        return scope
+    partition = replay(units, scope)
+    members = {rule.component_id: partition.members.get(rule.component_id, []) for rule in scope.rules}
+    drawn = [rule for rule in scope.rules if any(unit.unit_id in facts.drawn for unit in members[rule.component_id])]
+    undrawn = [rule for rule in scope.rules if rule not in drawn and members[rule.component_id]]
+    if not drawn or not undrawn:
+        return scope
+    hosts = {rule.component_id: rule for rule in drawn}
+    for rule in undrawn:
+        files = members[rule.component_id]
+        found = follow(files, [members[host.component_id] for host in drawn], facts.links)
+        host = hosts[drawn[found if found is not None else 0].component_id]
+        members[host.component_id] = members[host.component_id] + files
+        claims = (*rule.prefixes, *rule.guests)
+        loose = [unit.key for unit in files if not any(unit.key[: len(claim)] == claim for claim in claims)]
+        hosts[host.component_id] = replace(
+            host,
+            guests=tuple(dict.fromkeys((*host.guests, *claims, *loose))),
+            fallback_prefixes=tuple(dict.fromkeys((*host.fallback_prefixes, *rule.fallback_prefixes))),
+            terms=tuple(dict.fromkeys((*host.terms, *rule.terms))),
+        )
+    if not is_root(scope.scope_id) and len(drawn) < 2:
+        return ScopeSpec(scope.scope_id, rung=LEAF, leaf_reason="one part draws something")
+    kept = [
+        hosts[rule.component_id] if rule.component_id in hosts else rule for rule in scope.rules if rule not in undrawn
+    ]
+    return replace(scope, rules=kept)
 
 
 class _Scope:
     def __init__(self, units: Iterable[Unit], facts: Facts, guests: tuple[Prefix, ...]):
         ordered = sorted(units, key=lambda unit: unit.unit_id)
-        moved = [unit for unit in ordered if any(unit.position[: len(p)] == p for p in guests)]
+        self.entries = guests
+        moved = [unit for unit in ordered if self.entry_of(unit) is not None]
         own = [unit for unit in ordered if unit not in moved]
         # A component made only of guests has no files of its own to keep them out of.
         self.units, self.guests = (own, moved) if own else (moved, [])
@@ -189,11 +257,11 @@ class _Scope:
         cross = sum(1 for a, b in inside if assign[a] != assign[b]) / len(inside)
         return round(1 - cross / expected, 3)
 
-    def by_file(self, groups: list[Group]) -> dict[Symbol, int]:
-        index = {unit.unit_id: i for i, (_, members, _) in enumerate(groups) for unit in members}
+    def by_file(self, groups: list[Child]) -> dict[Symbol, int]:
+        index = {unit.unit_id: i for i, child in enumerate(groups) for unit in child.members}
         return {symbol: index[file] for symbol in self.symbols if (file := self.facts.file_of.get(symbol)) in index}
 
-    def choose(self) -> tuple[str, list[Group]] | None:
+    def choose(self) -> tuple[str, list[Child]] | None:
         """The first split the evidence supports, in a fixed order with fixed thresholds."""
         if len(self.units) < 2:
             return None
@@ -227,22 +295,24 @@ class _Scope:
         fan = self.fan()
         return (FILES, fan) if fan else None
 
-    def with_guests(self, rung: str, groups: list[Group]) -> list[Group]:
-        """Each guest folder joins the child it shares the most links with, else the first (heaviest)."""
-        if not self.guests:
-            return groups
-        out = [(label, list(members), list(prefixes)) for label, members, prefixes in groups]
-        by_folder: dict[Prefix, list[Unit]] = defaultdict(list)
-        for unit in self.guests:
-            by_folder[unit.position].append(unit)
-        for folder, units in sorted(by_folder.items()):
-            index = follow(units, [members for _, members, _ in out], self.facts.links) or 0
-            _, members, prefixes = out[index]
-            members.extend(units)
-            prefixes.extend([folder] if rung == FOLDERS else [unit.key for unit in units])
-        return [(label, members, tuple(dict.fromkeys(prefixes))) for label, members, prefixes in out]
+    def entry_of(self, unit: Unit) -> Prefix | None:
+        """The guest folder or key that claims ``unit``, the longest one."""
+        return max((entry for entry in self.entries if unit.key[: len(entry)] == entry), key=len, default=None)
 
-    def folders(self) -> list[Group] | None:
+    def with_guests(self, groups: list[Child]) -> list[Child]:
+        """The guests of each guest entry join the child they share the most links with, else the
+        first (heaviest), which records the entry, so the entry's later files follow them."""
+        by_entry: dict[Prefix, list[Unit]] = defaultdict(list)
+        for unit in self.guests:
+            entry = self.entry_of(unit)
+            by_entry[entry if entry is not None else unit.key].append(unit)
+        for entry, units in sorted(by_entry.items()):
+            child = groups[follow(units, [child.members for child in groups], self.facts.links) or 0]
+            child.members = child.members + units
+            child.guests = tuple(dict.fromkeys((*child.guests, entry)))
+        return groups
+
+    def folders(self) -> list[Child] | None:
         """The sub-folders below the folder the files share, a dominant one opened in place."""
         files = self.units
         total = self.declared(files)
@@ -293,19 +363,31 @@ class _Scope:
             # no split of it: the files may still split another way.
             return None
         loose = next((k for k in hosts if not k or k.endswith("/")), None)
+        # The loose files' folder holds every sibling folder: it is only their fallback, so it claims
+        # the files directly in it and none a later sub-folder brings.
+        children = {
+            k: (
+                Child(f"files in {k or 'this folder'}", groups[k], fallbacks=tuple(prefixes[k]))
+                if not k or k.endswith("/")
+                else Child(f"{k}/", groups[k], prefixes=tuple(prefixes[k]))
+            )
+            for k in keys
+        }
         for k in tiny:
             index = follow(groups[k], [groups[h] for h in hosts], self.facts.links)
             target = hosts[index] if index is not None else loose
-            if target is not None:
-                groups[target].extend(groups.pop(k))
-                prefixes[target].extend(prefixes.pop(k))
-        named: list[Group] = []
-        for key, members in groups.items():
-            label = f"{key}/" if key and not key.endswith("/") else f"files in {key or 'this folder'}"
-            named.append((label, sorted(members, key=lambda unit: unit.unit_id), tuple(prefixes[key])))
-        return sorted(named, key=lambda g: (-self.weight(g[1]), g[0]))
+            if target is None:
+                continue
+            # A tiny folder's file is a guest of the sibling it links to, which also takes the
+            # folder's later files; it never shapes that sibling's split.
+            host, tiny_child = children[target], children.pop(k)
+            host.members = host.members + tiny_child.members
+            host.guests = (*host.guests, *tiny_child.prefixes)
+        for child in children.values():
+            child.members = sorted(child.members, key=lambda unit: unit.unit_id)
+        return sorted(children.values(), key=lambda child: (-self.weight(child.members), child.label))
 
-    def names(self, which: str) -> tuple[list[Group], float, bool] | None:
+    def names(self, which: str) -> tuple[list[Child], float, bool] | None:
         """Families sharing a file name's first non-role word (``feature``) or last word (``role``):
         the children, the share of the functions they hold, and whether the heaviest child is a
         family on a word of the folder the files share."""
@@ -344,9 +426,9 @@ class _Scope:
         children = self._keyed(named)
         base = common_prefix(self.units)
         folder = {stem(w) for w in tokenize(base[-1])} if base else set()
-        return children, covered, word_of.get(children[0][0]) in folder
+        return children, covered, word_of.get(children[0].label) in folder
 
-    def calls(self) -> list[Group] | None:
+    def calls(self) -> list[Child] | None:
         """Communities of the files' links (Louvain, seed 0) that hold most of the functions."""
         files = {unit.unit_id: unit for unit in self.units}
         graph = nx.Graph()
@@ -372,7 +454,7 @@ class _Scope:
         named.extend((files[file].key[-1], [files[file]]) for file in sorted(lone))
         return self._keyed(named)
 
-    def fan(self) -> list[Group] | None:
+    def fan(self) -> list[Child] | None:
         """One box per file; a file with almost nothing in it joins the file it is linked to most."""
         big = [unit for unit in self.units if self.facts.functions.get(unit.unit_id, 0) > TINY]
         if len(big) < 2:
@@ -392,8 +474,10 @@ class _Scope:
             named.append(("small files", small))
         return self._keyed(named, small_last=bool(small))
 
-    def _keyed(self, named: list[tuple[str, list[Unit]]], small_last: bool = False) -> list[Group]:
+    def _keyed(self, named: list[tuple[str, list[Unit]]], small_last: bool = False) -> list[Child]:
         """Heaviest first (a fan's small files last); each child claims its units by their keys."""
         tail = named[-1:] if small_last else []
         ordered = sorted(named[: len(named) - len(tail)], key=lambda g: (-self.weight(g[1]), g[0])) + tail
-        return [(label, members, tuple(dict.fromkeys(u.key for u in members))) for label, members in ordered]
+        return [
+            Child(label, members, prefixes=tuple(dict.fromkeys(u.key for u in members))) for label, members in ordered
+        ]

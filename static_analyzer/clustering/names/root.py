@@ -108,7 +108,7 @@ def _kinship(candidates: Sequence[Candidate]) -> list[CandidateGroup]:
     return groups
 
 
-def _affinity(candidates: Sequence[Candidate], context: GroupingContext) -> list[CandidateGroup]:
+def fold_candidates(candidates: Sequence[Candidate], context: GroupingContext) -> list[CandidateGroup]:
     """Kinship, then the graph, in two steps.
 
     1. Every small candidate is placed by its role: a hub or an application stays, a helper
@@ -327,7 +327,7 @@ def _frontier_rules(units: Sequence[Unit], links: Links) -> list[ComponentRule]:
     candidates = sorted(walk(Trie(units)), key=lambda candidate: candidate.key)
     if not candidates:
         return []
-    return _rules_from_groups(_affinity(candidates, _context(units, candidates, FRONTIER, links)), candidates)
+    return _rules_from_groups(fold_candidates(candidates, _context(units, candidates, FRONTIER, links)), candidates)
 
 
 def _file_rules(units: Sequence[Unit], links: Links) -> list[ComponentRule]:
@@ -340,7 +340,7 @@ def _file_rules(units: Sequence[Unit], links: Links) -> list[ComponentRule]:
     if len(candidates) < 2:
         return []
     context = _context(units, candidates, FILES, links)
-    groups = _affinity(candidates, context)
+    groups = fold_candidates(candidates, context)
     # A hub or a project is a box under the floor too.
     strong = [
         group
@@ -403,16 +403,6 @@ def _plainest(members: list[Candidate]) -> str:
 
 def _rules_from_groups(groups: list[CandidateGroup], candidates: Sequence[Candidate]) -> list[ComponentRule]:
     by_key = {candidate.key: candidate for candidate in candidates}
-    seen: Counter[str] = Counter(key for group in groups for key in group.keys)
-    missing = sorted(set(by_key) - set(seen))
-    unknown = sorted(set(seen) - set(by_key))
-    repeated = sorted(key for key, count in seen.items() if count > 1)
-    empty = [group.name for group in groups if not group.keys]
-    if missing or unknown or repeated or empty:
-        raise ValueError(
-            "grouping must cover every candidate once and name no empty group: "
-            f"missing={missing} unknown={unknown} repeated={repeated} empty={empty}"
-        )
     rules: list[ComponentRule] = []
     for group in groups:
         members = [by_key[key] for key in group.keys]

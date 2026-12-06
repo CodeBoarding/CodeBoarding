@@ -21,16 +21,19 @@ LEAF = "leaf"
 scope below it by the first split of ``split.py`` its evidence supports."""
 
 KEYED_RUNGS = frozenset({FILES, NAMES, CALLS})
-"""Splits whose rules own files by their key rather than directories by their position: replay
-matches the key only there."""
+"""Splits whose rules own files by their key rather than folders: an update places a new file
+there by its links, not by a new folder rule."""
 
 
 @dataclass(frozen=True)
 class ComponentRule:
     """What a component owns: prefixes of the trie, words of the names, and a last resort.
 
-    Replay tries the longest matching ``prefixes`` entry, then a weighted vote over
-    ``terms`` (top level only), then the longest matching ``fallback_prefixes`` entry.
+    Replay tries the longest matching ``prefixes`` or ``guests`` entry, then a weighted vote
+    over ``terms`` (top level only), then the longest matching ``fallback_prefixes`` entry.
+    ``guests`` are the folders, or the keys of files sitting in a folder that holds other parts,
+    that the split moved in from a part that is not drawn (a tiny folder, files that declare
+    nothing): the component owns their files, but they never shape its split, at any depth.
     """
 
     component_id: str
@@ -39,11 +42,12 @@ class ComponentRule:
     terms: tuple[str, ...] = ()
     fallback_prefixes: tuple[Prefix, ...] = ()
     origin: str = "frontier"
+    guests: tuple[Prefix, ...] = ()
 
     @property
     def is_fallback_only(self) -> bool:
         """A rule that claims units only as a last resort: loose files, a layer's residue."""
-        return not self.prefixes and not self.terms
+        return not self.prefixes and not self.terms and not self.guests
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.component_id, "name": self.name, "origin": self.origin}
@@ -53,6 +57,8 @@ class ComponentRule:
             out["terms"] = list(self.terms)
         if self.fallback_prefixes:
             out["fallback_prefixes"] = [list(prefix) for prefix in self.fallback_prefixes]
+        if self.guests:
+            out["guests"] = [list(key) for key in self.guests]
         return out
 
     @classmethod
@@ -64,6 +70,7 @@ class ComponentRule:
             terms=tuple(raw.get("terms", ())),
             fallback_prefixes=tuple(tuple(prefix) for prefix in raw.get("fallback_prefixes", ())),
             origin=str(raw.get("origin", "frontier")),
+            guests=tuple(tuple(key) for key in raw.get("guests", ())),
         )
 
 

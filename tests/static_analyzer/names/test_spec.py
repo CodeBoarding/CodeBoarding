@@ -23,14 +23,15 @@ class TestTreeSpecRoundTrip:
         assert raw["version"] == SPEC_VERSION
         assert TreeSpec.from_dict(raw).to_dict() == raw
 
-    def test_prefixes_and_terms_are_preserved(self):
+    def test_every_claim_of_a_rule_is_preserved(self):
         rule = ComponentRule(
             "1",
             "Ordering",
             prefixes=(("Ordering",), ("OrderProcessor",)),
             terms=("order",),
-            fallback_prefixes=((),),
+            fallback_prefixes=((), ("Tools",)),
             origin="grouped",
+            guests=(("Tools", "Seed.cs"),),
         )
         assert ComponentRule.from_dict(rule.to_dict()) == rule
 

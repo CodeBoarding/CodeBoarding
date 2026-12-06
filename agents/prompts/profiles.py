@@ -4,7 +4,7 @@ from enum import StrEnum
 
 
 class PromptProfile(StrEnum):
-    """Instruction style used by tree planning and semantic scope analysis."""
+    """Instruction style used by semantic scope analysis."""
 
     STANDARD = "standard"
     STRICT = "strict"

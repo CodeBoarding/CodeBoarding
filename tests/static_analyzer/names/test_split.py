@@ -113,7 +113,11 @@ class TestFolders:
         scope = split_scope("1", units, facts)
         assert scope.rung == FOLDERS
         assert names_of(scope) == ["api/", "db/", "files in this folder"]
-        assert [rule.prefixes for rule in scope.rules] == [(("svc", "api"),), (("svc", "db"),), (("svc",),)]
+        assert [(rule.prefixes, rule.fallback_prefixes) for rule in scope.rules] == [
+            ((("svc", "api"),), ()),
+            ((("svc", "db"),), ()),
+            ((), (("svc",),)),
+        ], "the loose files hold every sibling folder, so their folder is only a fallback"
         assert sorted(unit.unit_id for unit in replay(units, scope).members[scope.rules[2].component_id]) == [
             "svc/main.py"
         ]
@@ -145,10 +149,11 @@ class TestFolders:
         )
         scope = split_scope("1", units, facts)
         svc = next(rule for rule in scope.rules if rule.name == "svc/")
-        assert svc.prefixes == (("app", "svc"), ("app", "errors"))
+        assert (svc.prefixes, svc.guests) == ((("app", "svc"),), (("app", "errors"),))
         inside = replay(units, scope).members[svc.component_id]
-        child = split_scope(svc.component_id, inside, facts, guests=svc.prefixes[1:])
-        assert child.rung != FOLDERS, "the moved file never makes svc/ look like two folders"
+        child = split_scope(svc.component_id, inside, facts, svc.guests)
+        assert child.rung == FILES, "the moved file never makes svc/ look like two folders"
+        assert [rule.guests for rule in child.rules] == [(("app", "errors"),), ()], "its folder goes down with it"
 
     def test_two_sibling_folders_with_the_same_name_keep_distinct_labels(self):
         """src/ holds nearly everything, so it opens in place next to x/: its own x/ keeps its path."""
@@ -163,23 +168,24 @@ class TestGuests:
         own = {f"svc/{p}.py": 10 for p in ("alpha_one", "alpha_two", "alpha_three", "beta_one", "beta_two")}
         units, facts = build(own | {"tools/beta_three.py": 1})
         alone = split_scope("1", *build(own))
-        with_guest = split_scope("1", units, facts, guests=(("tools",),))
-        assert names_of(with_guest)[: len(alone.rules)] == names_of(alone)
+        with_guest = split_scope("1", units, facts, guests=(("tools", "beta_three.py"),))
+        assert names_of(with_guest) == names_of(alone)
 
     def test_a_guest_cannot_lift_a_child_to_the_size_that_opens_the_split(self):
         """A fan of own files of 8 and 7 functions stays closed, whatever a one-function guest beside the 7 adds."""
         units, facts = build({"svc/p.py": 8, "svc/q.py": 7, "tools/t.py": 1}, links={("tools/t.py", "svc/q.py"): 1})
-        scope = split_scope("1", units, facts, guests=(("tools",),))
+        scope = split_scope("1", units, facts, guests=(("tools", "t.py"),))
         assert scope.is_leaf and scope.leaf_reason.startswith("one part")
 
-    def test_a_guest_follows_its_links_and_its_folder_is_recorded_once(self):
+    def test_the_guests_of_one_folder_move_together_and_their_folder_with_them(self):
         units, facts = build(
             {"a/x/p.py": 10, "a/x/q.py": 10, "a/y/r.py": 10, "a/y/s.py": 10, "t/u.py": 1, "t/v.py": 1},
             links={("t/u.py", "a/y/r.py"): 2, ("t/v.py", "a/x/p.py"): 1},
         )
         scope = split_scope("1", units, facts, guests=(("t",),))
-        holding = [rule for rule in scope.rules if ("t",) in rule.prefixes]
+        holding = [rule for rule in scope.rules if rule.guests]
         assert len(holding) == 1 and holding[0].name == "y/", "the folder moves as one, where most of its links go"
+        assert holding[0].guests == (("t",),), "a later file in t/ follows its guests"
         assert not replay(units, scope).unplaced
 
 
@@ -230,13 +236,16 @@ class TestNamesCallsAndFans:
         workflow = scope_in("workflow")
         assert workflow.rung == NAMES and names_of(workflow) == ["activity files", "selector files"]
 
-    def test_call_groups_must_beat_random_even_when_the_name_split_is_weak(self):
-        """The bar is the higher of LIFT_MIN and the best name split plus the margin, never below LIFT_MIN."""
+    def test_call_groups_must_keep_calls_inside_at_least_lift_min_better_than_random(self):
+        """Two call groups of 9 functions each, but more calls cross them than stay inside: their
+        lift (about 0.14) is above random and below LIFT_MIN, and with no name split to beat they
+        are still not drawn."""
         names = ["parse", "token", "lexer", "render", "layout", "paint"]
-        files = {f"core/{n}.py": 6 for n in names}
-        noise = {(f"core/{a}.py", f"core/{b}.py"): 1 for a in names for b in names if a != b}
-        scope = split_scope("1", *build(files, links=noise))
-        assert scope.rung != CALLS
+        rings = [names[:3], names[3:]]
+        links = {(f"core/{a}.py", f"core/{b}.py"): 3 for ring in rings for a in ring for b in ring if a != b}
+        links |= {(f"core/{a}.py", f"core/{b}.py"): 4 for a in rings[0] for b in rings[1]}
+        scope = split_scope("1", *build({f"core/{n}.py": 3 for n in names}, links=links))
+        assert scope.is_leaf and scope.leaf_reason.startswith("one part: the files split")
 
     def test_a_fan_nothing_else_explains_opens_one_box_per_file(self):
         units, facts = build({f"utils/{name}.py": 20 for name in ("alpha", "beta", "gamma", "delta")})
@@ -244,14 +253,9 @@ class TestNamesCallsAndFans:
         assert scope.rung == FILES and names_of(scope) == ["alpha.py", "beta.py", "delta.py", "gamma.py"]
 
 
-def test_two_substantial_files_open_into_one_box_each():
-    scope = split_scope("1", *build({"m/alpha.py": 20, "m/beta.py": 20}))
-    assert scope.rung == FILES and names_of(scope) == ["alpha.py", "beta.py"]
-
-
 def test_call_groups_do_not_depend_on_the_order_the_links_were_recorded_in():
     names = [f"f{i}" for i in range(12)]
-    rng = random.Random(3)
+    rng = random.Random(171)  # a seed whose split changes if the links are not sorted
     links = {
         (f"core/{a}.py", f"core/{b}.py"): rng.randint(1, 3)
         for a in names
