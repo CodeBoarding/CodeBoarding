@@ -7,7 +7,11 @@ import logging
 import re
 import time
 
-from agents.llm_config import CODEBOARDING_KEY_TAIL, current_provider_key_context
+from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
+
+from agents.llm_config import CODEBOARDING_KEY_TAIL, LLM_PROVIDERS, current_provider_key_context
+from infra.monitoring.telemetry.events import capture_error
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +25,7 @@ EXIT_AUTH_ERROR = 2
 EXIT_QUOTA_EXHAUSTED = 3
 
 CODEBOARDING_QUOTA_CODE = "free_credits_exhausted"
-# Response contract: licensing-aws/gha_proxy/handler.py.
+# Response contract: licensing-aws/gha_proxy (caller.py QUOTA_MESSAGE, handler.py _error's type).
 PROXY_ERROR_TYPE = "gha_proxy"
 PROXY_QUOTA_MESSAGE = "Resource exhausted: token limit reached"
 
@@ -111,9 +115,8 @@ class LLMQuotaError(RuntimeError):
 
     def __init__(self, error: BaseException):
         self.telemetry_properties = llm_failure_properties(error)
-        self.is_codeboarding_quota = _is_codeboarding_quota(error)
         _, key_tail = current_provider_key_context()
-        if self.is_codeboarding_quota:
+        if _is_codeboarding_quota(error):
             message = (
                 "Your CodeBoarding quota is exhausted. "
                 "Buy a CodeBoarding license at https://codeboarding.org/pricing, "
@@ -130,6 +133,34 @@ class LLMQuotaError(RuntimeError):
                 "Add credits or raise the quota for this provider, then re-run."
             )
         super().__init__(message)
+
+
+def raise_if_codeboarding_quota_spent() -> None:
+    """Raise LLMQuotaError when the hosted proxy says the CodeBoarding quota is spent; any other answer passes.
+
+    Why: a run spends minutes on static analysis before its first LLM call, and the proxy does not meter GET /models.
+    """
+    provider, key_tail = current_provider_key_context()
+    if key_tail != CODEBOARDING_KEY_TAIL:
+        return
+    config = LLM_PROVIDERS[provider]
+    try:
+        # ChatOpenAI for its OpenAI client: Core does not depend on ``openai`` directly.
+        client = ChatOpenAI(
+            api_key=SecretStr(config.get_api_key() or ""),
+            base_url=config.get_resolved_extra_args().get("base_url"),
+            timeout=20,  # seconds; on no answer the run goes ahead
+            max_retries=0,
+        ).root_client
+        client.models.list()
+    except Exception as error:
+        if not _is_codeboarding_quota(error):
+            logger.exception("Quota check before the run got no usable answer; continuing without it")
+            return
+        quota = LLMQuotaError(error)
+        # Mid-run quota errors reach PostHog through track_analysis; this stop comes before any tracked run.
+        capture_error("quota_check", quota)
+        raise quota from error
 
 
 def llm_failure_properties(exc: BaseException) -> dict:
