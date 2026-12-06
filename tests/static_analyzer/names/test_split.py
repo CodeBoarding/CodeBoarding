@@ -32,7 +32,8 @@ def build(files: dict[str, int], links: dict[tuple[str, str], int] | None = None
     for (caller, called), weight in (links or {}).items():
         callees.setdefault(first[caller], []).extend([first[called]] * weight)
     sorted_callees = {symbol: tuple(sorted(targets)) for symbol, targets in callees.items()}
-    return units, Facts(functions, file_of, sorted_callees, dict(links or {}), frozenset(files))
+    classes = {path: 1 for path, count in files.items() if not count}
+    return units, Facts(functions, file_of, sorted_callees, dict(links or {}), classes)
 
 
 def names_of(scope: ScopeSpec) -> list[str]:
@@ -95,7 +96,7 @@ class TestFolders:
         nothing, so the folder split would be one child; the files split another way instead."""
         units, facts = build({"app/core/a.py": 10, "app/core/b.py": 10, "app/Program.cs": 0})
         assert split_scope("1", units, facts).rung == FOLDERS, "with Program.cs drawn, two parts"
-        facts = replace(facts, drawn=facts.drawn - {"app/Program.cs"})
+        facts = replace(facts, classes={})
         scope = split_scope("1", units, facts)
         assert scope.rung == FILES and not replay(units, scope).unplaced
 
@@ -120,6 +121,22 @@ class TestFolders:
     def test_a_folder_holding_nearly_everything_is_opened_in_place(self):
         units, facts = build({"p/src/a/x.py": 20, "p/src/b/y.py": 20, "p/tools/t.py": 3})
         assert names_of(split_scope("1", units, facts)) == ["src/a/", "src/b/", "tools/"]
+
+    def test_a_folder_beside_a_sibling_of_types_is_not_opened_in_place(self):
+        """eShopOnWeb's BlazorAdmin (most of the functions) beside BlazorShared (records and
+        interfaces): counting classes, BlazorAdmin holds no 80%, so the two stay side by side."""
+        files = {"web/admin/pages/p.py": 30, "web/admin/services/s.py": 30, "web/shared/models.py": 5}
+        units, facts = build(files)
+        facts = replace(facts, classes={"web/shared/models.py": 12})
+        assert names_of(split_scope("1", units, facts)) == ["admin/", "shared/"]
+
+    def test_a_one_file_folder_of_types_is_a_part_not_a_scrap(self):
+        """eShop's WebAppComponents: Catalog/CatalogItem.cs declares four records and no function;
+        it is a part of its own, so the folder opens beside Services/."""
+        files = {"c/Services/CatalogService.cs": 7, "c/Services/ICatalogService.cs": 6, "c/Catalog/CatalogItem.cs": 0}
+        units, facts = build(files)
+        facts = replace(facts, classes={"c/Catalog/CatalogItem.cs": 4})
+        assert names_of(split_scope("1", units, facts)) == ["Services/", "Catalog/"]
 
     def test_a_tiny_folder_joins_the_sibling_it_calls_and_follows_it_down(self):
         units, facts = build(
@@ -192,6 +209,27 @@ class TestNamesCallsAndFans:
         groups = [sorted(Path(key[-1]).stem for key in rule.prefixes) for rule in scope.rules]
         assert sorted(groups) == [["layout", "paint", "render"], ["lexer", "parse", "token"]]
 
+    def test_a_name_split_whose_heaviest_family_restates_the_folder_gives_calls_no_margin(self):
+        """MassTransit's Activities/: "activity files" holds most of it and tells the reader nothing
+        the folder does not, so call groups that beat random draw it; elsewhere names keep their margin."""
+        ring = lambda folder, group: {  # noqa: E731
+            (f"{folder}/{a}.py", f"{folder}/{b}.py"): 4 for a in group for b in group if a != b
+        }
+        rings = [
+            ["execute_activity", "publish_activity", "send_activity"],
+            ["retry_activity", "compensate_activity", "fault_activity"],
+            ["state_selector", "event_selector", "bus_selector"],
+        ]
+
+        def scope_in(folder: str) -> ScopeSpec:
+            files = {f"{folder}/{name}.py": 6 for group in rings for name in group}
+            links = {pair: w for group in rings for pair, w in ring(folder, group).items()}
+            return split_scope("1", *build(files, links=links))
+
+        assert scope_in("activities").rung == CALLS
+        workflow = scope_in("workflow")
+        assert workflow.rung == NAMES and names_of(workflow) == ["activity files", "selector files"]
+
     def test_call_groups_must_beat_random_even_when_the_name_split_is_weak(self):
         """The bar is the higher of LIFT_MIN and the best name split plus the margin, never below LIFT_MIN."""
         names = ["parse", "token", "lexer", "render", "layout", "paint"]
@@ -223,7 +261,7 @@ def test_call_groups_do_not_depend_on_the_order_the_links_were_recorded_in():
     units, facts = build({f"core/{n}.py": 6 for n in names}, links=links)
     shuffled = list(links.items())
     rng.shuffle(shuffled)
-    reordered = Facts(facts.functions, facts.file_of, facts.callees, dict(shuffled), facts.drawn)
+    reordered = Facts(facts.functions, facts.file_of, facts.callees, dict(shuffled), facts.classes)
     assert split_scope("1", units, facts).to_dict() == split_scope("1", units, reordered).to_dict()
 
 

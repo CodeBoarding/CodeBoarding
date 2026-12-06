@@ -8,8 +8,8 @@ rejected approaches are in `clustering-ledger.md`.
 
 A repository becomes nested components. The top level is drawn once from the directory
 tree and folded toward a readable number of boxes. Below it, each component takes the first
-split its own evidence supports, in a fixed order with fixed thresholds, and stops when it
-is small or nothing supports a split. Every decision is written down as rules (a `TreeSpec`)
+split its own evidence supports, in a fixed order with fixed thresholds, and stays closed
+when nothing supports a split or the split shows fewer than two substantial parts. Every decision is written down as rules (a `TreeSpec`)
 and replayed on every later run, so an unchanged file never moves.
 
 ## 2. The contract
@@ -54,17 +54,19 @@ Each scope takes the first split below that holds. A split into sub-folders is a
 the folders are the structure the repository's authors chose, and the one a reader reshapes
 the diagram by, by moving code between them. Any other split is drawn only when at least two of
 its children hold `PART_FUNCTIONS` (8) functions; otherwise the scope stays closed, as does a
-scope no split holds for. There is no size threshold on the scope itself. Sizes are always
-functions, methods and constructors: a file holding only types weighs nothing. That is why the
-size check does not apply to folders: in C#, Java and TypeScript a folder of interfaces, records
-or DTOs declares no functions (and C# properties and fields are not in the graph at all), yet it
-is a part of the code a reader looks for.
+scope no split holds for. There is no size threshold on the scope itself. The size check counts
+functions, methods and constructors: a file holding only types weighs nothing in it. That is why
+the size check does not apply to folders: in C#, Java and TypeScript a folder of interfaces,
+records or DTOs declares no functions (and C# properties and fields are not in the graph at
+all), yet it is a part of the code a reader looks for. For the same reason the two folder rules
+that weigh a folder, opening one in place and treating a one-file folder as a scrap, count its
+classes, interfaces, records and enums as well as its functions.
 
 | # | Split | Taken when | Size check | Rule owns |
 |---|---|---|---|---|
-| 1 | Sub-folders | two or more children below the folder the files share, not counting one-file folders of ≤ 2 functions nor parts whose files declare no function, method or class (beside a single folder they are no split, and the splits below are tried); a folder with 80% of the functions is opened in place; a one-file folder with ≤ 2 functions joins the sibling it links to most (or the loose files). Labels are the path below the shared folder, so two folders of one name stay apart | none | folders |
+| 1 | Sub-folders | two or more children below the folder the files share, not counting one-file folders of ≤ 2 functions and ≤ 2 classes nor parts whose files declare no function, method or class (beside a single folder they are no split, and the splits below are tried); a folder with 80% of the functions and classes is opened in place; such a one-file folder joins the sibling it links to most (or the loose files). Labels are the path below the shared folder, so two folders of one name stay apart | none | folders |
 | 2 | File-name families (first non-role word, or last word; a word every file carries is ignored) | families of two or more files, three on average, holding ≥ 60% of the functions, and calls stay inside them ≥ 0.2 better than random (or, with no telling calls, do not contradict them); the rest is "Other files" | two children of ≥ 8 functions | file keys |
-| 3 | Groups of files that call each other (Louvain, seed 0, over the links in a fixed order) | they hold ≥ 75% of the functions and keep calls inside at least 0.2 better than random **and** 0.15 better than the best name split; a file no group takes is its own box | two children of ≥ 8 functions | file keys |
+| 3 | Groups of files that call each other (Louvain, seed 0, over the links in a fixed order) | they hold ≥ 75% of the functions and keep calls inside at least 0.2 better than random **and** 0.15 better than the best name split, unless that split's heaviest family is on a word of the folder it splits ("activity files" in `Activities/` tells the reader nothing the folder does not); a file no group takes is its own box | two children of ≥ 8 functions | file keys |
 | 4 | One box per file | a folder nothing above explains, with two or more files of more than 2 functions; a file of ≤ 2 functions joins the file it links to most, or "small files" | two children of ≥ 8 functions | file keys |
 
 **A part that would draw nothing.** A child whose files declare no function, method or class
@@ -73,6 +75,13 @@ own: when the scope is read, its files join the drawn sibling they link to most,
 first, and go down with it. No file of a box goes missing one level below. Such a part never
 makes a split on its own: a folder split needs two parts that draw something, and a split an
 update leaves with fewer closes, so no box opens into a single child that repeats it.
+
+**What a link is.** Wherever a file follows its links above, a link is a recorded edge
+between two files' symbols: a call, an inheritance or a type reference, counted in either
+direction. An import, or a read of a constant, is not one. A module of constants that other
+files only import (`infra/constants.py`, read by `static_analyzer/config.py`) therefore has
+no links: when its folder splits one box per file it goes to "small files", and as a part
+that draws nothing it joins the first part.
 
 "Better than random" is the lift: 1 − (share of edges crossing children) / (share a random
 split of the same sizes would cross), over calls, inheritance and type references between
@@ -148,3 +157,26 @@ main in 11. Kept out: one box per file as a last resort (the closed box preferre
 "too fine" in 12 of 13 diagrams), a split by themes (words of names and declarations plus links,
 Louvain): judges endorsed 32% of its openings, at best 56 to 73% behind a modularity gate, with
 split quality 3.2 of 5.
+
+A family that restates its folder (6 Dec 2026, 45 repositories, raised in review on MarkItDown's
+`converters/`, where "converter files" holds 18 of 23 files). In 82 boxes the heaviest name
+family is on a word of the folder the files share. Letting call groups draw such a box without
+the 0.15 margin changes 46 boxes; blind judges, every one of them judged, preferred the call
+groups 29 to 17 (6 to 0 where the box had been closed). Kept out: ignoring a word of the folder
+everywhere, like a word every file carries. It changed 150 boxes and was a coin flip, 27 to 20 on
+48 judged: it won where another family took over (8 to 3) and lost where only one box per file
+was left (6 to 9), breaking families such as `Meetings/`' meeting, attendee and term. MarkItDown
+itself is unchanged: its call groups hold 58% of the functions, under the 75% they need.
+
+Classes in the folder rules (6 Dec 2026, 45 repositories, raised in review on Spring
+Petclinic and eShop's WebAppComponents). Both folder rules weighed functions only, so a folder of
+records, interfaces or DTOs counted as nothing. Opening a folder in place now takes 80% of the
+functions and classes: 255 folders were opened in place, 19 of them beside siblings holding
+over a fifth of the declarations (Umbraco's `Services/` beside `Models/` of 77 files and 79
+classes). It changes 28 boxes; blind judges, every one judged, preferred it 20 to 8. A one-file
+folder declaring more than two classes is no longer a scrap that follows its links: 53 of 2,321
+were, and they kept 14 boxes from opening by folders (eShop's WebAppComponents, whose
+`Catalog/CatalogItem.cs` holds four records). It changes 17 boxes, preferred 15 to 1 (1 tie).
+Skipping a chain of single folders (`org/springframework/samples/petclinic`) is unchanged: it
+loses nothing. Kept out: counting a class like a function everywhere (functions and classes
+together ≤ 2 for a scrap), which changes 225 boxes and makes a box of every one-class file.

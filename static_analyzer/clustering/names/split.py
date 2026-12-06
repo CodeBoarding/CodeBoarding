@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import networkx as nx
@@ -46,13 +46,19 @@ functions. Judges found such a split worth opening when it showed two substantia
 the size of the box; the best cut was 7 to 9 in every fold. Folders are exempt: judges preferred
 a folder split to the closed box 29 to 16, and 19 to 4 on boxes of 10 files or more."""
 STEP_THROUGH = 0.8
-"""A sub-folder holding this share of the functions is opened in place."""
+"""A sub-folder holding this share of the functions and classes is opened in place. Classes count:
+a sibling of records or interfaces is a part a reader looks for, though it holds few functions
+(blind judges preferred counting them 20 to 8 on the 28 boxes it changes)."""
 TINY = 2
-"""A one-file folder, or a file of a fan, with at most this many functions follows its links."""
+"""A one-file folder with at most this many functions and this many classes, or a file of a fan
+with at most this many functions, follows its links. A file of four records is no scrap (blind
+judges preferred drawing it 15 to 1 on the 17 boxes it changes)."""
 LIFT_MIN = 0.2
 """How much better than a random split of the same sizes the calls must stay inside the groups."""
 CALLS_MARGIN = 0.15
-"""How much more than the best name split call groups must keep inside, since names read easier."""
+"""How much more than the best name split call groups must keep inside, since names read easier.
+Not when the name split's heaviest family is on a word of the folder it splits: on the 46 boxes
+that changes in 45 repositories, blind judges preferred the call groups 29 to 17."""
 MIN_EDGES = 5
 """Fewer edges than this inside a component say nothing about it either way."""
 NAME_COVER = 0.6
@@ -80,17 +86,22 @@ class Facts:
     links: Mapping[tuple[str, str], int]
     """The same edges between two files, keyed ``(calling file, called file)``, in sorted order:
     Louvain breaks ties by insertion order, which must follow the code, not how the graph was built."""
-    drawn: frozenset[str]
+    classes: Mapping[str, int]
+    """File -> classes, interfaces, records and enums it declares."""
+    drawn: frozenset[str] = field(init=False)
     """Files that declare a function, method or class: what a component is drawn from. A part of
     files with none (``Program.cs`` top-level statements, a file of constants) draws nothing."""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "links", dict(sorted(self.links.items())))
+        object.__setattr__(
+            self, "drawn", frozenset(f for f, n in [*self.functions.items(), *self.classes.items()] if n)
+        )
 
     @classmethod
     def of(cls, graphs: Mapping[str, CallGraph], links: Mapping[tuple[str, str], int]) -> Facts:
         functions: Counter[str] = Counter()
-        drawn: set[str] = set()
+        classes: Counter[str] = Counter()
         file_of: dict[Symbol, str] = {}
         callees: dict[Symbol, list[Symbol]] = defaultdict(list)
         for language, graph in graphs.items():
@@ -100,15 +111,15 @@ class Facts:
                 file_of[(language, name)] = node.file_path
                 if node.type in CALLABLE_TYPES:
                     functions[node.file_path] += 1
-                if node.type in CALLABLE_TYPES | CLASS_TYPES:
-                    drawn.add(node.file_path)
+                elif node.type in CLASS_TYPES:
+                    classes[node.file_path] += 1
             for edge in graph.edges:
                 callees[(language, edge.get_source())].append((language, edge.get_destination()))
             for ref in graph.reference_edges:
                 if ref.kind in (EdgeKind.INHERITS, EdgeKind.TYPEREF):
                     callees[(language, ref.src)].append((language, ref.dst))
         kept = {a: tuple(sorted(b for b in bs if b in file_of and b != a)) for a, bs in callees.items() if a in file_of}
-        return cls(functions, file_of, kept, links, frozenset(drawn))
+        return cls(functions, file_of, kept, links, classes)
 
 
 def follow(
@@ -161,6 +172,10 @@ class _Scope:
     def weight(self, units: Iterable[Unit]) -> int:
         return sum(self.facts.functions.get(unit.unit_id, 0) for unit in units)
 
+    def declared(self, units: Iterable[Unit]) -> int:
+        """Functions and classes: what a folder holds for a reader, types included."""
+        return self.weight(units) + sum(self.facts.classes.get(unit.unit_id, 0) for unit in units)
+
     def lift(self, assign: Mapping[Symbol, int]) -> float | None:
         """1 - observed share of edges crossing children / the share a random split of the same sizes would cross."""
         inside = [(a, b) for a, b in self.inside if a in assign and b in assign]
@@ -189,7 +204,7 @@ class _Scope:
         for which in ("feature", "role"):
             found = self.names(which)
             if found is not None and found[1] >= NAME_COVER:
-                candidates.append((found[0], self.lift(self.by_file(found[0])), found[1], which))
+                candidates.append((found[0], self.lift(self.by_file(found[0])), found[1], which, found[2]))
         scored = [c for c in candidates if c[1] is not None and c[1] >= LIFT_MIN]
         if scored:
             best = max(scored, key=lambda c: (c[1], c[3] == "feature"))
@@ -202,7 +217,9 @@ class _Scope:
         if calls:
             lift = self.lift(self.by_file(calls))
             # Both bars hold: calls beat random by LIFT_MIN, and beat the best name split by the margin.
-            bar = max(LIFT_MIN, best[1] + CALLS_MARGIN) if best and best[1] is not None else LIFT_MIN
+            # A name split whose heaviest family only restates the folder (activity files in
+            # Activities/) names nothing the reader does not already see, so it earns no margin.
+            bar = LIFT_MIN if not best or best[1] is None or best[4] else max(LIFT_MIN, best[1] + CALLS_MARGIN)
             if lift is not None and lift >= bar:
                 return CALLS, calls
         if best:
@@ -228,7 +245,7 @@ class _Scope:
     def folders(self) -> list[Group] | None:
         """The sub-folders below the folder the files share, a dominant one opened in place."""
         files = self.units
-        total = self.weight(files)
+        total = self.declared(files)
         base = common_prefix(files)
         depth = len(base)
         groups: dict[str, list[Unit]] = defaultdict(list)
@@ -238,7 +255,7 @@ class _Scope:
         while changed:
             changed = False
             for key, members in sorted(groups.items()):
-                if not key or key.endswith("/") or not total or self.weight(members) < STEP_THROUGH * total:
+                if not key or key.endswith("/") or not total or self.declared(members) < STEP_THROUGH * total:
                     continue
                 level = len(key.split("/")) + depth
                 prefix = key
@@ -261,7 +278,15 @@ class _Scope:
             return None
         prefixes = {key: [base + tuple(key.rstrip("/").split("/"))] if key.rstrip("/") else [base] for key in groups}
         keys = sorted(groups)
-        tiny = [k for k in keys if k and not k.endswith("/") and len(groups[k]) == 1 and self.weight(groups[k]) <= TINY]
+        tiny = [
+            k
+            for k in keys
+            if k
+            and not k.endswith("/")
+            and len(groups[k]) == 1
+            and self.weight(groups[k]) <= TINY
+            and self.facts.classes.get(groups[k][0].unit_id, 0) <= TINY
+        ]
         hosts = [k for k in keys if k not in tiny]
         if sum(1 for k in hosts if any(unit.unit_id in self.facts.drawn for unit in groups[k])) < 2:
             # Scraps beside one folder, or files with nothing to draw (a Program.cs, a types.ts), are
@@ -280,8 +305,10 @@ class _Scope:
             named.append((label, sorted(members, key=lambda unit: unit.unit_id), tuple(prefixes[key])))
         return sorted(named, key=lambda g: (-self.weight(g[1]), g[0]))
 
-    def names(self, which: str) -> tuple[list[Group], float] | None:
-        """Families sharing a file name's first non-role word (``feature``) or last word (``role``)."""
+    def names(self, which: str) -> tuple[list[Group], float, bool] | None:
+        """Families sharing a file name's first non-role word (``feature``) or last word (``role``):
+        the children, the share of the functions they hold, and whether the heaviest child is a
+        family on a word of the folder the files share."""
         words = {unit.unit_id: [stem(w) for w in tokenize(Path(unit.key[-1]).stem)] for unit in self.units}
         raw: Counter[tuple[str, str]] = Counter()
         for unit in self.units:
@@ -313,7 +340,11 @@ class _Scope:
         covered = sum(self.weight(members) for _, members in named) / total if total else 0.0
         if rest:
             named.append(("Other files", rest))
-        return self._keyed(named), covered
+        word_of = {f"{shown.get(k, k)} files": k for k in groups if k is not None}
+        children = self._keyed(named)
+        base = common_prefix(self.units)
+        folder = {stem(w) for w in tokenize(base[-1])} if base else set()
+        return children, covered, word_of.get(children[0][0]) in folder
 
     def calls(self) -> list[Group] | None:
         """Communities of the files' links (Louvain, seed 0) that hold most of the functions."""

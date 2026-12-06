@@ -93,7 +93,7 @@ ROLE_WORDS = frozenset(
 )
 """The closed class of words that name how software is built rather than what it is about.
 
-Why fixed: it cannot be learned from identifier frequencies; a planner may add a per-repo tail.
+Why fixed: it cannot be learned from identifier frequencies.
 """
 
 

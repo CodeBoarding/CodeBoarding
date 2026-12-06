@@ -211,6 +211,38 @@ class TestFullHierarchy(unittest.TestCase):
         grpc = box.children.groups[0]
         self.assertIn("holds no callable or class", grpc.file_reasons[str(REPO / "src/Basket.API/Program.cs")])
 
+    def test_a_part_expanded_on_its_own_keeps_the_files_a_sibling_that_draws_nothing_gave_it(self):
+        """Program.cs joins Grpc/, then Grpc/A/, in a full run; opening Grpc/ alone (a partial run
+        replays the stored rules) must place it in Grpc/A/ too."""
+
+        def declares(path: str, name: str) -> dict[str, list[str]]:
+            return {path: [name] + [f"{name}.M{i}()" for i in range(5)]}
+
+        grpc_ns = "Basket.API.Grpc"
+        basket = (
+            declares("src/Basket.API/Grpc/A/Svc.cs", f"{grpc_ns}.A.Svc")
+            | declares("src/Basket.API/Grpc/B/Map.cs", f"{grpc_ns}.B.Map")
+            | declares("src/Basket.API/Repositories/Repo.cs", "Basket.API.Repositories.Repo")
+            | {"src/Basket.API/Program.cs": ["Basket.API.app_var"]}
+        )
+        layout = {path: names for path, names in eshop().items() if "Basket.API" not in path} | basket
+        graphs = graph("csharp", layout, [("Basket.API.app_var", f"{grpc_ns}.A.Svc.M0()")])
+        service = ClusteringService(repo_dir=Path("/repo"))
+        full = service.build_full_hierarchy(analysis_for(graphs), max_depth=3)
+        box = next(group for group in full.groups if group.name == "Basket.API")
+        assert box.children is not None
+        grpc = next(group for group in box.children.groups if group.name == "Grpc/")
+        assert grpc.children is not None
+
+        def files(groups: list) -> dict[str, set[str]]:
+            return {group.name: {Path(path).name for path in group.file_reasons} for group in groups}
+
+        alone = ClusteringService(repo_dir=Path("/repo")).build_scope_hierarchy(
+            {"csharp": graphs}, 1, grpc.group_id, service.spec
+        )
+        self.assertEqual(files(grpc.children.groups)["Grpc/A/"], {"Program.cs", "Svc.cs"})
+        self.assertEqual(files(alone.groups), files(grpc.children.groups))
+
     def test_a_box_whose_only_other_part_draws_nothing_stays_closed(self):
         """One folder beside a Program.cs of top-level statements is no split: the box does not open
         into a single child that repeats it."""

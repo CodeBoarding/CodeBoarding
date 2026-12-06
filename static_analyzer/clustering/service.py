@@ -109,10 +109,6 @@ class ClusteringService:
         self._facts = Facts.of({}, {})
         self._baseline: _Baseline | None = None
 
-    def _read(self, graphs: Mapping[str, CallGraph]) -> None:
-        self._links = unit_links(graphs)
-        self._facts = Facts.of(graphs, self._links)
-
     def build_full_hierarchy(self, static_analysis: StaticAnalysisResults, max_depth: int) -> ClusterScopeResult:
         """Draft the specification from every language's names and materialize the tree."""
         graphs = static_analysis.available_cfgs()
@@ -176,6 +172,11 @@ class ClusteringService:
         hierarchy.index_hierarchy()
         return hierarchy
 
+    def _read(self, graphs: Mapping[str, CallGraph]) -> None:
+        """The file links and facts every split of this run weighs."""
+        self._links = unit_links(graphs)
+        self._facts = Facts.of(graphs, self._links)
+
     def _materialize(
         self,
         graphs: Mapping[str, CallGraph],
@@ -202,10 +203,9 @@ class ClusteringService:
             for file_path in files
         }
         previous_ids = baseline.component_ids(scope_id) if baseline is not None else frozenset()
-        members_of: dict[str, list[Unit]] = {}
-        undrawn: list[tuple[ComponentRule, list[Unit]]] = []
+        members_of, folded = self._parts(scope, partition)
         for rule in scope.rules:
-            members = partition.members.get(rule.component_id, [])
+            members = members_of.get(rule.component_id)
             if not members:
                 continue
             # Every name voted; the members the agents own are the callables and classes.
@@ -214,40 +214,20 @@ class ClusteringService:
                 nodes = graphs[unit.language].nodes
                 owned = {name for name in unit.names if nodes[name].type in CALLABLE_TYPES | CLASS_TYPES}
                 owned_by_language.setdefault(unit.language, set()).update(owned)
-            if not any(owned_by_language.values()):
-                undrawn.append((rule, members))
-                continue
             group = ClusterGroup(
                 group_id=rule.component_id,
                 name=rule.name,
-                cluster_ids=sorted(leaf_by_unit[unit.unit_id] for unit in members),
+                cluster_ids=sorted({leaf_by_unit[unit.unit_id] for unit in members}),
                 previous_component_id=rule.component_id if rule.component_id in previous_ids else "",
             )
             group.symbol_members_by_language = owned_by_language
             for unit in members:
-                group.file_reasons[unit.unit_id] = self._placement_reason(
+                group.file_reasons[unit.unit_id] = folded.get(unit.unit_id) or self._placement_reason(
                     unit.key if scope.rung in KEYED_RUNGS else unit.position,
                     rule,
                     partition.placed_by[unit.unit_id],
                 )
             result.groups.append(group)
-            members_of[group.group_id] = list(members)
-        # A part with no callable or class would draw nothing (Program.cs's top-level statements, a
-        # folder of constants): its files join the drawn part they link to most, else the first, so
-        # no file of the box goes missing one level down.
-        for rule, members in undrawn:
-            if not result.groups:
-                break
-            found = follow(members, [members_of[g.group_id] for g in result.groups], self._links)
-            group = result.groups[found if found is not None else 0]
-            members_of[group.group_id].extend(members)
-            group.cluster_ids = sorted({*group.cluster_ids, *(leaf_by_unit[unit.unit_id] for unit in members)})
-            for unit in members:
-                group.file_reasons[unit.unit_id] = (
-                    f"its part {rule.name!r} holds no callable or class; joined the part it links to most"
-                    if found is not None
-                    else f"its part {rule.name!r} holds no callable or class and links to none; joined the first part"
-                )
         result.connections = self._build_connections(graphs, result.groups)
         for group in result.groups:
             child_graphs = self._induced_graphs(members_of[group.group_id], graphs)
@@ -282,12 +262,7 @@ class ClusteringService:
         if baseline is not None:
             partition = self._admit_new_scopes(scope, units, partition, baseline)
             self._retire_empty_rules(scope, partition)
-        drawn_parts = sum(
-            1
-            for rule in scope.rules
-            if any(unit.unit_id in self._facts.drawn for unit in partition.members.get(rule.component_id, []))
-        )
-        if not is_root(scope_id) and drawn_parts < 2:
+        if not is_root(scope_id) and len(self._parts(scope, partition)[0]) < 2:
             self.spec.set_scope(ScopeSpec(scope_id, rung=LEAF, leaf_reason="one part left after an update"))
             for rule in scope.rules:
                 self._drop_scopes_below(rule.component_id)
@@ -302,7 +277,37 @@ class ClusteringService:
         parent = self.spec.scope(parent_id)
         if parent is None:
             return []
-        return replay(self._scope_units(units, parent_id), parent).members.get(scope_id, [])
+        return self._parts(parent, replay(self._scope_units(units, parent_id), parent))[0].get(scope_id, [])
+
+    def _parts(self, scope: ScopeSpec, partition: Partition) -> tuple[dict[str, list[Unit]], dict[str, str]]:
+        """The units of each part that draws something, by component id in rule order, and why each
+        folded file sits where it does.
+
+        A part whose files declare no function, method or class (Program.cs's top-level statements,
+        a folder of constants) is no component: its files join the drawn part they link to most,
+        else the first. Drawing a scope, expanding one of its parts on its own and checking that it
+        still has two parts all read its parts here, so no file of a box goes missing a level down.
+        """
+        parts: dict[str, list[Unit]] = {}
+        undrawn: list[tuple[ComponentRule, list[Unit]]] = []
+        for rule in scope.rules:
+            members = partition.members.get(rule.component_id, [])
+            if any(unit.unit_id in self._facts.drawn for unit in members):
+                parts[rule.component_id] = list(members)
+            elif members:
+                undrawn.append((rule, members))
+        folded: dict[str, str] = {}
+        targets = list(parts)
+        for rule, members in undrawn if targets else []:
+            found = follow(members, [parts[target] for target in targets], self._links)
+            parts[targets[found if found is not None else 0]].extend(members)
+            reason = (
+                f"its part {rule.name!r} holds no callable or class; joined the part it links to most"
+                if found is not None
+                else f"its part {rule.name!r} holds no callable or class and links to none; joined the first part"
+            )
+            folded.update(dict.fromkeys((unit.unit_id for unit in members), reason))
+        return parts, folded
 
     def _scope_rules(self, scope_id: ScopeId, units: list[Unit]) -> ScopeSpec:
         """The scope's rules from the specification, drafted now if it was never reached."""
