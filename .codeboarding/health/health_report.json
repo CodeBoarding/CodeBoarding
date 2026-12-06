@@ -1,17 +1,17 @@
 {
   "repository_name": ".codeboarding-target",
-  "timestamp": "2026-12-06T18:27:16.752145+00:00",
-  "overall_score": 0.997463768115942,
+  "timestamp": "2026-12-06T21:29:11.482680+00:00",
+  "overall_score": 0.9867310012062727,
   "check_summaries": [
     {
       "check_name": "function_size",
       "description": "Checks that functions/methods do not exceed line count thresholds",
       "languages": [],
       "check_type": "standard",
-      "total_entities_checked": 1648,
+      "total_entities_checked": 1637,
       "findings_count": 1,
       "warning_count": 1,
-      "score": 0.9993932038834952,
+      "score": 0.9993891264508247,
       "finding_groups": [
         {
           "severity": "warning",
@@ -34,10 +34,10 @@
       "description": "Detects unused imports, variables, functions, and dead code via LSP diagnostics",
       "languages": [],
       "check_type": "standard",
-      "total_entities_checked": 8,
-      "findings_count": 8,
+      "total_entities_checked": 21,
+      "findings_count": 21,
       "warning_count": 1,
-      "score": 0.6,
+      "score": 0.0,
       "finding_groups": [
         {
           "severity": "info",
@@ -85,6 +85,97 @@
               "line_start": 170,
               "line_end": 170,
               "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_path\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 150,
+              "line_end": 150,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_path\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 201,
+              "line_end": 201,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 305,
+              "line_end": 305,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_path\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 387,
+              "line_end": 387,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 363,
+              "line_end": 363,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 420,
+              "line_end": 420,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_scope\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 499,
+              "line_end": 499,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_path\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 522,
+              "line_end": 522,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 507,
+              "line_end": 507,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 1010,
+              "line_end": 1010,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_expanded_components\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 1393,
+              "line_end": 1393,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 1460,
+              "line_end": 1460,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"taken\" is not accessed",
+              "file_path": "static_analyzer/clustering/service.py",
+              "line_start": 355,
+              "line_end": 355,
+              "metric_value": 0.0
             }
           ]
         },
@@ -121,6 +212,12 @@
   ],
   "file_summaries": [
     {
+      "file_path": "diagram_analysis/diagram_generator.py",
+      "total_findings": 12,
+      "warning_findings": 0,
+      "composite_risk_score": 50.0
+    },
+    {
       "file_path": "codeboarding_workflows/analysis.py",
       "total_findings": 2,
       "warning_findings": 1,
@@ -152,6 +249,12 @@
     },
     {
       "file_path": "agents/llm_errors.py",
+      "total_findings": 1,
+      "warning_findings": 0,
+      "composite_risk_score": 10.0
+    },
+    {
+      "file_path": "static_analyzer/clustering/service.py",
       "total_findings": 1,
       "warning_findings": 0,
       "composite_risk_score": 10.0
