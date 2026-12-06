@@ -1,7 +1,9 @@
 """Exercise the deployed Lambda response through the model client, scope analysis and CLI."""
 
 import logging
-from contextlib import closing
+import os
+from contextlib import ExitStack, closing
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +13,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
 from agents.agent_responses import AnalysisInsights, Component
+from agents.llm_config import OIDC_RELAY_PLACEHOLDER_KEY
 from agents.llm_errors import LLMQuotaError
 from agents.scope_analysis_agent import ScopeAnalysisAgent
 from agents.tree_planner_agent import BUDGET, TreePlannerAgent
@@ -25,14 +28,17 @@ from static_analyzer.config import Language, NodeType
 from static_analyzer.node import Node
 
 
+# The proxy's answer to a caller whose weekly quota is spent: the wire contract, kept literal.
+SPENT_QUOTA_BODY = {"error": {"type": "gha_proxy", "message": "Resource exhausted: token limit reached"}}
+
+
 @pytest.mark.parametrize("stage,remote", [("scope", False), ("planner", True)])
 def test_quota_logs_trace_then_guidance(tmp_path, capsys, caplog, stage, remote):
-    error = {"type": "gha_proxy", "message": "Resource exhausted: token limit reached"}
     requests = []
 
     def lambda_response(request):
         requests.append(request)
-        return httpx.Response(402, json={"error": error})
+        return httpx.Response(402, json=SPENT_QUOTA_BODY)
 
     graph = CallGraph(language="python")
     graph.add_node(Node("pkg.run", NodeType.FUNCTION, "pkg.py", 1, 3))
@@ -103,7 +109,7 @@ def test_quota_logs_trace_then_guidance(tmp_path, capsys, caplog, stage, remote)
     diagnostic = (tmp_path / "quota.log").read_text()
     assert "Traceback (most recent call last)" in diagnostic
     assert "LLMQuotaError" in diagnostic
-    assert error["message"] in diagnostic
+    assert SPENT_QUOTA_BODY["error"]["message"] in diagnostic
     assert diagnostic.index("Traceback") < diagnostic.rindex("CodeBoarding: ")
     records = [record for record in caplog.records if record.name == "codeboarding_cli.main"]
     assert records[-2].exc_info is not None
@@ -113,3 +119,47 @@ def test_quota_logs_trace_then_guidance(tmp_path, capsys, caplog, stage, remote)
     assert "or wait for your weekly reset" in records[-1].getMessage()
     assert "CodeBoarding: CodeBoarding" not in records[-1].getMessage()
     assert records[-1].getMessage() == f"CodeBoarding: {exit_info.value.__cause__}"
+
+
+def _hosted_run_with_spent_quota(stack: ExitStack, requests: list[httpx.Request]) -> None:
+    """Hosted credentials and a proxy that says the quota is spent, with tool installs patched out."""
+
+    def lambda_response(request):
+        requests.append(request)
+        return httpx.Response(402, json=SPENT_QUOTA_BODY)
+
+    client = stack.enter_context(httpx.Client(transport=httpx.MockTransport(lambda_response)))
+    hosted = {"OPENROUTER_API_KEY": OIDC_RELAY_PLACEHOLDER_KEY, "OPENROUTER_BASE_URL": "http://127.0.0.1:4000"}
+    stack.enter_context(patch.dict(os.environ, hosted, clear=True))
+    stack.enter_context(patch("agents.llm_errors.ChatOpenAI", partial(ChatOpenAI, http_client=client)))
+    for name in ("setup_logging", "ensure_config_template", "load_user_config", "configure_models", "load_plugins"):
+        stack.enter_context(patch(f"codeboarding_cli.bootstrap.{name}"))
+
+
+@pytest.mark.parametrize(
+    "command,analysis",
+    [
+        (["full"], "full_analysis.run_analysis_pipeline"),
+        # Incremental too: its engine-change recovery is a full run, started after bootstrap.
+        (["incremental"], "incremental_analysis.run_incremental"),
+        (["partial", "--component-id", "1"], "partial_analysis.run_analysis_pipeline"),
+    ],
+)
+def test_spent_quota_stops_every_run_before_tool_installs_and_static_analysis(tmp_path, caplog, command, analysis):
+    requests: list[httpx.Request] = []
+    with ExitStack() as stack:
+        _hosted_run_with_spent_quota(stack, requests)
+        ensure_tools = stack.enter_context(patch("codeboarding_cli.bootstrap.ensure_tools"))
+        run_analysis = stack.enter_context(patch(f"codeboarding_cli.commands.{analysis}"))
+        stack.enter_context(caplog.at_level(logging.ERROR, logger="codeboarding_cli.main"))
+        exit_info = stack.enter_context(pytest.raises(SystemExit))
+        main([command[0], "--local", str(tmp_path), *command[1:]])
+
+    assert exit_info.value.code == 3
+    assert [request.url.path for request in requests] == ["/models"]
+    ensure_tools.assert_not_called()
+    run_analysis.assert_not_called()
+    quota_error = exit_info.value.__cause__
+    assert isinstance(quota_error, LLMQuotaError)
+    assert caplog.records[-1].getMessage() == f"CodeBoarding: {quota_error}"
+    assert "https://codeboarding.org/pricing" in caplog.records[-1].getMessage()
