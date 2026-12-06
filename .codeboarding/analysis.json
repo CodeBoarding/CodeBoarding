@@ -1,7 +1,7 @@
 {
  "metadata":{
-  "generated_at":"2026-12-01T00:12:45.804173+00:00",
-  "source_tree_hash":"f53e6bdebebedb164b2dd4abe99de486748d88a27b3cef2427e7bac1c1c62381",
+  "generated_at":"2026-12-06T18:28:07.684192+00:00",
+  "source_tree_hash":"cf30ab17d11006fb1989c344ee147698dd0fbdf5b52c020af96236f6d40841d7",
   "repo_name":".codeboarding-target",
   "depth_level":2,
   "depth_cap":2,
@@ -2414,24 +2414,25 @@
    }
   },
   "agents/llm_errors.py":{
-   "content_hash":"9385466d99e09a54",
-   "module_hash":"bb67b390c5f0ab84",
+   "content_hash":"36e799cdc0d97854",
+   "module_hash":"10f7ff78c6594735",
    "methods":{
-    "agents.llm_errors.ScopeContextTooLargeError":[72,88,"CLASS","2941bc88a073a143","FhYpycAyyY3H"],
-    "agents.llm_errors.ScopeContextTooLargeError.__init__":[80,88,"METHOD","3b21dce3d92ecd08","KZmX2DmlsMXp"],
-    "agents.llm_errors.LLMAuthError":[91,106,"CLASS","25555f3d67fa2953","iJG2QU-IayiS"],
-    "agents.llm_errors.LLMAuthError.__init__":[102,106,"METHOD","dca0b966c96e6741","eHWAn5jPHDEk"],
-    "agents.llm_errors.LLMQuotaError":[109,132,"CLASS","5a45922e6fe817f5","JXa9HB-Q3xl5"],
-    "agents.llm_errors.LLMQuotaError.__init__":[112,132,"METHOD","aca6141cbf22ab4e","HXTrP1WmYysB"],
-    "agents.llm_errors.llm_failure_properties":[135,148,"FUNCTION","663afb6243fb2690","8gBNT94RjvyO"],
-    "agents.llm_errors.is_quota_exhausted":[151,154,"FUNCTION","cd63b19e4d58de68","tGd6aPIFH2VR"],
-    "agents.llm_errors._is_codeboarding_quota":[157,165,"FUNCTION","4efecaafa4eefc79","o4h85fmJJ2v0"],
-    "agents.llm_errors._status_code":[168,181,"FUNCTION","2922a97ee1bec14b","Rzwl60rnXg-h"],
-    "agents.llm_errors._is_auth_failure":[184,192,"FUNCTION","d502968d0dfa9ad1","fjNFfBbN58Y3"],
-    "agents.llm_errors.detect_auth_error":[195,234,"FUNCTION","7c1cbf339a60f236","NRpChWtIiQIl"],
-    "agents.llm_errors.is_transient_llm_error":[237,247,"FUNCTION","fd947057dbd1af65","4KF6HClt4Xjl"],
-    "agents.llm_errors.retry_after_seconds":[250,269,"FUNCTION","37dd40b048a31f16","YyJLrnvmsT-W"],
-    "agents.llm_errors.raise_if_auth_error":[272,278,"FUNCTION","3656c27c805a9594","HEXmGk7eN01E"]
+    "agents.llm_errors.ScopeContextTooLargeError":[76,92,"CLASS","2941bc88a073a143","FhYpycAyyY3H"],
+    "agents.llm_errors.ScopeContextTooLargeError.__init__":[84,92,"METHOD","3b21dce3d92ecd08","KZmX2DmlsMXp"],
+    "agents.llm_errors.LLMAuthError":[95,110,"CLASS","25555f3d67fa2953","iJG2QU-IayiS"],
+    "agents.llm_errors.LLMAuthError.__init__":[106,110,"METHOD","dca0b966c96e6741","eHWAn5jPHDEk"],
+    "agents.llm_errors.LLMQuotaError":[113,135,"CLASS","fff93288de2b5fa1","JXa9HB-Q3xl5"],
+    "agents.llm_errors.LLMQuotaError.__init__":[116,135,"METHOD","353b8faa8490bee8","HXTrP1WmYysB"],
+    "agents.llm_errors.raise_if_codeboarding_quota_spent":[138,163,"FUNCTION","d5e4637c0013f6e8","uchd3GfdEaU6"],
+    "agents.llm_errors.llm_failure_properties":[166,179,"FUNCTION","663afb6243fb2690","8gBNT94RjvyO"],
+    "agents.llm_errors.is_quota_exhausted":[182,185,"FUNCTION","cd63b19e4d58de68","tGd6aPIFH2VR"],
+    "agents.llm_errors._is_codeboarding_quota":[188,196,"FUNCTION","4efecaafa4eefc79","o4h85fmJJ2v0"],
+    "agents.llm_errors._status_code":[199,212,"FUNCTION","2922a97ee1bec14b","Rzwl60rnXg-h"],
+    "agents.llm_errors._is_auth_failure":[215,223,"FUNCTION","d502968d0dfa9ad1","fjNFfBbN58Y3"],
+    "agents.llm_errors.detect_auth_error":[226,265,"FUNCTION","7c1cbf339a60f236","NRpChWtIiQIl"],
+    "agents.llm_errors.is_transient_llm_error":[268,278,"FUNCTION","fd947057dbd1af65","4KF6HClt4Xjl"],
+    "agents.llm_errors.retry_after_seconds":[281,300,"FUNCTION","37dd40b048a31f16","YyJLrnvmsT-W"],
+    "agents.llm_errors.raise_if_auth_error":[303,309,"FUNCTION","3656c27c805a9594","HEXmGk7eN01E"]
    }
   },
   "agents/llm_renderers/call_graph.py":{
@@ -2626,11 +2627,11 @@
    }
   },
   "codeboarding_cli/bootstrap.py":{
-   "content_hash":"0e7017289497bd2c",
-   "module_hash":"4dc1443e2c0f3efc",
+   "content_hash":"236a28667e263a94",
+   "module_hash":"fd4c57653792e635",
    "methods":{
-    "codeboarding_cli.bootstrap.resolve_local_run_paths":[17,26,"FUNCTION","75f395c477500631","FioE5WKTAG-Z"],
-    "codeboarding_cli.bootstrap.bootstrap_environment":[29,46,"FUNCTION","d0fa395aafbc9cd2","zYOZoUvKx3NL"]
+    "codeboarding_cli.bootstrap.resolve_local_run_paths":[18,27,"FUNCTION","75f395c477500631","FioE5WKTAG-Z"],
+    "codeboarding_cli.bootstrap.bootstrap_environment":[30,49,"FUNCTION","42e71318a4fa4097","zYOZoUvKx3NL"]
    }
   },
   "codeboarding_cli/commands/full_analysis.py":{
@@ -5266,7 +5267,7 @@
     {
      "name":"Scope Semantic Analysis",
      "component_id":"3.2",
-     "description":"Executes semantic scope analysis via LLMs, renders architectural context, and structures component and relation metadata.",
+     "description":"Executes LLM-driven semantic scope analysis, formats architectural prompts, and structures component and relation responses.",
      "key_entities":[
       {
        "qualified_name":"agents.scope_analysis_agent.ScopeAnalysisAgent",
@@ -5276,12 +5277,8 @@
       },
       {"qualified_name":"agents.agent_responses.Relation","reference_file":"agents/agent_responses.py","reference_start_line":127,"reference_end_line":234},
       {"qualified_name":"agents.llm_config.initialize_agent_llm","reference_file":"agents/llm_config.py","reference_start_line":445,"reference_end_line":449},
-      {
-       "qualified_name":"agents.llm_config.get_current_agent_context_window",
-       "reference_file":"agents/llm_config.py",
-       "reference_start_line":452,
-       "reference_end_line":466
-      }
+      {"qualified_name":"agents.llm_errors.LLMAuthError","reference_file":"agents/llm_errors.py","reference_start_line":95,"reference_end_line":110},
+      {"qualified_name":"agents.llm_errors.LLMQuotaError","reference_file":"agents/llm_errors.py","reference_start_line":113,"reference_end_line":135}
      ],
      "source_cluster_ids":["3.0","3.3","3.7","3.8","3.9","3.10","3.16","3.17"],
      "can_expand":true,
@@ -5357,6 +5354,7 @@
       "eHWAn5jPHDEk",
       "JXa9HB-Q3xl5",
       "HXTrP1WmYysB",
+      "uchd3GfdEaU6",
       "8gBNT94RjvyO",
       "tGd6aPIFH2VR",
       "o4h85fmJJ2v0",
@@ -5476,16 +5474,6 @@
    ],
    "components_relations":[
     {
-     "relation":"structures component relations",
-     "src_name":"Component Planning and Partitioning",
-     "dst_name":"Scope Semantic Analysis",
-     "evidence":"",
-     "src_id":"3.1",
-     "dst_id":"3.2",
-     "is_static":true,
-     "key_edges":[["ZQ_BWW0V1XQb","fGvCaw5QPMwC","Appends and merges relation models during boundary resolution"]]
-    },
-    {
      "relation":"loads planning prompts",
      "src_name":"Component Planning and Partitioning",
      "dst_name":"Agent Prompt Management",
@@ -5496,6 +5484,16 @@
      "key_edges":[["7fnmxEKvl6XC","NIksOazhQLbH","Retrieves tree planning system and task prompt templates"]]
     },
     {
+     "relation":"structures component relations",
+     "src_name":"Component Planning and Partitioning",
+     "dst_name":"Scope Semantic Analysis",
+     "evidence":"",
+     "src_id":"3.1",
+     "dst_id":"3.2",
+     "is_static":true,
+     "key_edges":[["ZQ_BWW0V1XQb","fGvCaw5QPMwC","Merges and standardizes relation edges against relation schema"]]
+    },
+    {
      "relation":"queries model capability limits",
      "src_name":"Scope Semantic Analysis",
      "dst_name":"Component Planning and Partitioning",
@@ -5503,7 +5501,7 @@
      "src_id":"3.2",
      "dst_id":"3.1",
      "is_static":true,
-     "key_edges":[["RMWEdxim2Zc_","EoVgePsVi2Y-","Resolves token context window limits for active agent models"]]
+     "key_edges":[["RMWEdxim2Zc_","EoVgePsVi2Y-","Resolves model context window boundaries for agent configuration"]]
     },
     {
      "relation":"initializes repository inspection tools",
@@ -5513,7 +5511,7 @@
      "src_id":"3.2",
      "dst_id":"3.3",
      "is_static":true,
-     "key_edges":[["Pd8rX8A4XvrH","lLE_efOD_EVp","Binds scoped file reading and call graph tools into the analysis agent"]]
+     "key_edges":[["Pd8rX8A4XvrH","RBJwp54slUso","Initializes tools for file reading and method call extraction"]]
     },
     {
      "relation":"loads analysis prompts and profiles",
@@ -5523,7 +5521,7 @@
      "src_id":"3.2",
      "dst_id":"3.4",
      "is_static":true,
-     "key_edges":[["HyMFkIU_AETc","N_vzqkBnbx-O","Loads prompts and resolves profile configurations for semantic analysis"]]
+     "key_edges":[["HyMFkIU_AETc","N_vzqkBnbx-O","Resolves scope analysis prompts and model-specific profiles"]]
     }
    ]
   },
@@ -5535,8 +5533,8 @@
     {
      "qualified_name":"codeboarding_cli.bootstrap.bootstrap_environment",
      "reference_file":"codeboarding_cli/bootstrap.py",
-     "reference_start_line":29,
-     "reference_end_line":46
+     "reference_start_line":30,
+     "reference_end_line":49
     },
     {
      "qualified_name":"codeboarding_cli.commands.full_analysis._run_local",
@@ -5563,9 +5561,21 @@
     {
      "name":"Command Line Interface",
      "component_id":"4.1",
-     "description":"Parses command-line arguments and orchestrates analysis and rendering flows for local and remote repositories.",
+     "description":"Parses command-line arguments, bootstraps run environments, and orchestrates analysis workflows and documentation exports.",
      "key_entities":[
       {"qualified_name":"codeboarding_cli.main.main","reference_file":"codeboarding_cli/main.py","reference_start_line":125,"reference_end_line":132},
+      {
+       "qualified_name":"codeboarding_cli.bootstrap.bootstrap_environment",
+       "reference_file":"codeboarding_cli/bootstrap.py",
+       "reference_start_line":30,
+       "reference_end_line":49
+      },
+      {
+       "qualified_name":"codeboarding_cli.bootstrap.resolve_local_run_paths",
+       "reference_file":"codeboarding_cli/bootstrap.py",
+       "reference_start_line":18,
+       "reference_end_line":27
+      },
       {
        "qualified_name":"codeboarding_cli.commands.full_analysis.run_from_args",
        "reference_file":"codeboarding_cli/commands/full_analysis.py",
@@ -5758,8 +5768,8 @@
      "dst_id":"4.2",
      "is_static":true,
      "key_edges":[
-      ["C73dC1gRgQTx","Wbqpt2mdDCAu","Generates formatted documentation from analysis results"],
-      ["OzQv5LvKrLpG","Wbqpt2mdDCAu","Triggers documentation rendering from GitHub Action entry point"]
+      ["C73dC1gRgQTx","Wbqpt2mdDCAu","Invokes document rendering after remote analysis completes"],
+      ["LCPd5ZmD7Pz-","Wbqpt2mdDCAu","Generates HTML documentation from analysis artifacts"]
      ]
     },
     {
@@ -5771,9 +5781,8 @@
      "dst_id":"4.3",
      "is_static":true,
      "key_edges":[
-      ["A6NpNZuTbxyP","p6DSCO3ybtAr","Executes analysis pipeline for remote repository analysis"],
-      ["C73dC1gRgQTx","2FQ8sKriHby7","Invokes full analysis workflow"],
-      ["XwXg902E5Ti0","p6DSCO3ybtAr","Executes analysis pipeline for local repository analysis"]
+      ["A6NpNZuTbxyP","p6DSCO3ybtAr","Executes the repository analysis pipeline for remote targets"],
+      ["XwXg902E5Ti0","p6DSCO3ybtAr","Executes the repository analysis pipeline for local targets"]
      ]
     }
    ]
@@ -6828,14 +6837,14 @@
    "key_edges":[["n8Xdf1qZfuhs","q9byDBb-DLGX","Inspects call graph edges and node labels to render scoping prompts"]]
   },
   {
-   "relation":"queries ignore rules and monitoring hooks",
+   "relation":"uses infrastructure and telemetry services",
    "src_name":"Scope Semantic Analysis",
    "dst_name":"Telemetry And Monitoring",
    "evidence":"",
    "src_id":"3.2",
    "dst_id":"2.1",
    "is_static":true,
-   "key_edges":[]
+   "key_edges":[["uchd3GfdEaU6","-9URpjBH7I4G","Captures telemetry errors when LLM quotas are exhausted."]]
   },
   {
    "relation":"queries ignore rules and monitoring hooks",
@@ -6865,7 +6874,10 @@
    "src_id":"3.2",
    "dst_id":"3.3",
    "is_static":true,
-   "key_edges":[["Pd8rX8A4XvrH","lLE_efOD_EVp","Binds scoped file reading and call graph tools into the analysis agent"]]
+   "key_edges":[
+    ["Pd8rX8A4XvrH","RBJwp54slUso","Initializes tools for file reading and method call extraction"],
+    ["Pd8rX8A4XvrH","lLE_efOD_EVp","Binds scoped file reading and call graph tools into the analysis agent"]
+   ]
   },
   {
    "relation":"loads analysis prompts and profiles",
@@ -6925,7 +6937,7 @@
    "src_id":"4.1",
    "dst_id":"2.3",
    "is_static":true,
-   "key_edges":[]
+   "key_edges":[["zYOZoUvKx3NL","0zas6Owzhmo5","Ensures required development tools and sets up logging."]]
   },
   {
    "relation":"configures environment and execution options",
@@ -6938,14 +6950,17 @@
    "key_edges":[["zYOZoUvKx3NL","Aml4p_oK0fIU","Initializes tool installations, loggers, and user configurations from bootstrap commands"]]
   },
   {
-   "relation":"initializes agent models and catches LLM exceptions",
+   "relation":"configures language models and validates quota",
    "src_name":"Command Line Interface",
    "dst_name":"Scope Semantic Analysis",
    "evidence":"",
    "src_id":"4.1",
    "dst_id":"3.2",
    "is_static":true,
-   "key_edges":[["zYOZoUvKx3NL","uYL3K73_mz5p","Validates and configures LLM models before starting analysis runs"]]
+   "key_edges":[
+    ["zYOZoUvKx3NL","uYL3K73_mz5p","Configures and validates LLM provider credentials during bootstrap."],
+    ["zYOZoUvKx3NL","uchd3GfdEaU6","Checks LLM quota consumption before initiating analysis runs."]
+   ]
   },
   {
    "relation":"renders documentation via",
@@ -6957,6 +6972,7 @@
    "is_static":true,
    "key_edges":[
     ["C73dC1gRgQTx","Wbqpt2mdDCAu","Generates formatted documentation from analysis results"],
+    ["LCPd5ZmD7Pz-","Wbqpt2mdDCAu","Generates HTML documentation from analysis artifacts"],
     ["OzQv5LvKrLpG","Wbqpt2mdDCAu","Triggers documentation rendering from GitHub Action entry point"]
    ]
   },
@@ -6970,8 +6986,8 @@
    "is_static":true,
    "key_edges":[
     ["A6NpNZuTbxyP","p6DSCO3ybtAr","Executes analysis pipeline for remote repository analysis"],
-    ["C73dC1gRgQTx","2FQ8sKriHby7","Invokes full analysis workflow"],
-    ["XwXg902E5Ti0","p6DSCO3ybtAr","Executes analysis pipeline for local repository analysis"]
+    ["XwXg902E5Ti0","p6DSCO3ybtAr","Executes analysis pipeline for local repository analysis"],
+    ["C73dC1gRgQTx","2FQ8sKriHby7","Invokes full analysis workflow"]
    ]
   },
   {
@@ -6982,7 +6998,7 @@
    "src_id":"4.1",
    "dst_id":"5.1",
    "is_static":true,
-   "key_edges":[]
+   "key_edges":[["htZdCpONHVpD","N4pVoWy2U2k9","Handles scope semantic validation exceptions during analysis commands."]]
   },
   {
    "relation":"drives diagram generation and analysis pipelines",
@@ -7195,7 +7211,10 @@
    "src_id":"5.1",
    "dst_id":"3.2",
    "is_static":true,
-   "key_edges":[["JnpENMr2cpvi","HWVp1g3akHoQ","Parses component analysis results and structural insights produced by agents"]]
+   "key_edges":[
+    ["eeviG1lw-aDP","WILelkhnrarw","Reads serialized analysis insight responses from document storage."],
+    ["JnpENMr2cpvi","HWVp1g3akHoQ","Parses component analysis results and structural insights produced by agents"]
+   ]
   },
   {
    "relation":"queries coverage and indexing",
@@ -7594,6 +7613,7 @@
   ["X7m29RTcUbGH","dgPlAsv_kgtV",[[483,20],[484,12]]],
   ["y1qqMHMzDaQw","VMLt2Xi8snYN",[[448,25]]],
   ["y1qqMHMzDaQw","McqUsIbvuRUq",[[448,25]]],
+  ["uchd3GfdEaU6","-9URpjBH7I4G",[[162,9]]],
   ["n8Xdf1qZfuhs","q9byDBb-DLGX",[[57,26],[57,74]]],
   ["n8Xdf1qZfuhs","OvOKTsgxqL7x",[[57,74]]],
   ["n8Xdf1qZfuhs","c8nPQXBCa7vD",[[57,26]]],
@@ -7656,19 +7676,20 @@
   ["AH6ebrsa_zAh","MnMxFkaqqCxA",[[87,32]]],
   ["JFXgynPjO35m","4TtlYWFkbb0V",[[293,9]]],
   ["JFXgynPjO35m","ulAVCnDrEeeq",[[297,21]]],
-  ["zYOZoUvKx3NL","uYL3K73_mz5p",[[34,5]]],
-  ["zYOZoUvKx3NL","Q9a-c8VRi-AO",[[35,5]]],
-  ["zYOZoUvKx3NL","g1U_Wkv6yCTO",[[36,18]]],
-  ["zYOZoUvKx3NL","qn8MD_4-A52U",[[36,5]]],
-  ["zYOZoUvKx3NL","y5epjpQukTOF",[[46,9]]],
-  ["zYOZoUvKx3NL","0zas6Owzhmo5",[[45,9]]],
-  ["zYOZoUvKx3NL","KpXt5a9qvUsK",[[30,5]]],
-  ["zYOZoUvKx3NL","Aml4p_oK0fIU",[[33,14]]],
-  ["zYOZoUvKx3NL","i5IuA6rlbwxF",[[33,14]]],
-  ["zYOZoUvKx3NL","NpYGc8raWmfS",[[31,5]]],
-  ["zYOZoUvKx3NL","sCZBm4uzi1Um",[[32,16]]],
-  ["zYOZoUvKx3NL","kz9uhZ76lCmp",[[38,9]]],
-  ["FioE5WKTAG-Z","OIpTZZmgXxcf",[[26,12]]],
+  ["zYOZoUvKx3NL","uYL3K73_mz5p",[[36,5]]],
+  ["zYOZoUvKx3NL","Q9a-c8VRi-AO",[[37,5]]],
+  ["zYOZoUvKx3NL","uchd3GfdEaU6",[[38,5]]],
+  ["zYOZoUvKx3NL","g1U_Wkv6yCTO",[[39,18]]],
+  ["zYOZoUvKx3NL","qn8MD_4-A52U",[[39,5]]],
+  ["zYOZoUvKx3NL","y5epjpQukTOF",[[49,9]]],
+  ["zYOZoUvKx3NL","0zas6Owzhmo5",[[48,9]]],
+  ["zYOZoUvKx3NL","KpXt5a9qvUsK",[[32,5]]],
+  ["zYOZoUvKx3NL","Aml4p_oK0fIU",[[35,14]]],
+  ["zYOZoUvKx3NL","i5IuA6rlbwxF",[[35,14]]],
+  ["zYOZoUvKx3NL","NpYGc8raWmfS",[[33,5]]],
+  ["zYOZoUvKx3NL","sCZBm4uzi1Um",[[34,16]]],
+  ["zYOZoUvKx3NL","kz9uhZ76lCmp",[[41,9]]],
+  ["FioE5WKTAG-Z","OIpTZZmgXxcf",[[27,12]]],
   ["A6NpNZuTbxyP","p6DSCO3ybtAr",[[216,5]]],
   ["A6NpNZuTbxyP","MPQyTZWajH37",[[217,16]]],
   ["C73dC1gRgQTx","2FQ8sKriHby7",[[193,29]]],

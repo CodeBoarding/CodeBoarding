@@ -1,17 +1,17 @@
 {
   "repository_name": ".codeboarding-target",
-  "timestamp": "2026-12-01T00:11:44.998462+00:00",
-  "overall_score": 0.9974622356495468,
+  "timestamp": "2026-12-06T18:27:16.752145+00:00",
+  "overall_score": 0.997463768115942,
   "check_summaries": [
     {
       "check_name": "function_size",
       "description": "Checks that functions/methods do not exceed line count thresholds",
       "languages": [],
       "check_type": "standard",
-      "total_entities_checked": 1647,
+      "total_entities_checked": 1648,
       "findings_count": 1,
       "warning_count": 1,
-      "score": 0.9993928354584092,
+      "score": 0.9993932038834952,
       "finding_groups": [
         {
           "severity": "warning",
@@ -66,13 +66,6 @@
               "metric_value": 0.0
             },
             {
-              "entity_name": "[unused_variable] \"_key_tail\" is not accessed",
-              "file_path": "agents/llm_errors.py",
-              "line_start": 139,
-              "line_end": 139,
-              "metric_value": 0.0
-            },
-            {
               "entity_name": "[unused_variable] \"_exc\" is not accessed",
               "file_path": "agents/retry.py",
               "line_start": 66,
@@ -84,6 +77,13 @@
               "file_path": "codeboarding_workflows/analysis.py",
               "line_start": 36,
               "line_end": 36,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_key_tail\" is not accessed",
+              "file_path": "agents/llm_errors.py",
+              "line_start": 170,
+              "line_end": 170,
               "metric_value": 0.0
             }
           ]
@@ -145,13 +145,13 @@
       "composite_risk_score": 10.0
     },
     {
-      "file_path": "agents/llm_errors.py",
+      "file_path": "agents/retry.py",
       "total_findings": 1,
       "warning_findings": 0,
       "composite_risk_score": 10.0
     },
     {
-      "file_path": "agents/retry.py",
+      "file_path": "agents/llm_errors.py",
       "total_findings": 1,
       "warning_findings": 0,
       "composite_risk_score": 10.0
