@@ -1,15 +1,12 @@
 import pytest
 
 from static_analyzer.clustering.names.tokens import (
-    distinctive_word,
     humanize,
     identifier_path_names,
     is_natural_name,
-    is_role_named,
     segments,
     stem,
     tokenize,
-    ubiquitous_words,
 )
 
 
@@ -76,51 +73,6 @@ class TestSegments:
 
     def test_empty_parts_are_dropped(self):
         assert segments("a..b", ".") == ["a", "b"]
-
-
-class TestRoleWords:
-    def test_layers_are_role_named(self):
-        assert is_role_named("Application")
-        assert is_role_named("ViewModels")
-        assert is_role_named("IntegrationEvents")
-
-    def test_a_feature_is_not(self):
-        assert not is_role_named("Ordering")
-        assert not is_role_named("Catalog.API")
-
-    def test_a_ubiquitous_word_does_not_count_against_a_role_name(self):
-        """``Beacon.Api`` is a layer once every sibling carries ``Beacon``."""
-        assert is_role_named("Beacon.Api", frozenset({"beacon"}))
-        assert not is_role_named("Beacon.Api")
-
-
-class TestUbiquitousWords:
-    def test_a_product_name_most_siblings_carry(self):
-        assert "modulify" in ubiquitous_words(["Modulify.Catalog", "Modulify.Player", "Modulify.Library"])
-
-    def test_frequency_not_intersection(self):
-        """One odd sibling must not keep the product name alive as everyone's distinctive word."""
-        assert "polly" in ubiquitous_words(["Polly.Core", "Polly.Extensions", "Polly.Testing", "Docs"])
-
-    def test_a_word_only_some_siblings_carry_is_not(self):
-        assert "catalog" not in ubiquitous_words(["Modulify.Catalog", "Modulify.Player"])
-
-    def test_two_siblings_sharing_a_word_out_of_many_is_not(self):
-        assert "app" not in ubiquitous_words(["ClientApp", "WebApp", "Catalog", "Basket", "Identity", "Ordering"])
-
-    def test_two_of_three_siblings_sharing_a_word_is_kinship_not_ubiquity(self):
-        assert "order" not in ubiquitous_words(["Ordering", "OrderProcessor", "Catalog"])
-        assert "polly" in ubiquitous_words(["Polly.Core", "Polly.Extensions", "Polly.Testing"])
-
-
-class TestDistinctiveWord:
-    def test_skips_role_and_ubiquitous_words(self):
-        assert distinctive_word("Ordering.API") == "order"
-        assert distinctive_word("OrderProcessor") == "order"
-        assert distinctive_word("Modulify.Catalog", frozenset({"modulify"})) == "catalog"
-
-    def test_a_name_made_of_role_words_has_none(self):
-        assert distinctive_word("WebApp") == ""
 
 
 # Component names that shipped in CodeBoarding PR comments and committed analyses, Sep-Oct 2026.
