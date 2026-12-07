@@ -1,7 +1,7 @@
 {
   "repository_name": ".codeboarding-target",
-  "timestamp": "2026-12-07T15:03:32.505406+00:00",
-  "overall_score": 0.9843561973525873,
+  "timestamp": "2026-12-07T17:30:12.339466+00:00",
+  "overall_score": 0.9884963768115942,
   "check_summaries": [
     {
       "check_name": "function_size",
@@ -36,15 +36,15 @@
       "check_type": "circular_dependencies",
       "cycles": [
         "codeboarding_cli -> codeboarding_cli.commands -> codeboarding_cli",
-        "health.checks -> health -> health.checks",
-        "agents.llm_renderers -> agents -> agents.llm_renderers",
-        "static_analyzer.engine.adapters -> static_analyzer -> static_analyzer.engine.adapters",
-        "static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer -> static_analyzer.engine.adapters",
-        "static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer.cfg -> static_analyzer -> static_analyzer.engine.adapters",
+        "health -> health.checks -> health",
+        "agents -> agents.llm_renderers -> agents",
         "static_analyzer.cfg -> static_analyzer -> static_analyzer.cfg",
         "static_analyzer.cfg -> static_analyzer -> static_analyzer.engine -> static_analyzer.cfg",
+        "static_analyzer.cfg -> static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer.cfg",
+        "static_analyzer.engine.adapters -> static_analyzer -> static_analyzer.engine.adapters",
+        "static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer -> static_analyzer.engine.adapters",
         "static_analyzer.engine -> static_analyzer -> static_analyzer.engine",
-        "infra.tool_registry -> infra -> infra.tool_registry"
+        "infra -> infra.tool_registry -> infra"
       ],
       "packages_checked": 25,
       "packages_in_cycles": 12
@@ -54,10 +54,10 @@
       "description": "Detects unused imports, variables, functions, and dead code via LSP diagnostics",
       "languages": [],
       "check_type": "standard",
-      "total_entities_checked": 25,
-      "findings_count": 25,
-      "warning_count": 3,
-      "score": 0.0,
+      "total_entities_checked": 19,
+      "findings_count": 19,
+      "warning_count": 1,
+      "score": 0.04999999999999993,
       "finding_groups": [
         {
           "severity": "info",
@@ -189,34 +189,6 @@
               "line_start": 1460,
               "line_end": 1460,
               "metric_value": 0.0
-            },
-            {
-              "entity_name": "[unused_variable] \"config\" is not accessed",
-              "file_path": "health/checks/unused_code_diagnostics.py",
-              "line_start": 267,
-              "line_end": 267,
-              "metric_value": 0.0
-            },
-            {
-              "entity_name": "[unused_variable] \"_i\" is not accessed",
-              "file_path": "infra/install.py",
-              "line_start": 742,
-              "line_end": 742,
-              "metric_value": 0.0
-            },
-            {
-              "entity_name": "[unused_variable] \"ANALYSIS_FILENAME\" is not accessed",
-              "file_path": "infra/utils.py",
-              "line_start": 10,
-              "line_end": 10,
-              "metric_value": 0.0
-            },
-            {
-              "entity_name": "[unused_variable] \"to_absolute_path\" is not accessed",
-              "file_path": "infra/utils.py",
-              "line_start": 11,
-              "line_end": 11,
-              "metric_value": 0.0
             }
           ]
         },
@@ -231,20 +203,6 @@
               "line_start": 36,
               "line_end": 36,
               "metric_value": 0.0
-            },
-            {
-              "entity_name": "[unused_import] Import \"ANALYSIS_FILENAME\" is not accessed",
-              "file_path": "infra/utils.py",
-              "line_start": 10,
-              "line_end": 10,
-              "metric_value": 0.0
-            },
-            {
-              "entity_name": "[unused_import] Import \"to_absolute_path\" is not accessed",
-              "file_path": "infra/utils.py",
-              "line_start": 11,
-              "line_end": 11,
-              "metric_value": 0.0
             }
           ]
         }
@@ -256,12 +214,6 @@
       "file_path": "diagram_analysis/diagram_generator.py",
       "total_findings": 12,
       "warning_findings": 0,
-      "composite_risk_score": 50.0
-    },
-    {
-      "file_path": "infra/utils.py",
-      "total_findings": 4,
-      "warning_findings": 2,
       "composite_risk_score": 50.0
     },
     {
@@ -296,18 +248,6 @@
     },
     {
       "file_path": "agents/retry.py",
-      "total_findings": 1,
-      "warning_findings": 0,
-      "composite_risk_score": 10.0
-    },
-    {
-      "file_path": "health/checks/unused_code_diagnostics.py",
-      "total_findings": 1,
-      "warning_findings": 0,
-      "composite_risk_score": 10.0
-    },
-    {
-      "file_path": "infra/install.py",
       "total_findings": 1,
       "warning_findings": 0,
       "composite_risk_score": 10.0
