@@ -67,6 +67,9 @@ jobs:
         with:
           mode: sync
           codeboarding_analysis_location: in_place
+          # Same depth as the review job: a review starts from what sync saved only at the
+          # same depth, and the action refuses to run when two CodeBoarding steps differ.
+          depth_cap: 4
           # Your CodeBoarding plan, on CodeBoarding's hosted tier. The run fails with
           # a message naming this secret if CODEBOARDING_LICENSE is not set.
           llm: license
