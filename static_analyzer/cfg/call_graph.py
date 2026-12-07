@@ -87,10 +87,6 @@ class CallGraph:
         """Check if a name (or any of its aliases) maps to a node in the graph."""
         return self.canonical_name(name) in self.nodes
 
-    def get_edge(self, src_name: str, dst_name: str) -> Edge | None:
-        """Return the call edge between the canonical endpoints, if any."""
-        return self._edge_by_key.get((self.canonical_name(src_name), self.canonical_name(dst_name)))
-
     def canonical_name(self, name: str) -> str:
         """Resolve a possibly-aliased name to the canonical name in the graph."""
         return self._alias_to_canonical.get(name, name)

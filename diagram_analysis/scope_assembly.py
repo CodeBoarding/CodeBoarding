@@ -14,7 +14,6 @@ from agents.relation_edges import (
     edge_crosses_components,
     ground_relation_edges,
     prune_ungrounded_edges,
-    rebind_edges_to_indexed_names,
 )
 from agents.scope_analysis_agent import ScopeAnalysisResult
 from agents.scope_ids import ROOT_SCOPE_ID
@@ -350,7 +349,7 @@ class ScopeAssembler:
         """Re-apply static edge filters after incremental relation preservation."""
         ownership = ComponentOwnershipIndex.from_analysis(analysis)
         analysis.components_relations = prune_ungrounded_edges(
-            rebind_edges_to_indexed_names(analysis.components_relations, ownership.indexed_name),
+            analysis.components_relations,
             ownership.owner_of,
             keep_edge,
             changed_members,

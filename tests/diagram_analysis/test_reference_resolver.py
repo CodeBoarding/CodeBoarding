@@ -8,7 +8,6 @@ from agents.file_index_models import FileMethodGroup, MethodEntry
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.config import NodeType
 from static_analyzer.cfg import Edge
-from static_analyzer.cfg.call_graph import CallGraph
 from static_analyzer.node import Node
 from diagram_analysis.reference_resolver import StaticReferenceResolver
 
@@ -24,7 +23,6 @@ class TestStaticReferenceResolver(unittest.TestCase):
         self.static_analysis = MagicMock(spec=StaticAnalysisResults)
         self.static_analysis.get_languages.return_value = ["python"]
         self.static_analysis.iter_reference_nodes.return_value = []
-        self.static_analysis.get_cfg.return_value = CallGraph()
         self.resolver = StaticReferenceResolver(self.repo_dir, self.static_analysis)
 
     def tearDown(self):
@@ -313,28 +311,6 @@ class TestStaticReferenceResolver(unittest.TestCase):
         )
 
         self.assertFalse(self.resolver.keep_relation_edge(edge))
-
-    def test_keep_relation_edge_keeps_cfg_call_named_by_unresolved_alias(self):
-        cfg = CallGraph(language="cpp")
-        cfg.add_node(self._node("ns.Engine.run", "engine.cpp", 1, 5))
-        cfg.add_node(self._node("ns.Parser.parse", "parser.cpp", 1, 5))
-        cfg.add_node(self._node("Parser.parse", "parser.cpp", 1, 5))
-        cfg.add_edge("ns.Engine.run", "ns.Parser.parse")
-        self.static_analysis.get_languages.return_value = ["cpp"]
-        self.static_analysis.get_cfg.return_value = cfg
-        self.static_analysis.get_reference.side_effect = self._resolves()
-        self.static_analysis.get_loose_reference.return_value = ("", None)
-        aliased = RelationEdge(
-            source=SourceCodeReference(qualified_name="ns.Engine.run"),
-            target=SourceCodeReference(qualified_name="Parser.parse"),
-        )
-        uncalled = RelationEdge(
-            source=SourceCodeReference(qualified_name="ns.Parser.parse"),
-            target=SourceCodeReference(qualified_name="ns.Engine.run"),
-        )
-
-        self.assertTrue(self.resolver.keep_relation_edge(aliased))
-        self.assertFalse(self.resolver.keep_relation_edge(uncalled))
 
     def test_fix_source_code_reference_lines_drops_same_endpoint_key_edge(self):
         node = self._node("service.OCR.extract_text", "service.py", 1, 2)

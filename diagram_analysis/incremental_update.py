@@ -15,11 +15,10 @@ from agents.agent_responses import (
     assign_relation_ids,
     iter_components,
 )
-from agents.component_ownership import ComponentOwnershipIndex
 from agents.content_hash import SourceCache
 from agents.file_index_models import FileMethodGroup, MethodEntry
 from agents.incremental_results import ScopeRelationContext, ScopeUpdateResult
-from agents.relation_edges import CfgCallLookup, index_relation_endpoints, preserve_unchanged_relations
+from agents.relation_edges import index_relation_endpoints, preserve_unchanged_relations
 from agents.scope_ids import ROOT_SCOPE_ID
 from infra.clustering_ids import CodeBoardingClusterIds
 from diagram_analysis.file_index import build_file_methods_from_nodes, build_files_index
@@ -305,8 +304,12 @@ class IncrementalUpdater:
                 )
             }
             commit_changed = changed_component_ids | (set(context.changed_ids) - live_ids)
-            cfg_lookup = CfgCallLookup(self.static_analysis.available_cfgs().values())
-
+            live_qnames = {
+                qualified_name
+                for cluster_result in context.cluster_results.values()
+                for members in cluster_result.clusters.values()
+                for qualified_name in members
+            }
             for relation in scope.components_relations:
                 # Carry the baseline forward when regenerated component ids changed but names did not.
                 pair = (relation.src_id, relation.dst_id)
@@ -319,13 +322,9 @@ class IncrementalUpdater:
                 baseline_by_pair,
                 commit_changed,
                 live_ids,
-                cfg_lookup.has_call,
+                live_qnames,
                 changed_members,
                 gated_members,
-                has_symbol=cfg_lookup.has_symbol,
-                owner_of=ComponentOwnershipIndex.from_analysis(scope).owner_of,
-                canonical_name=cfg_lookup.canonical_reference,
-                unattributed_change=bool(unattributed_files),
             )
             # Preservation runs after the grounding filters and re-injects baseline edges, so
             # the assembled list is filtered once more — otherwise a baseline's invented or
