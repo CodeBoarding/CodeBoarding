@@ -48,6 +48,7 @@ jobs:
       - uses: CodeBoarding/CodeBoarding-action@v1
         with:
           codeboarding_analysis_location: in_place
+          depth_cap: 4
           # Your CodeBoarding plan, on CodeBoarding's hosted tier. The run fails with
           # a message naming this secret if CODEBOARDING_LICENSE is not set.
           llm: license
