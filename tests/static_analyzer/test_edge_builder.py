@@ -6,6 +6,7 @@ import pytest
 from unittest.mock import MagicMock, patch
 
 from static_analyzer.engine.edge_builder import (
+    DispatchIndex,
     EdgeMap,
     SymbolIndex,
     _is_valid_edge,
@@ -806,6 +807,109 @@ class TestOnlyDispatchedCallsExpand:
         assert asked == {(6, 2)}
         assert ("app.Series.constructor", "app.Model.constructor") in edges
         assert ("app.Series.describe", "app.Model.describe") in edges
+
+
+class TestCallsOnTheRunningObject:
+    """``Destroy()`` inside ``Zap`` runs Zap's own chain, never a sibling's override."""
+
+    _SOURCE = (
+        "class Base\n"
+        "{\n"
+        "    public virtual void Destroy() { }\n"
+        "}\n"
+        "class Zap : Base\n"
+        "{\n"
+        "    void Tidy() { Destroy(); }\n"
+        "    void Hit(Base other) { other.Destroy(); }\n"
+        "}\n"
+        "class Reflect : Base\n"
+        "{\n"
+        "    public override void Destroy() { }\n"
+        "}\n"
+    )
+
+    def _build(self, tmp_path: Path) -> tuple[EdgeMap, EdgeBuildContext]:
+        lsp = _make_lsp()
+        ctx, _ = _make_ctx(lsp)
+        src = tmp_path / "Spells.cs"
+        src.write_text(self._SOURCE)
+        base: list[tuple[str, int]] = [("Base", NodeType.CLASS)]
+        zap: list[tuple[str, int]] = [("Zap", NodeType.CLASS)]
+        reflect: list[tuple[str, int]] = [("Reflect", NodeType.CLASS)]
+        _register(
+            ctx,
+            src,
+            [
+                _sym("Base", "Base", NodeType.CLASS, str(src), 0, 6, 3, 1),
+                _sym("Destroy", "Base.Destroy", NodeType.METHOD, str(src), 2, 24, 2, 37, base),
+                _sym("Zap", "Zap", NodeType.CLASS, str(src), 4, 6, 8, 1),
+                _sym("Tidy", "Zap.Tidy", NodeType.METHOD, str(src), 6, 9, 6, 30, zap),
+                _sym("Hit", "Zap.Hit", NodeType.METHOD, str(src), 7, 9, 7, 45, zap),
+                _sym("Reflect", "Reflect", NodeType.CLASS, str(src), 9, 6, 12, 1),
+                _sym("Destroy", "Reflect.Destroy", NodeType.METHOD, str(src), 11, 25, 11, 38, reflect),
+            ],
+        )
+        _answer(lsp, {(6, 18): (2, 24), (7, 33): (2, 24)}, src)
+        return build_edges_via_definitions(_DispatchingTestAdapter(), ctx, [src]), ctx
+
+    def test_a_call_on_the_running_object_reaches_no_sibling_override(self, tmp_path: Path):
+        edges, _ = self._build(tmp_path)
+
+        assert ("Zap.Tidy", "Base.Destroy") in edges
+        assert ("Zap.Tidy", "Reflect.Destroy") not in edges
+
+    def test_a_call_on_a_base_typed_receiver_still_reaches_every_override(self, tmp_path: Path):
+        edges, _ = self._build(tmp_path)
+
+        assert ("Zap.Hit", "Reflect.Destroy") in edges
+
+    def test_the_merged_graph_learns_which_class_the_call_ran_in(self, tmp_path: Path):
+        _, ctx = self._build(tmp_path)
+
+        overrides = {(s.caller, s.receiver) for s in ctx.external_call_sites if s.kind == OVERRIDE}
+        assert overrides == {("Zap.Tidy", "Zap"), ("Zap.Hit", "")}
+
+
+class TestOverrideTargets:
+    """``Base`` is derived by ``Zap`` and ``Reflect``; ``ZapPlus`` derives ``Zap``; both leaves override ``Destroy``."""
+
+    def _targets(self, receiver: str) -> set[str]:
+        st = SymbolTable(_TestAdapter())
+        path = "/repo/Spells.cs"
+        base = _sym("Base", "Base", NodeType.CLASS, path, 0)
+        zap = _sym("Zap", "Zap", NodeType.CLASS, path, 20)
+        zap_plus = _sym("ZapPlus", "ZapPlus", NodeType.CLASS, path, 40)
+        reflect = _sym("Reflect", "Reflect", NodeType.CLASS, path, 60)
+        symbols = [
+            base,
+            _sym("Destroy", "Base.Destroy", NodeType.METHOD, path, 2),
+            zap,
+            zap_plus,
+            _sym("Destroy", "ZapPlus.Destroy", NodeType.METHOD, path, 42),
+            reflect,
+            _sym("Destroy", "Reflect.Destroy", NodeType.METHOD, path, 62),
+        ]
+        for sym in symbols:
+            st._symbols[sym.qualified_name] = sym
+        dispatch = DispatchIndex(
+            subclasses={"Base": [zap, reflect], "Zap": [zap_plus]},
+            modifiers={
+                ("ZapPlus", "Destroy"): frozenset({"override"}),
+                ("Reflect", "Destroy"): frozenset({"override"}),
+            },
+            ambiguous=set(),
+        )
+        return {sym.qualified_name for sym in _override_targets(st._symbols["Base.Destroy"], st, dispatch, receiver)}
+
+    @pytest.mark.parametrize("receiver", ["", "Base", "Elsewhere"], ids=["no-receiver", "the-owner", "unrelated"])
+    def test_any_receiver_not_below_the_owner_reaches_every_override(self, receiver: str):
+        assert self._targets(receiver) == {"ZapPlus.Destroy", "Reflect.Destroy"}
+
+    def test_a_derived_receiver_reaches_only_overrides_at_or_below_it(self):
+        assert self._targets("Zap") == {"ZapPlus.Destroy"}
+
+    def test_a_receiver_that_overrides_reaches_its_own_override(self):
+        assert self._targets("Reflect") == {"Reflect.Destroy"}
 
 
 class _SubtypesInSourceTestAdapter(_DefinitionsTestAdapter):

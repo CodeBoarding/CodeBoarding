@@ -1280,6 +1280,40 @@ class TestNamesBaseMember:
         assert not self._bound(f, source, 4, 10)
 
 
+class TestNamesSelfMember:
+    _CSHARP = (
+        "class A : B\n"
+        "{\n"
+        "    void Run(B other)\n"
+        "    {\n"
+        "        Destroy();\n"
+        "        this.Destroy();\n"
+        "        base.Destroy();\n"
+        "        other.Destroy();\n"
+        "        Make<int>();\n"
+        "        System.Action act = () => Destroy();\n"
+        "    }\n"
+        "}\n"
+    )
+
+    def _self(self, path: Path, source: str, line: int, column: int) -> bool:
+        path.write_text(source)
+        return SourceInspector().names_self_member(CallSite.from_lsp_position(str(path), line, column))
+
+    @pytest.mark.parametrize(
+        "line, column", [(4, 8), (5, 13), (8, 8), (9, 34)], ids=["bare", "this", "generic", "in-lambda"]
+    )
+    def test_a_csharp_call_on_the_running_object(self, tmp_path: Path, line: int, column: int):
+        assert self._self(tmp_path / "A.cs", self._CSHARP, line, column)
+
+    @pytest.mark.parametrize("line, column", [(6, 13), (7, 14)], ids=["base", "other"])
+    def test_a_csharp_call_on_another_receiver(self, tmp_path: Path, line: int, column: int):
+        assert not self._self(tmp_path / "A.cs", self._CSHARP, line, column)
+
+    def test_only_csharp_reads_a_bare_call_as_one_on_the_running_object(self, tmp_path: Path):
+        assert not self._self(tmp_path / "a.py", "def run():\n    helper()\n", 1, 4)
+
+
 class TestFindMemberSites:
     def test_reads_and_writes_under_a_listed_name(self, tmp_path: Path):
         f = tmp_path / "app.ts"

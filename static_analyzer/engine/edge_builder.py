@@ -55,6 +55,8 @@ class ImplementationQuery:
     target_line: int
     target_char: int
     call_site: CallSite
+    # For a call on the running object, the class it runs in; empty for any other receiver.
+    receiver_qname: str = ""
 
 
 @dataclass(frozen=True)
@@ -137,7 +139,8 @@ class CallEdgeSink:
         dispatched = (
             not reference_only and target.kind in DISPATCHED_KINDS and not self._inspector.names_base_member(call_site)
         )
-        extra = _override_targets(target, self._st, self._dispatch) if dispatched else []
+        receiver = self._self_receiver(caller, call_site) if dispatched else ""
+        extra = _override_targets(target, self._st, self._dispatch, receiver) if dispatched else []
         if collection:
             extra.extend(_members_named(target, self._st, "Add"))
         if (self._adapter.is_callable(target.kind) or target.kind == NodeType.ENUM_MEMBER) and target.parent_chain:
@@ -163,8 +166,23 @@ class CallEdgeSink:
                     target_line=target.start_line,
                     target_char=target.start_char,
                     call_site=call_site,
+                    receiver_qname=receiver,
                 )
             )
+
+    def _self_receiver(self, caller: SymbolInfo, call_site: CallSite) -> str:
+        """The class *caller* runs in when *call_site* calls a member on the running object, else ``""``."""
+        if not self._inspector.names_self_member(call_site):
+            return ""
+        qname = (
+            caller.owner_qualified_name if caller.explicit_identity else parent_qualified_name(caller.qualified_name)
+        )
+        while qname:
+            enclosing = self._st.symbols.get(qname)
+            if enclosing is not None and self._adapter.is_class_like(enclosing.kind):
+                return enclosing.qualified_name
+            qname = parent_qualified_name(qname)
+        return ""
 
 
 class SymbolIndex:
@@ -235,6 +253,7 @@ def build_edges_via_definitions(
                 call_site=query.call_site,
                 kind=OVERRIDE,
                 member=query.target_qname,
+                receiver=query.receiver_qname,
             )
             for query in resolution.impl_queries_pending
         )
@@ -653,11 +672,13 @@ def _override_targets(
     target: SymbolInfo,
     st: SymbolTable,
     dispatch: DispatchIndex | None,
+    receiver: str = "",
 ) -> list[SymbolInfo]:
-    """Same-named members on every type deriving from the target's own type.
+    """Same-named members on every type deriving from the target's own type, or only from *receiver* down.
 
     A call through a base-typed reference resolves to the base declaration,
     which for an abstract member has no body; the overrides are what actually run.
+    A call on the running object of a derived *receiver* class runs only that class's chain.
     """
     if dispatch is None:
         return []
@@ -667,19 +688,31 @@ def _override_targets(
         return []
 
     member = target.qualified_name[len(owner_qname) + 1 :]
+    derived = _derived_types(dispatch, dispatch.subclasses[owner.name])
+    narrowed = next((sub for sub in derived if sub.qualified_name == receiver), None)
+    if narrowed is not None:
+        derived = [narrowed, *_derived_types(dispatch, dispatch.subclasses.get(narrowed.name, []))]
     overrides: list[SymbolInfo] = []
+    for sub in derived:
+        override = st.symbols.get(f"{sub.qualified_name}.{member}")
+        if override is not None and dispatch.dispatches_to(owner, sub.name, member):
+            overrides.append(override)
+    return overrides
+
+
+def _derived_types(dispatch: DispatchIndex, roots: list[SymbolInfo]) -> list[SymbolInfo]:
+    """*roots* and every type deriving from them, each once."""
+    found: list[SymbolInfo] = []
     seen: set[str] = set()
-    stack = list(dispatch.subclasses[owner.name])
+    stack = list(roots)
     while stack:
         sub = stack.pop()
         if sub.qualified_name in seen:
             continue
         seen.add(sub.qualified_name)
-        override = st.symbols.get(f"{sub.qualified_name}.{member}")
-        if override is not None and dispatch.dispatches_to(owner, sub.name, member):
-            overrides.append(override)
+        found.append(sub)
         stack.extend(dispatch.subclasses.get(sub.name, []))
-    return overrides
+    return found
 
 
 def _constructor_called(

@@ -132,6 +132,8 @@ _MEMBER_ACCESS_NODE_TYPES = frozenset(
 )
 # Receivers naming the enclosing class's base: a member named on one is not dispatched.
 _BASE_RECEIVER_NODE_TYPES = frozenset({"super", "base", "super_expression"})
+# C# callees with no receiver, so the running object is it: ``M()``, ``M<T>()``.
+_CSHARP_SELF_CALLEE_NODE_TYPES = frozenset({"identifier", "generic_name"})
 # A member is written, not read, as the ``left`` of one of these.
 _ASSIGNMENT_NODE_TYPES = frozenset(
     {"assignment", "assignment_expression", "augmented_assignment", "augmented_assignment_expression"}
@@ -488,6 +490,7 @@ class SourceUsageIndex:
     function_values: dict[tuple[int, int], tuple[int, int]]
     arrow_bindings: set[tuple[int, int]]
     base_member_positions: set[tuple[int, int]]
+    self_member_positions: set[tuple[int, int]]
     setter_positions: set[tuple[int, int]]
     # Each overload signature's name, to the name of the implementation it overloads.
     overload_implementations: dict[tuple[int, int], tuple[int, int]]
@@ -517,6 +520,7 @@ class SourceInspector:
             + len(index.function_values)
             + len(index.arrow_bindings)
             + len(index.base_member_positions)
+            + len(index.self_member_positions)
             + len(index.setter_positions)
             + len(index.overload_implementations)
             for index in self._usage_index_cache.values()
@@ -589,6 +593,11 @@ class SourceInspector:
         """Whether *site* names its member on the base class -- ``super.m()``, ``super.m.apply(...)`` -- so no override runs."""
         usage_index = self._usage_index(Path(site.file))
         return usage_index is not None and (site.lsp_line, site.lsp_column) in usage_index.base_member_positions
+
+    def names_self_member(self, site: CallSite) -> bool:
+        """Whether *site* calls a member on the running object -- C# ``M()``, ``this.M()`` -- so only its own type's overrides run."""
+        usage_index = self._usage_index(Path(site.file))
+        return usage_index is not None and (site.lsp_line, site.lsp_column) in usage_index.self_member_positions
 
     def find_call_sites(self, file_path: Path) -> list[CallSite]:
         """Find definition-query positions for identifiers used at call sites."""
@@ -1200,10 +1209,12 @@ class SourceInspector:
         function_values: dict[tuple[int, int], tuple[int, int]] = {}
         arrow_bindings: set[tuple[int, int]] = set()
         base_member_positions: set[tuple[int, int]] = set()
+        self_member_positions: set[tuple[int, int]] = set()
         setter_positions: set[tuple[int, int]] = set()
         overload_implementations: dict[tuple[int, int], tuple[int, int]] = {}
         language = SOURCE_EXTENSION_TO_LANGUAGE.get(file_path.suffix.lower())
         is_js_family = language in (Language.TYPESCRIPT, Language.JAVASCRIPT)
+        is_csharp = language == Language.CSHARP
         for node in self._walk(parsed.tree.root_node):
             binding = self._function_value_binding(node, file_path, unwrap_value_groups=not is_js_family)
             if binding is not None:
@@ -1238,12 +1249,15 @@ class SourceInspector:
                 member = target
             if member is not None and self._names_base_receiver(node):
                 base_member_positions.add(parsed.lsp_position(member.start_point))
+            if is_csharp and target is not None and self._names_csharp_self_receiver(node):
+                self_member_positions.add(parsed.lsp_position(target.start_point))
 
         usage_index = SourceUsageIndex(
             construction_start_positions=construction_start_positions,
             function_values=function_values,
             arrow_bindings=arrow_bindings,
             base_member_positions=base_member_positions,
+            self_member_positions=self_member_positions,
             setter_positions=setter_positions,
             overload_implementations=overload_implementations,
         )
@@ -1336,6 +1350,19 @@ class SourceInspector:
             if definition is not None and any(d.text is not None and d.text.endswith(b".setter") for d in decorators):
                 return definition.child_by_field_name("name")
         return None
+
+    @staticmethod
+    def _names_csharp_self_receiver(node: TreeSitterNode) -> bool:
+        """Whether C# *node* invokes a member on the running object: ``M()``, ``M<T>()``, ``this.M()``."""
+        if node.type != "invocation_expression":
+            return False
+        function = node.child_by_field_name("function")
+        if function is None:
+            return False
+        if function.type in _CSHARP_SELF_CALLEE_NODE_TYPES:
+            return True
+        receiver = function.child_by_field_name("expression") if function.type == "member_access_expression" else None
+        return receiver is not None and receiver.type == "this"
 
     @staticmethod
     def _names_base_receiver(node: TreeSitterNode) -> bool:
