@@ -378,6 +378,7 @@ _BASE_GROUP_NODE_TYPES = frozenset({"type_list"})
 _MEMBER_DECLARATION_NODE_TYPES = frozenset(
     {"method_declaration", "property_declaration", "indexer_declaration", "event_declaration"}
 )
+_GENERIC_PARAMETER_LIST_NODE_TYPES = frozenset({"type_parameter_list", "type_argument_list"})
 # Conditional-compilation lines, blanked (not removed) so byte offsets survive.
 # Restricted to languages where ``#`` opens a directive rather than a comment.
 _DIRECTIVE_LINE = re.compile(rb"(?m)^[ \t]*#[^\n]*")
@@ -388,6 +389,19 @@ _PREPROCESSOR_SUFFIXES = frozenset({".cs"})
 # which is cached separately and outlives the tree. Measured: going from
 # unbounded to 500k costs no wall-clock, because nothing re-reads a tree.
 TREE_NODE_BUDGET = 500_000
+
+
+def dispatch_type_name(name: str, arity: int) -> str:
+    """A type as virtual dispatch keys it: ``Pool`2`` for ``Pool<T, U>``.
+
+    Why: ``Base`` and ``Base<T>`` are distinct types, and source names a base without its parameters.
+    """
+    return f"{name}`{arity}" if arity else name
+
+
+def dispatch_signature(name: str, parameters: str) -> str:
+    """One overload of a member as virtual dispatch keys it: its name and its parameter list without whitespace."""
+    return name + "".join(parameters.split())
 
 
 def _error_node_count(tree: Tree) -> int:
@@ -1540,9 +1554,12 @@ class SourceInspector:
             name_node = self._declared_name(node)
             if name_node is None:
                 continue
-            bases = [text(self._select_query_node(base) or base) for base in self._base_type_nodes(node)]
+            bases = [
+                dispatch_type_name(text(self._select_query_node(base) or base), self._generic_arity(base))
+                for base in self._base_type_nodes(node)
+            ]
             if bases:
-                declarations.append((text(name_node), bases))
+                declarations.append((dispatch_type_name(text(name_node), self._generic_arity(node)), bases))
         return declarations
 
     def find_derived_type_names(self, file_path: Path) -> set[str]:
@@ -1609,6 +1626,16 @@ class SourceInspector:
         return declarations
 
     @staticmethod
+    def _generic_arity(node: TreeSitterNode) -> int:
+        """How many type parameters a C# declaration declares, or type arguments a base type names."""
+        while node.type == "qualified_name" and (name := node.child_by_field_name("name")) is not None:
+            node = name
+        found = next((child for child in node.children if child.type in _GENERIC_PARAMETER_LIST_NODE_TYPES), None)
+        if found is None:
+            return 0
+        return sum(1 for child in found.named_children if child.type != "attribute_list")
+
+    @staticmethod
     def _base_type_nodes(declaration: TreeSitterNode) -> list[TreeSitterNode]:
         """The individual base types a type declaration names, past the wrappers grammars add."""
         nodes: list[TreeSitterNode] = []
@@ -1671,6 +1698,8 @@ class SourceInspector:
         Why: whether a call can dispatch to a same-named member of a derived type
         is a modifier question — ``new``, ``static`` and plain redeclarations bind
         to the base — and no LSP request this engine makes carries modifiers.
+        A member with parameters is also keyed by its ``dispatch_signature``. Its bare name is kept only
+        when every overload agrees, so one overload's modifiers never decide another's.
         """
         parsed = self._parse(file_path)
         if parsed is None:
@@ -1680,6 +1709,7 @@ class SourceInspector:
             return parsed.content[node.start_byte : node.end_byte].decode("utf8", "replace")
 
         modifiers: dict[tuple[str, str], frozenset[str]] = {}
+        by_name: dict[tuple[str, str], set[frozenset[str]]] = {}
         for node in self._walk(parsed.tree.root_node):
             if node.type not in _TYPE_DECLARATION_NODE_TYPES:
                 continue
@@ -1687,7 +1717,7 @@ class SourceInspector:
             body = node.child_by_field_name("body")
             if type_name_node is None or body is None:
                 continue
-            type_name = text(type_name_node)
+            type_name = dispatch_type_name(text(type_name_node), self._generic_arity(node))
             for member in body.named_children:
                 if member.type not in _MEMBER_DECLARATION_NODE_TYPES:
                     continue
@@ -1697,7 +1727,12 @@ class SourceInspector:
                 found = {text(child) for child in member.children if child.type == "modifier"}
                 if any(child.type == "explicit_interface_specifier" for child in member.children):
                     found.add("explicit")
-                modifiers[(type_name, text(member_name_node))] = frozenset(found)
+                member_name = text(member_name_node)
+                by_name.setdefault((type_name, member_name), set()).add(frozenset(found))
+                parameters = member.child_by_field_name("parameters")
+                if parameters is not None:
+                    modifiers[(type_name, dispatch_signature(member_name, text(parameters)))] = frozenset(found)
+        modifiers.update({key: next(iter(sets)) for key, sets in by_name.items() if len(sets) == 1})
         return modifiers
 
     def kotlin_declarations(self, file_path: Path) -> KotlinDeclarations:

@@ -24,7 +24,7 @@ from static_analyzer.engine.lsp_constants import (
 )
 from static_analyzer.engine.models import CallSite, ExternalCallSite, SymbolInfo
 from static_analyzer.engine.protocols import EdgeBuildAdapter
-from static_analyzer.engine.source_inspector import SourceInspector
+from static_analyzer.engine.source_inspector import SourceInspector, dispatch_signature, dispatch_type_name
 from static_analyzer.engine.symbol_table import SymbolTable
 from static_analyzer.engine.utils import definition_location
 from static_analyzer.graph_definitions import (
@@ -83,15 +83,18 @@ class DispatchIndex:
     def dispatches_to(self, owner: SymbolInfo, subclass_name: str, member: str) -> bool:
         """Whether a call on *owner* can actually land on *subclass_name*'s *member*.
 
-        Source keys modifiers by bare names, while a server names a member with its signature
-        (``Destroy()``) and a generic type with its parameters (``Pool<T>``).
+        The overload's own modifiers decide, else those every overload of the name shares, else nothing does.
         """
-        key = (_type_name(subclass_name), _member_name(member))
+        type_name = _type_name(subclass_name)
+        name, _, parameters = member.partition("(")
+        name = name.split("<", 1)[0].strip()
+        found = self.modifiers.get((type_name, dispatch_signature(name, f"({parameters}" if parameters else "")))
+        if found is None:
+            found = self.modifiers.get((type_name, name))
         if owner.kind == NodeType.INTERFACE:
             # Implicit implementations carry no modifier at all, so the only
             # thing to exclude is a member that is not an implementation.
-            return not (self.modifiers.get(key, frozenset()) & _NON_DISPATCHING_MODIFIERS)
-        found = self.modifiers.get(key)
+            return not ((found or frozenset()) & _NON_DISPATCHING_MODIFIERS)
         if found is None:
             return True
         return "override" in found or "explicit" in found
@@ -614,7 +617,6 @@ def _build_dispatch_index(
     for sym in st.symbols.values():
         if not adapter.is_class_like(sym.kind):
             continue
-        # Source names a type without its type parameters; servers name a generic type with them.
         name = _type_name(sym.name)
         classes_by_file.setdefault(str(sym.file_path), {}).setdefault(name, sym)
         declaring_files.setdefault(name, set()).add((str(sym.file_path), sym.start_line))
@@ -626,6 +628,8 @@ def _build_dispatch_index(
 
     subclasses: dict[str, list[SymbolInfo]] = {}
     modifiers: dict[tuple[str, str], frozenset[str]] = {}
+    # A partial type, or one name two namespaces declare, can disagree across files: then nothing decides.
+    conflicting: set[tuple[str, str]] = set()
     # Why the known declarations' files too: on a warm start a subclass declared in an unchanged file
     # still overrides what a changed file calls.
     read = set(source_files)
@@ -634,7 +638,9 @@ def _build_dispatch_index(
         declared = classes_by_file.get(str(file_path))
         if not declared:
             continue
-        modifiers.update(ctx.source_inspector.find_member_modifiers(file_path))
+        for key, found in ctx.source_inspector.find_member_modifiers(file_path).items():
+            if modifiers.setdefault(key, found) != found:
+                conflicting.add(key)
         for type_name, bases in ctx.source_inspector.find_type_bases(file_path):
             sub = declared.get(type_name)
             if sub is None:
@@ -642,6 +648,8 @@ def _build_dispatch_index(
             for base in bases:
                 if base not in ambiguous:
                     subclasses.setdefault(base, []).append(sub)
+    for key in conflicting:
+        del modifiers[key]
     if ambiguous:
         logger.info("Skipped %d ambiguous base type name(s) for virtual dispatch", len(ambiguous))
     return DispatchIndex(subclasses=subclasses, modifiers=modifiers, ambiguous=ambiguous)
@@ -727,13 +735,15 @@ def _derived_types(dispatch: DispatchIndex, roots: list[SymbolInfo]) -> list[Sym
 
 
 def _type_name(name: str) -> str:
-    """*name* without type parameters, the way source names it as a base: ``Pool<T>`` is ``Pool``."""
-    return name.split("<", 1)[0].strip()
-
-
-def _member_name(member: str) -> str:
-    """*member* without its signature or type parameters: ``Shuffle<T>(IList<T> list)`` is ``Shuffle``."""
-    return member.split("(", 1)[0].split("<", 1)[0].strip()
+    """A type the server names, as source-read dispatch keys it: ``Pool<T, U>`` is ``Pool`2``."""
+    bare, _, parameters = name.partition("<")
+    depth = 0
+    arity = 1 if parameters else 0
+    for char in parameters:
+        depth += char == "<"
+        depth -= char == ">"
+        arity += char == "," and depth == 0
+    return dispatch_type_name(bare.strip(), arity)
 
 
 def _constructor_called(

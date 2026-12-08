@@ -828,6 +828,23 @@ class TestCallsOnTheRunningObject:
         "}\n"
     )
 
+    def test_a_call_on_the_running_object_reaches_no_sibling_override(self, tmp_path: Path):
+        edges, _ = self._build(tmp_path)
+
+        assert ("Zap.Tidy", "Base.Destroy") in edges
+        assert ("Zap.Tidy", "Reflect.Destroy") not in edges
+
+    def test_a_call_on_a_base_typed_receiver_still_reaches_every_override(self, tmp_path: Path):
+        edges, _ = self._build(tmp_path)
+
+        assert ("Zap.Hit", "Reflect.Destroy") in edges
+
+    def test_the_merged_graph_learns_which_class_the_call_ran_in(self, tmp_path: Path):
+        _, ctx = self._build(tmp_path)
+
+        overrides = {(s.caller, s.receiver) for s in ctx.external_call_sites if s.kind == OVERRIDE}
+        assert overrides == {("Zap.Tidy", "Zap"), ("Zap.Hit", "")}
+
     def _build(self, tmp_path: Path) -> tuple[EdgeMap, EdgeBuildContext]:
         lsp = _make_lsp()
         ctx, _ = _make_ctx(lsp)
@@ -851,23 +868,6 @@ class TestCallsOnTheRunningObject:
         )
         _answer(lsp, {(6, 18): (2, 24), (7, 33): (2, 24)}, src)
         return build_edges_via_definitions(_DispatchingTestAdapter(), ctx, [src]), ctx
-
-    def test_a_call_on_the_running_object_reaches_no_sibling_override(self, tmp_path: Path):
-        edges, _ = self._build(tmp_path)
-
-        assert ("Zap.Tidy", "Base.Destroy") in edges
-        assert ("Zap.Tidy", "Reflect.Destroy") not in edges
-
-    def test_a_call_on_a_base_typed_receiver_still_reaches_every_override(self, tmp_path: Path):
-        edges, _ = self._build(tmp_path)
-
-        assert ("Zap.Hit", "Reflect.Destroy") in edges
-
-    def test_the_merged_graph_learns_which_class_the_call_ran_in(self, tmp_path: Path):
-        _, ctx = self._build(tmp_path)
-
-        overrides = {(s.caller, s.receiver) for s in ctx.external_call_sites if s.kind == OVERRIDE}
-        assert overrides == {("Zap.Tidy", "Zap"), ("Zap.Hit", "")}
 
 
 class TestCallsInAnAccessor:
@@ -917,19 +917,6 @@ class TestCallsInAnAccessor:
 class TestDispatchReadFromSource:
     """Modifiers and bases come from source by bare name; the server names members and generic types in full."""
 
-    def _overrides(
-        self, tmp_path: Path, source: str, symbols: list[tuple[str, str, NodeType]], target: str
-    ) -> set[str]:
-        ctx, adapter = _make_ctx()
-        src = tmp_path / "Types.cs"
-        src.write_text(source)
-        _register(
-            ctx, src, [_sym(name, qname, kind, str(src), line) for line, (name, qname, kind) in enumerate(symbols)]
-        )
-        dispatch = _build_dispatch_index(adapter, ctx, [src])
-        st = ctx.symbol_table
-        return {sym.qualified_name for sym in _override_targets(st.symbols[target], st, dispatch)}
-
     def test_a_new_member_hides_rather_than_overrides(self, tmp_path: Path):
         source = (
             "class Base { public virtual void Destroy() { } }\n"
@@ -967,9 +954,90 @@ class TestDispatchReadFromSource:
             "Cache<T>.Evict()",
         }
 
+    @pytest.mark.parametrize("override_first", [True, False], ids=["override-first", "new-first"])
+    def test_each_overload_is_decided_by_its_own_modifiers(self, tmp_path: Path, override_first: bool):
+        members = ["public override void M() { }", "public new void M(int x) { }"]
+        source = (
+            "class Base { public virtual void M() { } public virtual void M(int x) { } }\n"
+            f"class Derived : Base {{ {' '.join(members if override_first else members[::-1])} }}\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("M()", "Base.M()", NodeType.METHOD),
+            ("M(int x)", "Base.M(int x)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("M()", "Derived.M()", NodeType.METHOD),
+            ("M(int x)", "Derived.M(int x)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base.M()") == {"Derived.M()"}
+        assert self._overrides(tmp_path, source, symbols, "Base.M(int x)") == set()
+
+    def test_a_plain_and_a_generic_type_of_one_name_are_distinct_bases(self, tmp_path: Path):
+        source = (
+            "class Base { public virtual void M() { } }\n"
+            "class Base<T> { public virtual void M() { } }\n"
+            "class Derived : Base { public override void M() { } }\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("M()", "Base.M()", NodeType.METHOD),
+            ("Base<T>", "Base<T>", NodeType.CLASS),
+            ("M()", "Base<T>.M()", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("M()", "Derived.M()", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base.M()") == {"Derived.M()"}
+        assert self._overrides(tmp_path, source, symbols, "Base<T>.M()") == set()
+
+    def test_generic_types_of_one_name_and_different_arity_are_distinct_subclasses(self, tmp_path: Path):
+        source = (
+            "class X { public virtual void M() { } }\n"
+            "class B { public virtual void M() { } }\n"
+            "class A<T> : X { public override void M() { } }\n"
+            "class A<T, U> : B { public override void M() { } }\n"
+        )
+        symbols = [
+            ("X", "X", NodeType.CLASS),
+            ("M()", "X.M()", NodeType.METHOD),
+            ("B", "B", NodeType.CLASS),
+            ("M()", "B.M()", NodeType.METHOD),
+            ("A<T>", "A<T>", NodeType.CLASS),
+            ("M()", "A<T>.M()", NodeType.METHOD),
+            ("A<T, U>", "A<T, U>", NodeType.CLASS),
+            ("M()", "A<T, U>.M()", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "X.M()") == {"A<T>.M()"}
+        assert self._overrides(tmp_path, source, symbols, "B.M()") == {"A<T, U>.M()"}
+
+    def _overrides(
+        self, tmp_path: Path, source: str, symbols: list[tuple[str, str, NodeType]], target: str
+    ) -> set[str]:
+        ctx, adapter = _make_ctx()
+        src = tmp_path / "Types.cs"
+        src.write_text(source)
+        _register(
+            ctx, src, [_sym(name, qname, kind, str(src), line) for line, (name, qname, kind) in enumerate(symbols)]
+        )
+        dispatch = _build_dispatch_index(adapter, ctx, [src])
+        st = ctx.symbol_table
+        return {sym.qualified_name for sym in _override_targets(st.symbols[target], st, dispatch)}
+
 
 class TestOverrideTargets:
     """``Base`` is derived by ``Zap`` and ``Reflect``; ``ZapPlus`` derives ``Zap``; both leaves override ``Destroy``."""
+
+    @pytest.mark.parametrize("receiver", ["", "Base", "Elsewhere"], ids=["no-receiver", "the-owner", "unrelated"])
+    def test_any_receiver_not_below_the_owner_reaches_every_override(self, receiver: str):
+        assert self._targets(receiver) == {"ZapPlus.Destroy", "Reflect.Destroy"}
+
+    def test_a_derived_receiver_reaches_only_overrides_at_or_below_it(self):
+        assert self._targets("Zap") == {"ZapPlus.Destroy"}
+
+    def test_a_receiver_that_overrides_reaches_its_own_override(self):
+        assert self._targets("Reflect") == {"Reflect.Destroy"}
 
     def _targets(self, receiver: str) -> set[str]:
         st = SymbolTable(_TestAdapter())
@@ -998,16 +1066,6 @@ class TestOverrideTargets:
             ambiguous=set(),
         )
         return {sym.qualified_name for sym in _override_targets(st._symbols["Base.Destroy"], st, dispatch, receiver)}
-
-    @pytest.mark.parametrize("receiver", ["", "Base", "Elsewhere"], ids=["no-receiver", "the-owner", "unrelated"])
-    def test_any_receiver_not_below_the_owner_reaches_every_override(self, receiver: str):
-        assert self._targets(receiver) == {"ZapPlus.Destroy", "Reflect.Destroy"}
-
-    def test_a_derived_receiver_reaches_only_overrides_at_or_below_it(self):
-        assert self._targets("Zap") == {"ZapPlus.Destroy"}
-
-    def test_a_receiver_that_overrides_reaches_its_own_override(self):
-        assert self._targets("Reflect") == {"Reflect.Destroy"}
 
 
 class _SubtypesInSourceTestAdapter(_DefinitionsTestAdapter):

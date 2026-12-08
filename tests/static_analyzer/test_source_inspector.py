@@ -334,11 +334,17 @@ class TestFindTypeBases:
         si = SourceInspector()
         assert si.find_type_bases(f) == [("Dog", ["Animal"]), ("Cat", ["Animal"])]
 
-    def test_csharp_generic_interface_reduces_to_its_name(self, tmp_path: Path):
+    def test_csharp_generic_interface_keeps_its_arity(self, tmp_path: Path):
         f = tmp_path / "Repo.cs"
         f.write_text("class Repo : Base, IRepo<Task> {}\n")
         si = SourceInspector()
-        assert si.find_type_bases(f) == [("Repo", ["Base", "IRepo"])]
+        assert si.find_type_bases(f) == [("Repo", ["Base", "IRepo`1"])]
+
+    def test_csharp_generic_declaration_and_qualified_base_keep_their_arity(self, tmp_path: Path):
+        f = tmp_path / "Pool.cs"
+        f.write_text("class Pool<T, U> : Ns.Base<int, string> {}\n")
+        si = SourceInspector()
+        assert si.find_type_bases(f) == [("Pool`2", ["Base`2"])]
 
     def test_type_without_bases_is_omitted(self, tmp_path: Path):
         f = tmp_path / "Plain.cs"
@@ -427,6 +433,24 @@ class TestFindMemberModifiers:
         assert modifiers[("Derived", "V")] == frozenset({"public", "override"})
         assert modifiers[("Derived", "Plain")] == frozenset({"public", "new"})
         assert modifiers[("Derived", "Run")] == frozenset({"explicit"})
+
+    def test_each_overload_keeps_its_own_modifiers(self, tmp_path: Path):
+        f = tmp_path / "Types.cs"
+        f.write_text(
+            "class Pool<T> {\n"
+            "  public override void M() {}\n"
+            "  private void M(int item) {}\n"
+            "  public void N(int a) {}\n"
+            "  public void N(string b) {}\n"
+            "}\n"
+        )
+        si = SourceInspector()
+        modifiers = si.find_member_modifiers(f)
+
+        assert modifiers[("Pool`1", "M()")] == frozenset({"public", "override"})
+        assert modifiers[("Pool`1", "M(intitem)")] == frozenset({"private"})
+        assert ("Pool`1", "M") not in modifiers
+        assert modifiers[("Pool`1", "N")] == frozenset({"public"})
 
 
 class TestValueBindings:
@@ -1296,10 +1320,6 @@ class TestNamesSelfMember:
         "}\n"
     )
 
-    def _self(self, path: Path, source: str, line: int, column: int) -> bool:
-        path.write_text(source)
-        return SourceInspector().names_self_member(CallSite.from_lsp_position(str(path), line, column))
-
     @pytest.mark.parametrize(
         "line, column", [(4, 8), (5, 13), (8, 8), (9, 34)], ids=["bare", "this", "generic", "in-lambda"]
     )
@@ -1312,6 +1332,10 @@ class TestNamesSelfMember:
 
     def test_only_csharp_reads_a_bare_call_as_one_on_the_running_object(self, tmp_path: Path):
         assert not self._self(tmp_path / "a.py", "def run():\n    helper()\n", 1, 4)
+
+    def _self(self, path: Path, source: str, line: int, column: int) -> bool:
+        path.write_text(source)
+        return SourceInspector().names_self_member(CallSite.from_lsp_position(str(path), line, column))
 
 
 class TestFindMemberSites:
