@@ -870,6 +870,104 @@ class TestCallsOnTheRunningObject:
         assert overrides == {("Zap.Tidy", "Zap"), ("Zap.Hit", "")}
 
 
+class TestCallsInAnAccessor:
+    """A getter has no symbol of its own here, so its call is credited to the class it is in."""
+
+    _SOURCE = (
+        "class Base\n"
+        "{\n"
+        "    public virtual void Destroy() { }\n"
+        "}\n"
+        "class Zap : Base\n"
+        "{\n"
+        "    int Charge { get { Destroy(); return 1; } }\n"
+        "}\n"
+        "class Reflect : Base\n"
+        "{\n"
+        "    public override void Destroy() { }\n"
+        "}\n"
+    )
+
+    def test_a_call_on_the_running_object_in_a_getter_reaches_no_sibling_override(self, tmp_path: Path):
+        lsp = _make_lsp()
+        ctx, _ = _make_ctx(lsp)
+        src = tmp_path / "Spells.cs"
+        src.write_text(self._SOURCE)
+        base: list[tuple[str, int]] = [("Base", NodeType.CLASS)]
+        reflect: list[tuple[str, int]] = [("Reflect", NodeType.CLASS)]
+        _register(
+            ctx,
+            src,
+            [
+                _sym("Base", "Base", NodeType.CLASS, str(src), 0, 6, 3, 1),
+                _sym("Destroy", "Base.Destroy", NodeType.METHOD, str(src), 2, 24, 2, 37, base),
+                _sym("Zap", "Zap", NodeType.CLASS, str(src), 4, 6, 7, 1),
+                _sym("Reflect", "Reflect", NodeType.CLASS, str(src), 8, 6, 11, 1),
+                _sym("Destroy", "Reflect.Destroy", NodeType.METHOD, str(src), 10, 25, 10, 38, reflect),
+            ],
+        )
+        _answer(lsp, {(6, 23): (2, 24)}, src)
+
+        edges = build_edges_via_definitions(_DispatchingTestAdapter(), ctx, [src])
+
+        assert ("Zap", "Base.Destroy") in edges
+        assert ("Zap", "Reflect.Destroy") not in edges
+
+
+class TestDispatchReadFromSource:
+    """Modifiers and bases come from source by bare name; the server names members and generic types in full."""
+
+    def _overrides(
+        self, tmp_path: Path, source: str, symbols: list[tuple[str, str, NodeType]], target: str
+    ) -> set[str]:
+        ctx, adapter = _make_ctx()
+        src = tmp_path / "Types.cs"
+        src.write_text(source)
+        _register(
+            ctx, src, [_sym(name, qname, kind, str(src), line) for line, (name, qname, kind) in enumerate(symbols)]
+        )
+        dispatch = _build_dispatch_index(adapter, ctx, [src])
+        st = ctx.symbol_table
+        return {sym.qualified_name for sym in _override_targets(st.symbols[target], st, dispatch)}
+
+    def test_a_new_member_hides_rather_than_overrides(self, tmp_path: Path):
+        source = (
+            "class Base { public virtual void Destroy() { } }\n"
+            "class Shadow : Base { public new void Destroy() { } }\n"
+            "class Reflect : Base { public override void Destroy() { } }\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("Destroy()", "Base.Destroy()", NodeType.METHOD),
+            ("Shadow", "Shadow", NodeType.CLASS),
+            ("Destroy()", "Shadow.Destroy()", NodeType.METHOD),
+            ("Reflect", "Reflect", NodeType.CLASS),
+            ("Destroy()", "Reflect.Destroy()", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base.Destroy()") == {"Reflect.Destroy()"}
+
+    def test_overrides_below_a_generic_base_are_found(self, tmp_path: Path):
+        source = (
+            "class Pool<T> { public virtual void Evict() { } }\n"
+            "class IntPool : Pool<int> { public override void Evict() { } }\n"
+            "class Cache<T> : Pool<T> { public override void Evict() { } }\n"
+        )
+        symbols = [
+            ("Pool<T>", "Pool<T>", NodeType.CLASS),
+            ("Evict()", "Pool<T>.Evict()", NodeType.METHOD),
+            ("IntPool", "IntPool", NodeType.CLASS),
+            ("Evict()", "IntPool.Evict()", NodeType.METHOD),
+            ("Cache<T>", "Cache<T>", NodeType.CLASS),
+            ("Evict()", "Cache<T>.Evict()", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Pool<T>.Evict()") == {
+            "IntPool.Evict()",
+            "Cache<T>.Evict()",
+        }
+
+
 class TestOverrideTargets:
     """``Base`` is derived by ``Zap`` and ``Reflect``; ``ZapPlus`` derives ``Zap``; both leaves override ``Destroy``."""
 

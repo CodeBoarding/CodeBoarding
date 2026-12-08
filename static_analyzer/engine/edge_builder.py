@@ -81,12 +81,17 @@ class DispatchIndex:
     ambiguous: set[str]
 
     def dispatches_to(self, owner: SymbolInfo, subclass_name: str, member: str) -> bool:
-        """Whether a call on *owner* can actually land on *subclass_name*'s *member*."""
+        """Whether a call on *owner* can actually land on *subclass_name*'s *member*.
+
+        Source keys modifiers by bare names, while a server names a member with its signature
+        (``Destroy()``) and a generic type with its parameters (``Pool<T>``).
+        """
+        key = (_type_name(subclass_name), _member_name(member))
         if owner.kind == NodeType.INTERFACE:
             # Implicit implementations carry no modifier at all, so the only
             # thing to exclude is a member that is not an implementation.
-            return not (self.modifiers.get((subclass_name, member), frozenset()) & _NON_DISPATCHING_MODIFIERS)
-        found = self.modifiers.get((subclass_name, member))
+            return not (self.modifiers.get(key, frozenset()) & _NON_DISPATCHING_MODIFIERS)
+        found = self.modifiers.get(key)
         if found is None:
             return True
         return "override" in found or "explicit" in found
@@ -174,6 +179,9 @@ class CallEdgeSink:
         """The class *caller* runs in when *call_site* calls a member on the running object, else ``""``."""
         if not self._inspector.names_self_member(call_site):
             return ""
+        # A call in a property or event accessor is credited to the class itself.
+        if self._adapter.is_class_like(caller.kind):
+            return caller.qualified_name
         qname = (
             caller.owner_qualified_name if caller.explicit_identity else parent_qualified_name(caller.qualified_name)
         )
@@ -606,8 +614,10 @@ def _build_dispatch_index(
     for sym in st.symbols.values():
         if not adapter.is_class_like(sym.kind):
             continue
-        classes_by_file.setdefault(str(sym.file_path), {}).setdefault(sym.name, sym)
-        declaring_files.setdefault(sym.name, set()).add((str(sym.file_path), sym.start_line))
+        # Source names a type without its type parameters; servers name a generic type with them.
+        name = _type_name(sym.name)
+        classes_by_file.setdefault(str(sym.file_path), {}).setdefault(name, sym)
+        declaring_files.setdefault(name, set()).add((str(sym.file_path), sym.start_line))
 
     # A base is only ever its simple name in source, so a name two namespaces
     # both declare cannot be told apart — and expanding it would wire every
@@ -684,14 +694,15 @@ def _override_targets(
         return []
     owner_qname = parent_qualified_name(target.qualified_name)
     owner = st.symbols.get(owner_qname)
-    if owner is None or owner.name in dispatch.ambiguous or not dispatch.subclasses.get(owner.name):
+    owner_name = _type_name(owner.name) if owner is not None else ""
+    if owner is None or owner_name in dispatch.ambiguous or not dispatch.subclasses.get(owner_name):
         return []
 
     member = target.qualified_name[len(owner_qname) + 1 :]
-    derived = _derived_types(dispatch, dispatch.subclasses[owner.name])
+    derived = _derived_types(dispatch, dispatch.subclasses[owner_name])
     narrowed = next((sub for sub in derived if sub.qualified_name == receiver), None)
     if narrowed is not None:
-        derived = [narrowed, *_derived_types(dispatch, dispatch.subclasses.get(narrowed.name, []))]
+        derived = [narrowed, *_derived_types(dispatch, dispatch.subclasses.get(_type_name(narrowed.name), []))]
     overrides: list[SymbolInfo] = []
     for sub in derived:
         override = st.symbols.get(f"{sub.qualified_name}.{member}")
@@ -711,8 +722,18 @@ def _derived_types(dispatch: DispatchIndex, roots: list[SymbolInfo]) -> list[Sym
             continue
         seen.add(sub.qualified_name)
         found.append(sub)
-        stack.extend(dispatch.subclasses.get(sub.name, []))
+        stack.extend(dispatch.subclasses.get(_type_name(sub.name), []))
     return found
+
+
+def _type_name(name: str) -> str:
+    """*name* without type parameters, the way source names it as a base: ``Pool<T>`` is ``Pool``."""
+    return name.split("<", 1)[0].strip()
+
+
+def _member_name(member: str) -> str:
+    """*member* without its signature or type parameters: ``Shuffle<T>(IList<T> list)`` is ``Shuffle``."""
+    return member.split("(", 1)[0].split("<", 1)[0].strip()
 
 
 def _constructor_called(
