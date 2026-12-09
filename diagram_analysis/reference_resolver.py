@@ -237,17 +237,23 @@ class StaticReferenceResolver:
         return f"{node.fully_qualified_name}:{node.file_path}:{node.line_start}:{node.line_end}"
 
     def keep_relation_edge(self, edge: RelationEdge) -> bool:
-        """Keep relation edges with at least one real, non-self endpoint."""
+        """Keep edges grounded in references or a live non-self CFG call."""
         source_node = self.resolve_node(edge.source)
         target_node = self.resolve_node(edge.target)
-        return not (
-            (source_node is None and target_node is None)
-            or (
-                source_node is not None
-                and target_node is not None
-                and self.node_identity(source_node) == self.node_identity(target_node)
-            )
-        )
+        if source_node is not None or target_node is not None:
+            if (
+                source_node is None
+                or target_node is None
+                or self.node_identity(source_node) != self.node_identity(target_node)
+            ):
+                return True
+
+        # C++ call names can differ from the names in the reference index.
+        for cfg in self.static_analysis.available_cfgs().values():
+            call = cfg.get_edge(edge.source.qualified_name, edge.target.qualified_name)
+            if call is not None and call.get_source() != call.get_destination():
+                return True
+        return False
 
     def reference_file_exists(self, reference_file: str) -> bool:
         """Return true for absolute paths or paths relative to the analyzed repo."""

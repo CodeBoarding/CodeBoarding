@@ -2439,5 +2439,123 @@ class TestSubScopeRelationsAreGloballyGated(unittest.TestCase):
         )
 
 
+class TestIncrementalCfgRelationSurvivesSave(unittest.TestCase):
+    def test_unchanged_logging_relation_survives_when_references_are_empty(self):
+        gen, root = self._logging_relation_setup()
+        gen.rebuild_global_relations(root, {})
+
+        self.assertEqual([(relation.src_id, relation.dst_id) for relation in root.components_relations], [("1", "2")])
+        relation = root.components_relations[0]
+        self.assertEqual(relation.relation, "instantiates default sink from")
+        self.assertEqual(
+            [(edge.source.qualified_name, edge.target.qualified_name) for edge in relation.all_edges],
+            [("cucascade.log.use_stderr_sink", "cucascade.log.make_stderr_sink")],
+        )
+        self.assertEqual(
+            [(site.line, site.column) for edge in relation.all_edges for site in edge.call_sites], [(268, 12)]
+        )
+
+    def _generator(self, cfg: CallGraph) -> DiagramGenerator:
+        gen = DiagramGenerator.__new__(DiagramGenerator)
+        gen.repo_location = Path(".")
+        gen.static_analysis = StaticAnalysisResults()
+        gen.static_analysis.add_cfg(Language.CPP, cfg)
+        gen.static_analysis.add_references(Language.CPP, [])
+        gen._changed_unattributed_files = set()
+        gen._baseline_component_ids = set()
+        gen._baseline_member_keys = {}
+        gen._changed_members = set()
+        gen._baseline_global_relations = {}
+        return gen
+
+    def _component(self, component_id: str, name: str, files: dict[str, list[str]]) -> Component:
+        return Component(
+            name=name,
+            description="d",
+            key_entities=[],
+            component_id=component_id,
+            file_methods=[
+                FileMethodGroup(
+                    file_path=path,
+                    methods=[
+                        MethodEntry(qualified_name=qualified_name, start_line=1, end_line=5, node_type="FUNCTION")
+                        for qualified_name in qualified_names
+                    ],
+                )
+                for path, qualified_names in files.items()
+            ],
+        )
+
+    def _logging_edge(self, line: int) -> RelationEdge:
+        return RelationEdge(
+            source=SourceCodeReference(
+                qualified_name="cucascade.log.use_stderr_sink",
+                reference_file="include/cucascade/log/logging.hpp",
+            ),
+            target=SourceCodeReference(
+                qualified_name="cucascade.log.make_stderr_sink",
+                reference_file="src/log/logging.cpp",
+            ),
+            call_sites=[RelationCallSite(line=line, column=12 if line == 268 else 4)],
+        )
+
+    def _logging_relation_setup(self) -> tuple[DiagramGenerator, AnalysisInsights]:
+        caller = Node(
+            fully_qualified_name="cucascade.log.use_stderr_sink",
+            node_type=NodeType.FUNCTION,
+            file_path="include/cucascade/log/logging.hpp",
+            line_start=260,
+            line_end=275,
+        )
+        callee = Node(
+            fully_qualified_name="cucascade.log.make_stderr_sink",
+            node_type=NodeType.FUNCTION,
+            file_path="src/log/logging.cpp",
+            line_start=1,
+            line_end=30,
+        )
+        cfg = CallGraph(language="cpp")
+        cfg.add_node(caller)
+        cfg.add_node(callee)
+        cfg.add_edge(
+            "cucascade.log.use_stderr_sink", "cucascade.log.make_stderr_sink", call_sites=[{"line": 268, "column": 12}]
+        )
+        gen = self._generator(cfg)
+        root = AnalysisInsights(
+            description="d",
+            components=[
+                self._component(
+                    "1",
+                    "Headers",
+                    {
+                        "include/cucascade/log/logging.hpp": ["cucascade.log.use_stderr_sink"],
+                        "include/cucascade/io/object_identity.hpp": ["object_identity.cache_key"],
+                    },
+                ),
+                self._component("2", "Implementation", {"src/log/logging.cpp": ["cucascade.log.make_stderr_sink"]}),
+            ],
+            components_relations=[],
+        )
+        baseline = Relation(
+            relation="instantiates default sink from",
+            src_name="Headers",
+            dst_name="Implementation",
+            src_id="1",
+            dst_id="2",
+            is_static=True,
+            all_edges=[self._logging_edge(12)],
+        )
+        gen._baseline_global_relations = {("1", "2"): baseline}
+        gen._baseline_component_ids = {"1", "2"}
+        gen._baseline_member_keys = {
+            component.component_id: frozenset(
+                (group.file_path, method.qualified_name) for group in component.file_methods for method in group.methods
+            )
+            for component in root.components
+        }
+        gen._changed_members = {"object_identity.cache_key"}
+        return gen, root
+
+
 if __name__ == "__main__":
     unittest.main()

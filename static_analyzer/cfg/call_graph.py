@@ -91,6 +91,10 @@ class CallGraph:
         """Resolve a possibly-aliased name to the canonical name in the graph."""
         return self._alias_to_canonical.get(name, name)
 
+    def get_edge(self, src_name: str, dst_name: str) -> Edge | None:
+        """Return the call edge between the canonical endpoints, if any."""
+        return self._edge_by_key.get((self.canonical_name(src_name), self.canonical_name(dst_name)))
+
     def add_edge(self, src_name: str, dst_name: str, call_sites: Sequence[Mapping[str, Hashable]] = ()) -> None:
         src_name = self.canonical_name(src_name)
         dst_name = self.canonical_name(dst_name)
