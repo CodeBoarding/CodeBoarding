@@ -153,7 +153,7 @@ def convert_to_codeboarding_format(
             if sym is None or is_ignored(sym.file_path):
                 continue
             external_callers.setdefault(caller, _node(sym))
-        external_call_sites.append(replace(site, caller=caller))
+        external_call_sites.append(replace(site, caller=caller, receiver=call_graph.canonical_name(site.receiver)))
 
     return {
         "call_graph": call_graph,

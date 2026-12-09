@@ -334,11 +334,29 @@ class TestFindTypeBases:
         si = SourceInspector()
         assert si.find_type_bases(f) == [("Dog", ["Animal"]), ("Cat", ["Animal"])]
 
-    def test_csharp_generic_interface_reduces_to_its_name(self, tmp_path: Path):
+    def test_csharp_generic_interface_keeps_its_arity(self, tmp_path: Path):
         f = tmp_path / "Repo.cs"
         f.write_text("class Repo : Base, IRepo<Task> {}\n")
         si = SourceInspector()
-        assert si.find_type_bases(f) == [("Repo", ["Base", "IRepo"])]
+        assert si.find_type_bases(f) == [("Repo", ["Base", "IRepo`1"])]
+
+    def test_csharp_generic_declaration_and_qualified_base_keep_their_arity(self, tmp_path: Path):
+        f = tmp_path / "Pool.cs"
+        f.write_text("class Pool<T, U> : Ns.Base<int, string> {}\n")
+        si = SourceInspector()
+        assert si.find_type_bases(f) == [("Pool`2", ["Base`2"])]
+
+    def test_csharp_alias_qualified_base_keeps_its_arity(self, tmp_path: Path):
+        f = tmp_path / "D.cs"
+        f.write_text("class D : global::Base<int> {}\n")
+        si = SourceInspector()
+        assert si.find_type_bases(f) == [("D", ["Base`1"])]
+
+    def test_csharp_comment_is_no_type_argument(self, tmp_path: Path):
+        f = tmp_path / "D.cs"
+        f.write_text("class D : Base</*c*/int> {}\n")
+        si = SourceInspector()
+        assert si.find_type_bases(f) == [("D", ["Base`1"])]
 
     def test_type_without_bases_is_omitted(self, tmp_path: Path):
         f = tmp_path / "Plain.cs"
@@ -410,23 +428,34 @@ class TestFindMethodGroupSites:
 
 
 class TestFindMemberModifiers:
-    def test_reports_modifiers_per_declaring_type(self, tmp_path: Path):
+    def test_reports_modifiers_at_each_member_name(self, tmp_path: Path):
+        lines = [
+            "class Base { public virtual void V() {} }",
+            "class Derived : Base {",
+            "  public override void V() {}",
+            "  public new void Plain() {}",
+            "  void IThing.Run() {}",
+            "}",
+        ]
         f = tmp_path / "Types.cs"
-        f.write_text(
-            "class Base { public virtual void V() {} }\n"
-            "class Derived : Base {\n"
-            "  public override void V() {}\n"
-            "  public new void Plain() {}\n"
-            "  void IThing.Run() {}\n"
-            "}\n"
-        )
-        si = SourceInspector()
-        modifiers = si.find_member_modifiers(f)
+        f.write_text("\n".join(lines) + "\n")
 
-        assert modifiers[("Base", "V")] == frozenset({"public", "virtual"})
-        assert modifiers[("Derived", "V")] == frozenset({"public", "override"})
-        assert modifiers[("Derived", "Plain")] == frozenset({"public", "new"})
-        assert modifiers[("Derived", "Run")] == frozenset({"explicit"})
+        assert SourceInspector().find_member_modifiers(f) == {
+            (0, lines[0].index("V(")): frozenset({"public", "virtual"}),
+            (2, lines[2].index("V(")): frozenset({"public", "override"}),
+            (3, lines[3].index("Plain(")): frozenset({"public", "new"}),
+            (4, lines[4].index("Run(")): frozenset({"explicit"}),
+        }
+
+    def test_each_overload_keeps_its_own_modifiers(self, tmp_path: Path):
+        lines = ["class Pool<T> {", "  public override void M() {}", "  private void M(int item) {}", "}"]
+        f = tmp_path / "Types.cs"
+        f.write_text("\n".join(lines) + "\n")
+
+        assert SourceInspector().find_member_modifiers(f) == {
+            (1, lines[1].index("M(")): frozenset({"public", "override"}),
+            (2, lines[2].index("M(")): frozenset({"private"}),
+        }
 
 
 class TestValueBindings:
@@ -1278,6 +1307,40 @@ class TestNamesBaseMember:
         assert not self._bound(f, source, 2, 4)
         assert not self._bound(f, source, 3, 9)
         assert not self._bound(f, source, 4, 10)
+
+
+class TestNamesSelfMember:
+    _CSHARP = (
+        "class A : B\n"
+        "{\n"
+        "    void Run(B other)\n"
+        "    {\n"
+        "        Destroy();\n"
+        "        this.Destroy();\n"
+        "        base.Destroy();\n"
+        "        other.Destroy();\n"
+        "        Make<int>();\n"
+        "        System.Action act = () => Destroy();\n"
+        "    }\n"
+        "}\n"
+    )
+
+    @pytest.mark.parametrize(
+        "line, column", [(4, 8), (5, 13), (8, 8), (9, 34)], ids=["bare", "this", "generic", "in-lambda"]
+    )
+    def test_a_csharp_call_on_the_running_object(self, tmp_path: Path, line: int, column: int):
+        assert self._self(tmp_path / "A.cs", self._CSHARP, line, column)
+
+    @pytest.mark.parametrize("line, column", [(6, 13), (7, 14)], ids=["base", "other"])
+    def test_a_csharp_call_on_another_receiver(self, tmp_path: Path, line: int, column: int):
+        assert not self._self(tmp_path / "A.cs", self._CSHARP, line, column)
+
+    def test_only_csharp_reads_a_bare_call_as_one_on_the_running_object(self, tmp_path: Path):
+        assert not self._self(tmp_path / "a.py", "def run():\n    helper()\n", 1, 4)
+
+    def _self(self, path: Path, source: str, line: int, column: int) -> bool:
+        path.write_text(source)
+        return SourceInspector().names_self_member(CallSite.from_lsp_position(str(path), line, column))
 
 
 class TestFindMemberSites:

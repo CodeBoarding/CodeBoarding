@@ -121,6 +121,9 @@ class ExternalCallSite:
     # The member a receiver site calls on the declaration at this position; for an override
     # site, the qualified name of the declaration it dispatches from.
     member: str = ""
+    # For an override site called on the running object, the class it runs in: only overrides
+    # at or below that class run.
+    receiver: str = ""
 
 
 @dataclass

@@ -24,7 +24,7 @@ from static_analyzer.engine.lsp_constants import (
 )
 from static_analyzer.engine.models import CallSite, ExternalCallSite, SymbolInfo
 from static_analyzer.engine.protocols import EdgeBuildAdapter
-from static_analyzer.engine.source_inspector import SourceInspector
+from static_analyzer.engine.source_inspector import SourceInspector, dispatch_type_name
 from static_analyzer.engine.symbol_table import SymbolTable
 from static_analyzer.engine.utils import definition_location
 from static_analyzer.graph_definitions import (
@@ -55,6 +55,8 @@ class ImplementationQuery:
     target_line: int
     target_char: int
     call_site: CallSite
+    # For a call on the running object, the class it runs in; empty for any other receiver.
+    receiver_qname: str = ""
 
 
 @dataclass(frozen=True)
@@ -75,16 +77,17 @@ class DispatchIndex:
     """What source says about inheritance, for servers that answer no hierarchy query."""
 
     subclasses: dict[str, list[SymbolInfo]]
-    modifiers: dict[tuple[str, str], frozenset[str]]
+    # Keyed by ``SymbolInfo.definition_location``: where a member's name is declared.
+    modifiers: dict[tuple[str, int, int], frozenset[str]]
     ambiguous: set[str]
 
-    def dispatches_to(self, owner: SymbolInfo, subclass_name: str, member: str) -> bool:
-        """Whether a call on *owner* can actually land on *subclass_name*'s *member*."""
+    def dispatches_to(self, owner: SymbolInfo, member: SymbolInfo) -> bool:
+        """Whether a call on *owner* can actually land on *member*, a same-named member of a derived type."""
+        found = self.modifiers.get(member.definition_location)
         if owner.kind == NodeType.INTERFACE:
             # Implicit implementations carry no modifier at all, so the only
             # thing to exclude is a member that is not an implementation.
-            return not (self.modifiers.get((subclass_name, member), frozenset()) & _NON_DISPATCHING_MODIFIERS)
-        found = self.modifiers.get((subclass_name, member))
+            return not ((found or frozenset()) & _NON_DISPATCHING_MODIFIERS)
         if found is None:
             return True
         return "override" in found or "explicit" in found
@@ -137,7 +140,8 @@ class CallEdgeSink:
         dispatched = (
             not reference_only and target.kind in DISPATCHED_KINDS and not self._inspector.names_base_member(call_site)
         )
-        extra = _override_targets(target, self._st, self._dispatch) if dispatched else []
+        receiver = self._self_receiver(caller, call_site) if dispatched else ""
+        extra = _override_targets(target, self._st, self._dispatch, receiver) if dispatched else []
         if collection:
             extra.extend(_members_named(target, self._st, "Add"))
         if (self._adapter.is_callable(target.kind) or target.kind == NodeType.ENUM_MEMBER) and target.parent_chain:
@@ -163,8 +167,26 @@ class CallEdgeSink:
                     target_line=target.start_line,
                     target_char=target.start_char,
                     call_site=call_site,
+                    receiver_qname=receiver,
                 )
             )
+
+    def _self_receiver(self, caller: SymbolInfo, call_site: CallSite) -> str:
+        """The class *caller* runs in when *call_site* calls a member on the running object, else ``""``."""
+        if not self._inspector.names_self_member(call_site):
+            return ""
+        # A call in a property or event accessor is credited to the class itself.
+        if self._adapter.is_class_like(caller.kind):
+            return caller.qualified_name
+        qname = (
+            caller.owner_qualified_name if caller.explicit_identity else parent_qualified_name(caller.qualified_name)
+        )
+        while qname:
+            enclosing = self._st.symbols.get(qname)
+            if enclosing is not None and self._adapter.is_class_like(enclosing.kind):
+                return enclosing.qualified_name
+            qname = parent_qualified_name(qname)
+        return ""
 
 
 class SymbolIndex:
@@ -235,6 +257,7 @@ def build_edges_via_definitions(
                 call_site=query.call_site,
                 kind=OVERRIDE,
                 member=query.target_qname,
+                receiver=query.receiver_qname,
             )
             for query in resolution.impl_queries_pending
         )
@@ -587,8 +610,9 @@ def _build_dispatch_index(
     for sym in st.symbols.values():
         if not adapter.is_class_like(sym.kind):
             continue
-        classes_by_file.setdefault(str(sym.file_path), {}).setdefault(sym.name, sym)
-        declaring_files.setdefault(sym.name, set()).add((str(sym.file_path), sym.start_line))
+        name = _type_name(sym.name)
+        classes_by_file.setdefault(str(sym.file_path), {}).setdefault(name, sym)
+        declaring_files.setdefault(name, set()).add((str(sym.file_path), sym.start_line))
 
     # A base is only ever its simple name in source, so a name two namespaces
     # both declare cannot be told apart — and expanding it would wire every
@@ -596,7 +620,7 @@ def _build_dispatch_index(
     ambiguous = {name for name, sites in declaring_files.items() if len(sites) > 1}
 
     subclasses: dict[str, list[SymbolInfo]] = {}
-    modifiers: dict[tuple[str, str], frozenset[str]] = {}
+    modifiers: dict[tuple[str, int, int], frozenset[str]] = {}
     # Why the known declarations' files too: on a warm start a subclass declared in an unchanged file
     # still overrides what a changed file calls.
     read = set(source_files)
@@ -605,7 +629,8 @@ def _build_dispatch_index(
         declared = classes_by_file.get(str(file_path))
         if not declared:
             continue
-        modifiers.update(ctx.source_inspector.find_member_modifiers(file_path))
+        for (line, char), found in ctx.source_inspector.find_member_modifiers(file_path).items():
+            modifiers[(str(file_path), line, char)] = found
         for type_name, bases in ctx.source_inspector.find_type_bases(file_path):
             sub = declared.get(type_name)
             if sub is None:
@@ -653,33 +678,60 @@ def _override_targets(
     target: SymbolInfo,
     st: SymbolTable,
     dispatch: DispatchIndex | None,
+    receiver: str = "",
 ) -> list[SymbolInfo]:
-    """Same-named members on every type deriving from the target's own type.
+    """Same-named members on every type deriving from the target's own type, or only from *receiver* down.
 
     A call through a base-typed reference resolves to the base declaration,
     which for an abstract member has no body; the overrides are what actually run.
+    A call on the running object of a derived *receiver* class runs only that class's chain.
     """
     if dispatch is None:
         return []
     owner_qname = parent_qualified_name(target.qualified_name)
     owner = st.symbols.get(owner_qname)
-    if owner is None or owner.name in dispatch.ambiguous or not dispatch.subclasses.get(owner.name):
+    owner_name = _type_name(owner.name) if owner is not None else ""
+    if owner is None or owner_name in dispatch.ambiguous or not dispatch.subclasses.get(owner_name):
         return []
 
     member = target.qualified_name[len(owner_qname) + 1 :]
-    overrides: list[SymbolInfo] = []
+    derived = _derived_types(dispatch, dispatch.subclasses[owner_name])
+    narrowed = next((sub for sub in derived if sub.qualified_name == receiver), None)
+    if narrowed is not None:
+        derived = _derived_types(dispatch, [narrowed])
+    return [
+        override
+        for sub in derived
+        if (override := st.symbols.get(f"{sub.qualified_name}.{member}")) is not None
+        and dispatch.dispatches_to(owner, override)
+    ]
+
+
+def _derived_types(dispatch: DispatchIndex, roots: list[SymbolInfo]) -> list[SymbolInfo]:
+    """*roots* and every type deriving from them, each once."""
+    found: list[SymbolInfo] = []
     seen: set[str] = set()
-    stack = list(dispatch.subclasses[owner.name])
+    stack = list(roots)
     while stack:
         sub = stack.pop()
         if sub.qualified_name in seen:
             continue
         seen.add(sub.qualified_name)
-        override = st.symbols.get(f"{sub.qualified_name}.{member}")
-        if override is not None and dispatch.dispatches_to(owner, sub.name, member):
-            overrides.append(override)
-        stack.extend(dispatch.subclasses.get(sub.name, []))
-    return overrides
+        found.append(sub)
+        stack.extend(dispatch.subclasses.get(_type_name(sub.name), []))
+    return found
+
+
+def _type_name(name: str) -> str:
+    """A type the server names, as source-read dispatch keys it: ``Pool<T, U>`` is ``Pool`2``."""
+    bare, _, parameters = name.partition("<")
+    depth = 0
+    arity = 1 if parameters else 0
+    for char in parameters:
+        depth += char == "<"
+        depth -= char == ">"
+        arity += char == "," and depth == 0
+    return dispatch_type_name(bare.strip(), arity)
 
 
 def _constructor_called(
