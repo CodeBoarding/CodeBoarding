@@ -379,6 +379,7 @@ _MEMBER_DECLARATION_NODE_TYPES = frozenset(
     {"method_declaration", "property_declaration", "indexer_declaration", "event_declaration"}
 )
 _GENERIC_PARAMETER_LIST_NODE_TYPES = frozenset({"type_parameter_list", "type_argument_list"})
+_QUALIFIED_NAME_NODE_TYPES = frozenset({"qualified_name", "alias_qualified_name"})
 # Conditional-compilation lines, blanked (not removed) so byte offsets survive.
 # Restricted to languages where ``#`` opens a directive rather than a comment.
 _DIRECTIVE_LINE = re.compile(rb"(?m)^[ \t]*#[^\n]*")
@@ -1627,13 +1628,13 @@ class SourceInspector:
 
     @staticmethod
     def _generic_arity(node: TreeSitterNode) -> int:
-        """How many type parameters a C# declaration declares, or type arguments a base type names."""
-        while node.type == "qualified_name" and (name := node.child_by_field_name("name")) is not None:
+        """How many type parameters a C# type or method declares, or type arguments a base type names."""
+        while node.type in _QUALIFIED_NAME_NODE_TYPES and (name := node.child_by_field_name("name")) is not None:
             node = name
         found = next((child for child in node.children if child.type in _GENERIC_PARAMETER_LIST_NODE_TYPES), None)
         if found is None:
             return 0
-        return sum(1 for child in found.named_children if child.type != "attribute_list")
+        return sum(1 for child in found.named_children if child.type != "attribute_list" and not child.is_extra)
 
     @staticmethod
     def _base_type_nodes(declaration: TreeSitterNode) -> list[TreeSitterNode]:
@@ -1731,7 +1732,8 @@ class SourceInspector:
                 by_name.setdefault((type_name, member_name), set()).add(frozenset(found))
                 parameters = member.child_by_field_name("parameters")
                 if parameters is not None:
-                    modifiers[(type_name, dispatch_signature(member_name, text(parameters)))] = frozenset(found)
+                    signature_name = dispatch_type_name(member_name, self._generic_arity(member))
+                    modifiers[(type_name, dispatch_signature(signature_name, text(parameters)))] = frozenset(found)
         modifiers.update({key: next(iter(sets)) for key, sets in by_name.items() if len(sets) == 1})
         return modifiers
 

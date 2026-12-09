@@ -87,10 +87,10 @@ class DispatchIndex:
         """
         type_name = _type_name(subclass_name)
         name, _, parameters = member.partition("(")
-        name = name.split("<", 1)[0].strip()
-        found = self.modifiers.get((type_name, dispatch_signature(name, f"({parameters}" if parameters else "")))
+        signature = dispatch_signature(_type_name(name), f"({parameters}" if parameters else "")
+        found = self.modifiers.get((type_name, signature))
         if found is None:
-            found = self.modifiers.get((type_name, name))
+            found = self.modifiers.get((type_name, name.split("<", 1)[0].strip()))
         if owner.kind == NodeType.INTERFACE:
             # Implicit implementations carry no modifier at all, so the only
             # thing to exclude is a member that is not an implementation.

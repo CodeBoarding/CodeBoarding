@@ -346,6 +346,18 @@ class TestFindTypeBases:
         si = SourceInspector()
         assert si.find_type_bases(f) == [("Pool`2", ["Base`2"])]
 
+    def test_csharp_alias_qualified_base_keeps_its_arity(self, tmp_path: Path):
+        f = tmp_path / "D.cs"
+        f.write_text("class D : global::Base<int> {}\n")
+        si = SourceInspector()
+        assert si.find_type_bases(f) == [("D", ["Base`1"])]
+
+    def test_csharp_comment_is_no_type_argument(self, tmp_path: Path):
+        f = tmp_path / "D.cs"
+        f.write_text("class D : Base</*c*/int> {}\n")
+        si = SourceInspector()
+        assert si.find_type_bases(f) == [("D", ["Base`1"])]
+
     def test_type_without_bases_is_omitted(self, tmp_path: Path):
         f = tmp_path / "Plain.cs"
         f.write_text("class Plain { void M(){} }\n")

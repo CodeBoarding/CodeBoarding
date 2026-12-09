@@ -973,6 +973,25 @@ class TestDispatchReadFromSource:
         assert self._overrides(tmp_path, source, symbols, "Base.M()") == {"Derived.M()"}
         assert self._overrides(tmp_path, source, symbols, "Base.M(int x)") == set()
 
+    @pytest.mark.parametrize("override_first", [True, False], ids=["override-first", "new-first"])
+    def test_a_generic_and_a_plain_overload_are_decided_apart(self, tmp_path: Path, override_first: bool):
+        members = ["public override void M<T>() { }", "public new void M() { }"]
+        source = (
+            "class Base { public virtual void M<T>() { } public virtual void M() { } }\n"
+            f"class Derived : Base {{ {' '.join(members if override_first else members[::-1])} }}\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("M<T>()", "Base.M<T>()", NodeType.METHOD),
+            ("M()", "Base.M()", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("M<T>()", "Derived.M<T>()", NodeType.METHOD),
+            ("M()", "Derived.M()", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base.M<T>()") == {"Derived.M<T>()"}
+        assert self._overrides(tmp_path, source, symbols, "Base.M()") == set()
+
     def test_a_plain_and_a_generic_type_of_one_name_are_distinct_bases(self, tmp_path: Path):
         source = (
             "class Base { public virtual void M() { } }\n"
