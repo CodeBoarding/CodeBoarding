@@ -117,6 +117,20 @@ class TestUserConfigApplyToEnv:
             os.environ.clear()
             os.environ.update(original)
 
+    def test_injects_morse_api_key(self):
+        cfg = UserConfig(provider=ProviderUserConfig(morse_api_key="morse-test"))
+
+        original = os.environ.copy()
+        try:
+            os.environ.pop("MORSE_API_KEY", None)
+
+            cfg.apply_to_env()
+
+            assert os.environ["MORSE_API_KEY"] == "morse-test"
+        finally:
+            os.environ.clear()
+            os.environ.update(original)
+
     def test_injects_openai_base_url_for_self_hosted_proxy(self):
         cfg = UserConfig(provider=ProviderUserConfig(openai_base_url="http://127.0.0.1:8000/v1"))
 
