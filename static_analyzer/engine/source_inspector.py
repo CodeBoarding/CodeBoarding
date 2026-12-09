@@ -400,11 +400,6 @@ def dispatch_type_name(name: str, arity: int) -> str:
     return f"{name}`{arity}" if arity else name
 
 
-def dispatch_signature(name: str, parameters: str) -> str:
-    """One overload of a member as virtual dispatch keys it: its name and its parameter list without whitespace."""
-    return name + "".join(parameters.split())
-
-
 def _error_node_count(tree: Tree) -> int:
     count = 0
     stack = [tree.root_node]
@@ -1628,7 +1623,7 @@ class SourceInspector:
 
     @staticmethod
     def _generic_arity(node: TreeSitterNode) -> int:
-        """How many type parameters a C# type or method declares, or type arguments a base type names."""
+        """How many type parameters a C# type declares, or type arguments a base type names."""
         while node.type in _QUALIFIED_NAME_NODE_TYPES and (name := node.child_by_field_name("name")) is not None:
             node = name
         found = next((child for child in node.children if child.type in _GENERIC_PARAMETER_LIST_NODE_TYPES), None)
@@ -1693,14 +1688,14 @@ class SourceInspector:
             queue.extend(current.named_children)
         return None
 
-    def find_member_modifiers(self, file_path: Path) -> dict[tuple[str, str], frozenset[str]]:
-        """C# modifiers on each ``(declaring type, member)`` the file declares.
+    def find_member_modifiers(self, file_path: Path) -> dict[tuple[int, int], frozenset[str]]:
+        """C# modifiers on each member the file declares, keyed by the LSP position of the member's name.
 
         Why: whether a call can dispatch to a same-named member of a derived type
         is a modifier question — ``new``, ``static`` and plain redeclarations bind
         to the base — and no LSP request this engine makes carries modifiers.
-        A member with parameters is also keyed by its ``dispatch_signature``. Its bare name is kept only
-        when every overload agrees, so one overload's modifiers never decide another's.
+        The name's position is where the server puts the member's symbol, so overloads,
+        partial types and same-named types never share a key.
         """
         parsed = self._parse(file_path)
         if parsed is None:
@@ -1709,32 +1704,17 @@ class SourceInspector:
         def text(node: TreeSitterNode) -> str:
             return parsed.content[node.start_byte : node.end_byte].decode("utf8", "replace")
 
-        modifiers: dict[tuple[str, str], frozenset[str]] = {}
-        by_name: dict[tuple[str, str], set[frozenset[str]]] = {}
-        for node in self._walk(parsed.tree.root_node):
-            if node.type not in _TYPE_DECLARATION_NODE_TYPES:
+        modifiers: dict[tuple[int, int], frozenset[str]] = {}
+        for member in self._walk(parsed.tree.root_node):
+            if member.type not in _MEMBER_DECLARATION_NODE_TYPES:
                 continue
-            type_name_node = node.child_by_field_name("name")
-            body = node.child_by_field_name("body")
-            if type_name_node is None or body is None:
+            name_node = member.child_by_field_name("name")
+            if name_node is None:
                 continue
-            type_name = dispatch_type_name(text(type_name_node), self._generic_arity(node))
-            for member in body.named_children:
-                if member.type not in _MEMBER_DECLARATION_NODE_TYPES:
-                    continue
-                member_name_node = member.child_by_field_name("name")
-                if member_name_node is None:
-                    continue
-                found = {text(child) for child in member.children if child.type == "modifier"}
-                if any(child.type == "explicit_interface_specifier" for child in member.children):
-                    found.add("explicit")
-                member_name = text(member_name_node)
-                by_name.setdefault((type_name, member_name), set()).add(frozenset(found))
-                parameters = member.child_by_field_name("parameters")
-                if parameters is not None:
-                    signature_name = dispatch_type_name(member_name, self._generic_arity(member))
-                    modifiers[(type_name, dispatch_signature(signature_name, text(parameters)))] = frozenset(found)
-        modifiers.update({key: next(iter(sets)) for key, sets in by_name.items() if len(sets) == 1})
+            found = {text(child) for child in member.children if child.type == "modifier"}
+            if any(child.type == "explicit_interface_specifier" for child in member.children):
+                found.add("explicit")
+            modifiers[parsed.lsp_position(name_node.start_point)] = frozenset(found)
         return modifiers
 
     def kotlin_declarations(self, file_path: Path) -> KotlinDeclarations:

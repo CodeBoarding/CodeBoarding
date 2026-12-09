@@ -1,5 +1,6 @@
 """Tests for static_analyzer.engine.edge_builder — both strategies and helpers."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -694,6 +695,31 @@ def _definitions_ctx(lsp: MagicMock) -> tuple[EdgeBuildContext, _DefinitionsTest
     return EdgeBuildContext(lsp, SymbolTable(adapter), SourceInspector()), adapter
 
 
+def _declared_at(
+    source: str, symbols: list[tuple[str, str, NodeType]]
+) -> list[tuple[tuple[str, str, NodeType], tuple[int, int]]]:
+    """Each symbol with the position of its name in *source*, where a server puts it.
+
+    A member is looked for inside its parent, by its full name, else by its bare name: a server
+    may leave out what source writes, such as a parameter's attribute.
+    """
+    found: dict[str, int] = {}
+    placed = []
+    for name, qname, kind in symbols:
+        parent, _, _ = qname.rpartition(".")
+        keyword = r"(?:class|struct|interface)\s+" if kind == NodeType.CLASS else r"void\s+"
+        bare = name.split("(", 1)[0].split("<", 1)[0]
+        start = found.get(parent, 0)
+        match = re.compile(keyword + "(" + re.escape(name) + r")(?![\w<])").search(source, start) or re.compile(
+            keyword + "(" + re.escape(bare) + r")\b"
+        ).search(source, start)
+        assert match is not None, name
+        found[qname] = offset = match.start(1)
+        line = source.count("\n", 0, offset)
+        placed.append(((name, qname, kind), (line, offset - (source.rfind("\n", 0, offset) + 1))))
+    return placed
+
+
 def _register(ctx: EdgeBuildContext, path: Path, symbols: list[SymbolInfo]) -> None:
     st = ctx.symbol_table
     for sym in symbols:
@@ -915,7 +941,7 @@ class TestCallsInAnAccessor:
 
 
 class TestDispatchReadFromSource:
-    """Modifiers and bases come from source by bare name; the server names members and generic types in full."""
+    """Source keys members by where their name is declared and generic types by arity; servers name types in full."""
 
     def test_a_new_member_hides_rather_than_overrides(self, tmp_path: Path):
         source = (
@@ -1031,16 +1057,81 @@ class TestDispatchReadFromSource:
         assert self._overrides(tmp_path, source, symbols, "X.M()") == {"A<T>.M()"}
         assert self._overrides(tmp_path, source, symbols, "B.M()") == {"A<T, U>.M()"}
 
+    def test_an_override_below_a_generic_subclass_of_a_same_named_base_is_found(self, tmp_path: Path):
+        source = (
+            "class Entity { public virtual void Validate() { } }\n"
+            "class Entity<TKey> : Entity { }\n"
+            "class Invoice : Entity<int> { public override void Validate() { } }\n"
+        )
+        symbols = [
+            ("Entity", "Entity", NodeType.CLASS),
+            ("Validate()", "Entity.Validate()", NodeType.METHOD),
+            ("Entity<TKey>", "Entity<TKey>", NodeType.CLASS),
+            ("Invoice", "Invoice", NodeType.CLASS),
+            ("Validate()", "Invoice.Validate()", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Entity.Validate()") == {"Invoice.Validate()"}
+
+    def test_same_named_nested_types_in_one_file_decide_nothing(self, tmp_path: Path):
+        source = (
+            "class Base { public virtual void M() { } }\n"
+            "class A { public class Child : Base { public override void M() { } } }\n"
+            "class B { public class Child { public void M() { } } }\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("M()", "Base.M()", NodeType.METHOD),
+            ("A", "A", NodeType.CLASS),
+            ("Child", "A.Child", NodeType.CLASS),
+            ("M()", "A.Child.M()", NodeType.METHOD),
+            ("B", "B", NodeType.CLASS),
+            ("Child", "B.Child", NodeType.CLASS),
+            ("M()", "B.Child.M()", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base.M()") == {"A.Child.M()"}
+
+    def test_a_partial_type_in_another_file_does_not_decide_an_unmatched_overload(self, tmp_path: Path):
+        # The server leaves out the parameter's attribute, so the override's signature finds no key of its own.
+        source = (
+            "class Base { public virtual void M(string s) { } public virtual void M(int n) { } }\n"
+            "partial class Part : Base {\n"
+            "  public override void M([NotNull] string s) { }\n"
+            "  public new void M(int n) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("M(string s)", "Base.M(string s)", NodeType.METHOD),
+            ("Part", "Part", NodeType.CLASS),
+            ("M(string s)", "Part.M(string s)", NodeType.METHOD),
+        ]
+        other = ("partial class Part { public new void M(char c) { } }\nclass Filler { }\n", [("Filler", "Filler")])
+
+        assert self._overrides(tmp_path, source, symbols, "Base.M(string s)", other) == {"Part.M(string s)"}
+
     def _overrides(
-        self, tmp_path: Path, source: str, symbols: list[tuple[str, str, NodeType]], target: str
+        self,
+        tmp_path: Path,
+        source: str,
+        symbols: list[tuple[str, str, NodeType]],
+        target: str,
+        other: tuple[str, list[tuple[str, str]]] | None = None,
     ) -> set[str]:
         ctx, adapter = _make_ctx()
         src = tmp_path / "Types.cs"
         src.write_text(source)
-        _register(
-            ctx, src, [_sym(name, qname, kind, str(src), line) for line, (name, qname, kind) in enumerate(symbols)]
-        )
-        dispatch = _build_dispatch_index(adapter, ctx, [src])
+        _register(ctx, src, [_sym(*symbol, str(src), *position) for symbol, position in _declared_at(source, symbols)])
+        files = [src]
+        if other is not None:
+            other_src = tmp_path / "Other.cs"
+            other_src.write_text(other[0])
+            _register(
+                ctx, other_src, [_sym(name, qname, NodeType.CLASS, str(other_src), 1) for name, qname in other[1]]
+            )
+            files.append(other_src)
+        dispatch = _build_dispatch_index(adapter, ctx, files)
         st = ctx.symbol_table
         return {sym.qualified_name for sym in _override_targets(st.symbols[target], st, dispatch)}
 
@@ -1078,10 +1169,7 @@ class TestOverrideTargets:
             st._symbols[sym.qualified_name] = sym
         dispatch = DispatchIndex(
             subclasses={"Base": [zap, reflect], "Zap": [zap_plus]},
-            modifiers={
-                ("ZapPlus", "Destroy"): frozenset({"override"}),
-                ("Reflect", "Destroy"): frozenset({"override"}),
-            },
+            modifiers={sym.definition_location: frozenset({"override"}) for sym in symbols if sym.name == "Destroy"},
             ambiguous=set(),
         )
         return {sym.qualified_name for sym in _override_targets(st._symbols["Base.Destroy"], st, dispatch, receiver)}

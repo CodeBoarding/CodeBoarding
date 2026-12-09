@@ -428,41 +428,34 @@ class TestFindMethodGroupSites:
 
 
 class TestFindMemberModifiers:
-    def test_reports_modifiers_per_declaring_type(self, tmp_path: Path):
+    def test_reports_modifiers_at_each_member_name(self, tmp_path: Path):
+        lines = [
+            "class Base { public virtual void V() {} }",
+            "class Derived : Base {",
+            "  public override void V() {}",
+            "  public new void Plain() {}",
+            "  void IThing.Run() {}",
+            "}",
+        ]
         f = tmp_path / "Types.cs"
-        f.write_text(
-            "class Base { public virtual void V() {} }\n"
-            "class Derived : Base {\n"
-            "  public override void V() {}\n"
-            "  public new void Plain() {}\n"
-            "  void IThing.Run() {}\n"
-            "}\n"
-        )
-        si = SourceInspector()
-        modifiers = si.find_member_modifiers(f)
+        f.write_text("\n".join(lines) + "\n")
 
-        assert modifiers[("Base", "V")] == frozenset({"public", "virtual"})
-        assert modifiers[("Derived", "V")] == frozenset({"public", "override"})
-        assert modifiers[("Derived", "Plain")] == frozenset({"public", "new"})
-        assert modifiers[("Derived", "Run")] == frozenset({"explicit"})
+        assert SourceInspector().find_member_modifiers(f) == {
+            (0, lines[0].index("V(")): frozenset({"public", "virtual"}),
+            (2, lines[2].index("V(")): frozenset({"public", "override"}),
+            (3, lines[3].index("Plain(")): frozenset({"public", "new"}),
+            (4, lines[4].index("Run(")): frozenset({"explicit"}),
+        }
 
     def test_each_overload_keeps_its_own_modifiers(self, tmp_path: Path):
+        lines = ["class Pool<T> {", "  public override void M() {}", "  private void M(int item) {}", "}"]
         f = tmp_path / "Types.cs"
-        f.write_text(
-            "class Pool<T> {\n"
-            "  public override void M() {}\n"
-            "  private void M(int item) {}\n"
-            "  public void N(int a) {}\n"
-            "  public void N(string b) {}\n"
-            "}\n"
-        )
-        si = SourceInspector()
-        modifiers = si.find_member_modifiers(f)
+        f.write_text("\n".join(lines) + "\n")
 
-        assert modifiers[("Pool`1", "M()")] == frozenset({"public", "override"})
-        assert modifiers[("Pool`1", "M(intitem)")] == frozenset({"private"})
-        assert ("Pool`1", "M") not in modifiers
-        assert modifiers[("Pool`1", "N")] == frozenset({"public"})
+        assert SourceInspector().find_member_modifiers(f) == {
+            (1, lines[1].index("M(")): frozenset({"public", "override"}),
+            (2, lines[2].index("M(")): frozenset({"private"}),
+        }
 
 
 class TestValueBindings:

@@ -24,7 +24,7 @@ from static_analyzer.engine.lsp_constants import (
 )
 from static_analyzer.engine.models import CallSite, ExternalCallSite, SymbolInfo
 from static_analyzer.engine.protocols import EdgeBuildAdapter
-from static_analyzer.engine.source_inspector import SourceInspector, dispatch_signature, dispatch_type_name
+from static_analyzer.engine.source_inspector import SourceInspector, dispatch_type_name
 from static_analyzer.engine.symbol_table import SymbolTable
 from static_analyzer.engine.utils import definition_location
 from static_analyzer.graph_definitions import (
@@ -77,20 +77,13 @@ class DispatchIndex:
     """What source says about inheritance, for servers that answer no hierarchy query."""
 
     subclasses: dict[str, list[SymbolInfo]]
-    modifiers: dict[tuple[str, str], frozenset[str]]
+    # Keyed by ``SymbolInfo.definition_location``: where a member's name is declared.
+    modifiers: dict[tuple[str, int, int], frozenset[str]]
     ambiguous: set[str]
 
-    def dispatches_to(self, owner: SymbolInfo, subclass_name: str, member: str) -> bool:
-        """Whether a call on *owner* can actually land on *subclass_name*'s *member*.
-
-        The overload's own modifiers decide, else those every overload of the name shares, else nothing does.
-        """
-        type_name = _type_name(subclass_name)
-        name, _, parameters = member.partition("(")
-        signature = dispatch_signature(_type_name(name), f"({parameters}" if parameters else "")
-        found = self.modifiers.get((type_name, signature))
-        if found is None:
-            found = self.modifiers.get((type_name, name.split("<", 1)[0].strip()))
+    def dispatches_to(self, owner: SymbolInfo, member: SymbolInfo) -> bool:
+        """Whether a call on *owner* can actually land on *member*, a same-named member of a derived type."""
+        found = self.modifiers.get(member.definition_location)
         if owner.kind == NodeType.INTERFACE:
             # Implicit implementations carry no modifier at all, so the only
             # thing to exclude is a member that is not an implementation.
@@ -627,9 +620,7 @@ def _build_dispatch_index(
     ambiguous = {name for name, sites in declaring_files.items() if len(sites) > 1}
 
     subclasses: dict[str, list[SymbolInfo]] = {}
-    modifiers: dict[tuple[str, str], frozenset[str]] = {}
-    # A partial type, or one name two namespaces declare, can disagree across files: then nothing decides.
-    conflicting: set[tuple[str, str]] = set()
+    modifiers: dict[tuple[str, int, int], frozenset[str]] = {}
     # Why the known declarations' files too: on a warm start a subclass declared in an unchanged file
     # still overrides what a changed file calls.
     read = set(source_files)
@@ -638,9 +629,8 @@ def _build_dispatch_index(
         declared = classes_by_file.get(str(file_path))
         if not declared:
             continue
-        for key, found in ctx.source_inspector.find_member_modifiers(file_path).items():
-            if modifiers.setdefault(key, found) != found:
-                conflicting.add(key)
+        for (line, char), found in ctx.source_inspector.find_member_modifiers(file_path).items():
+            modifiers[(str(file_path), line, char)] = found
         for type_name, bases in ctx.source_inspector.find_type_bases(file_path):
             sub = declared.get(type_name)
             if sub is None:
@@ -648,8 +638,6 @@ def _build_dispatch_index(
             for base in bases:
                 if base not in ambiguous:
                     subclasses.setdefault(base, []).append(sub)
-    for key in conflicting:
-        del modifiers[key]
     if ambiguous:
         logger.info("Skipped %d ambiguous base type name(s) for virtual dispatch", len(ambiguous))
     return DispatchIndex(subclasses=subclasses, modifiers=modifiers, ambiguous=ambiguous)
@@ -710,13 +698,13 @@ def _override_targets(
     derived = _derived_types(dispatch, dispatch.subclasses[owner_name])
     narrowed = next((sub for sub in derived if sub.qualified_name == receiver), None)
     if narrowed is not None:
-        derived = [narrowed, *_derived_types(dispatch, dispatch.subclasses.get(_type_name(narrowed.name), []))]
-    overrides: list[SymbolInfo] = []
-    for sub in derived:
-        override = st.symbols.get(f"{sub.qualified_name}.{member}")
-        if override is not None and dispatch.dispatches_to(owner, sub.name, member):
-            overrides.append(override)
-    return overrides
+        derived = _derived_types(dispatch, [narrowed])
+    return [
+        override
+        for sub in derived
+        if (override := st.symbols.get(f"{sub.qualified_name}.{member}")) is not None
+        and dispatch.dispatches_to(owner, override)
+    ]
 
 
 def _derived_types(dispatch: DispatchIndex, roots: list[SymbolInfo]) -> list[SymbolInfo]:
