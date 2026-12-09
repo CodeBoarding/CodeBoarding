@@ -859,16 +859,19 @@ class TestToolSource(unittest.TestCase):
             dest = Path(tmp) / "binary"
 
             # Correct hash succeeds
-            result = download_asset("https://example.com/binary", dest, expected_sha256=expected_hash)
-            self.assertTrue(result)
+            download_asset("https://example.com/binary", dest, expected_sha256=expected_hash)
             self.assertTrue(dest.exists())
 
-            # Wrong hash raises
+            # Wrong hash raises once every attempt mismatched
             dest.unlink()
-            with self.assertRaises(ValueError) as ctx:
+            with (
+                patch("infra.tool_registry.installers.time.sleep"),
+                self.assertRaises(ValueError) as ctx,
+            ):
                 download_asset("https://example.com/binary", dest, expected_sha256="badhash")
             self.assertIn("SHA256 mismatch", str(ctx.exception))
             self.assertFalse(dest.exists())
+            self.assertEqual(list(dest.parent.iterdir()), [])
 
     @patch("infra.tool_registry.installers.requests.get")
     def test_download_asset_no_hash_skips_verification(self, mock_get):
@@ -880,8 +883,7 @@ class TestToolSource(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "binary"
-            result = download_asset("https://example.com/binary", dest)
-            self.assertTrue(result)
+            download_asset("https://example.com/binary", dest)
             self.assertTrue(dest.exists())
 
 
@@ -1978,7 +1980,7 @@ class TestArchiveLauncherTools(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             with (
-                patch("infra.tool_registry.installers.download_asset", return_value=False),
+                patch("infra.tool_registry.installers.download_asset", side_effect=ValueError("empty download")),
                 patch("infra.tool_registry.installers.platform.system", return_value="Linux"),
                 patch("infra.tool_registry.installers.platform.machine", return_value="x86_64"),
             ):
@@ -2061,13 +2063,56 @@ class TestKotlinArchiveSetup(unittest.TestCase):
     def test_the_download_names_the_licence(self):
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                patch("infra.tool_registry.installers.download_asset", return_value=False),
+                patch("infra.tool_registry.installers.download_asset", side_effect=ValueError("empty download")),
                 patch("infra.tool_registry.installers.platform.system", return_value="Linux"),
                 patch("infra.tool_registry.installers.platform.machine", return_value="x86_64"),
                 patch("sys.stderr", new_callable=io.StringIO) as stderr,
             ):
                 install_archive_tool(Path(tmp), self.KOTLIN)
             self.assertIn(self.KOTLIN.license_url, stderr.getvalue())
+
+
+class TestDownloadRetries(unittest.TestCase):
+    """A CDN occasionally serves a bad copy that the next request gets right."""
+
+    GOOD = b"the real binary"
+
+    def _download(self, *bodies: bytes) -> tuple[Path, MagicMock, MagicMock, list[str]]:
+        responses = [MagicMock(status_code=200, iter_content=MagicMock(return_value=[body])) for body in bodies]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("requests.get", side_effect=responses) as get,
+            patch("infra.tool_registry.installers.time.sleep") as sleep,
+            self.assertLogs("infra.tool_registry.installers", level="WARNING") as logs,
+        ):
+            destination = Path(tmp) / "tokei"
+            try:
+                download_asset(
+                    "https://example.com/tokei", destination, expected_sha256=hashlib.sha256(self.GOOD).hexdigest()
+                )
+                self.assertEqual(destination.read_bytes(), self.GOOD)
+            finally:
+                # Nothing but the verified binary is ever left behind.
+                self.assertEqual([path.name for path in Path(tmp).iterdir()], ["tokei"] if destination.exists() else [])
+        return destination, get, sleep, logs.output
+
+    def test_a_mismatch_that_passes_on_retry_installs_the_good_copy(self):
+        _, get, sleep, logs = self._download(b"truncated", self.GOOD)
+        self.assertEqual(get.call_count, 2)
+        sleep.assert_called_once()
+        self.assertIn("SHA256 mismatch for tokei", logs[0])
+        self.assertIn("attempt 2 of 3", logs[0])
+
+    def test_an_empty_download_is_retried(self):
+        _, get, _, logs = self._download(b"", self.GOOD)
+        self.assertEqual(get.call_count, 2)
+        self.assertIn("empty download for tokei", logs[0])
+
+    def test_a_persistent_mismatch_raises_after_the_last_attempt(self):
+        with self.assertRaises(ValueError) as raised:
+            self._download(b"bad", b"bad", b"bad")
+        self.assertIn("SHA256 mismatch for tokei", str(raised.exception))
+        self.assertIn(f"after {installers.DOWNLOAD_VERIFY_ATTEMPTS} attempts", str(raised.exception))
 
 
 class TestDownloadResumes(unittest.TestCase):
@@ -2093,10 +2138,8 @@ class TestDownloadResumes(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as tmp, patch("requests.get", side_effect=responses) as get:
             destination = Path(tmp) / "archive"
-            self.assertTrue(
-                download_asset(
-                    "https://example.com/a", destination, expected_sha256=hashlib.sha256(self.CONTENT).hexdigest()
-                )
+            download_asset(
+                "https://example.com/a", destination, expected_sha256=hashlib.sha256(self.CONTENT).hexdigest()
             )
             self.assertEqual(destination.read_bytes(), self.CONTENT)
         self.assertEqual(
@@ -2108,7 +2151,7 @@ class TestDownloadResumes(unittest.TestCase):
         responses = [self._response(self.CONTENT[:3000], status=200), self._response(self.CONTENT, 200, breaks=False)]
         with tempfile.TemporaryDirectory() as tmp, patch("requests.get", side_effect=responses):
             destination = Path(tmp) / "archive"
-            self.assertTrue(download_asset("https://example.com/a", destination))
+            download_asset("https://example.com/a", destination)
             self.assertEqual(destination.read_bytes(), self.CONTENT)
 
     def test_a_connection_that_brings_nothing_gives_up_and_leaves_no_partial_file(self):

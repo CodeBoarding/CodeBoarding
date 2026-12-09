@@ -15,6 +15,7 @@ from pathlib import Path
 import requests
 from infra.tool_registry import (
     ALL_LANGUAGE_KEYS,
+    BASE_TOOL_KEYS,
     DEFAULT_LANGUAGE_KEYS,
     PINNED_NODE_VERSION,
     TOOL_REGISTRY,
@@ -50,6 +51,10 @@ from infra.vscode_constants import VSCODE_CONFIG
 from infra.user_config import ensure_config_template
 
 logger = logging.getLogger(__name__)
+
+
+class ToolInstallError(RuntimeError):
+    """A tool every analysis needs could not be installed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -317,13 +322,13 @@ def get_platform_bin_dir(servers_dir: Path) -> Path:
 
 def install_node_servers(
     target_dir: Path, on_progress: ProgressCallback | None = None, deps: Collection[ToolDependency] = TOOL_REGISTRY
-):
-    """Install the selected Node.js servers using npm; defaults to every registered Node.js server."""
+) -> dict[str, Exception]:
+    """Install the selected Node.js servers using npm; returns the error each failed tool failed with, by key."""
     logger.info("Step: Node.js servers installation started")
     target_dir.mkdir(parents=True, exist_ok=True)
 
     node_deps = [d for d in deps if d.kind is ToolKind.NODE]
-    install_node_tools(target_dir, node_deps, on_progress=on_progress)
+    failed = install_node_tools(target_dir, node_deps, on_progress=on_progress)
 
     # Verify the installation
     names = {
@@ -332,16 +337,14 @@ def install_node_servers(
         "php": "Intelephense",
     }
 
-    success = True
     for dep in node_deps:
         name, path = names.get(dep.key, dep.binary_name), target_dir / "node_modules" / ".bin" / dep.binary_name
         if path.exists():
             logger.info("Step: %s installation finished: success", name)
         else:
             logger.warning("Step: %s installation finished: warning - Binary not found", name)
-            success = False
 
-    return success
+    return failed
 
 
 VCREDIST_URL = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
@@ -487,17 +490,16 @@ def download_binaries(
     auto_install_vcpp: bool = False,
     on_progress: ProgressCallback | None = None,
     deps: Collection[ToolDependency] = TOOL_REGISTRY,
-):
-    """Download the selected native binaries; defaults to every registered native tool."""
+) -> dict[str, Exception]:
+    """Download the selected native binaries; returns the error each failed tool failed with, by key."""
     logger.info("Step: Binary download started")
     native_deps = [d for d in deps if d.kind is ToolKind.NATIVE]
-    install_native_tools(target_dir, native_deps, on_progress=on_progress)
+    failed = install_native_tools(target_dir, native_deps, on_progress=on_progress)
 
     # Verify downloaded binaries actually work (catch missing DLL issues on Windows)
     if platform.system() == "Windows":
         bin_dir = get_platform_bin_dir(target_dir)
-        vcpp_failures: list[str] = []
-        load_errors: list[str] = []
+        vcpp_failures: list[ToolDependency] = []
         for dep in native_deps:
             binary_path = bin_dir / f"{dep.binary_name}.exe"
             if not binary_path.exists():
@@ -507,54 +509,53 @@ def download_binaries(
                 logger.info("  %s: verification passed", dep.binary_name)
             elif status == BinaryStatus.MISSING_VCPP:
                 logger.warning("  %s: verification failed - missing Visual C++ runtime", dep.binary_name)
-                vcpp_failures.append(dep.binary_name)
+                vcpp_failures.append(dep)
             else:
                 logger.warning("  %s: verification failed - binary could not be loaded", dep.binary_name)
                 logger.warning("    The binary may be corrupted or blocked by antivirus software.")
-                logger.warning("    Try deleting %s and re-running setup.", binary_path)
-                load_errors.append(dep.binary_name)
+                logger.warning("    It will be downloaded again on the next run.")
+                failed[dep.key] = RuntimeError(f"{binary_path} could not be loaded (corrupted or blocked by antivirus)")
 
-        if vcpp_failures and resolve_missing_vcpp(auto_install_vcpp=auto_install_vcpp):
-            for name in vcpp_failures:
-                binary_path = bin_dir / f"{name}.exe"
-                if verify_binary(binary_path) == BinaryStatus.OK:
-                    logger.info("  %s: verification passed after VC++ install", name)
-
-        if load_errors:
-            logger.warning(
-                "  %s could not be loaded. Language support for those tools will be unavailable.",
-                ", ".join(load_errors),
-            )
+        vcpp_installed = bool(vcpp_failures) and resolve_missing_vcpp(auto_install_vcpp=auto_install_vcpp)
+        for dep in vcpp_failures:
+            if vcpp_installed and verify_binary(bin_dir / f"{dep.binary_name}.exe") == BinaryStatus.OK:
+                logger.info("  %s: verification passed after VC++ install", dep.binary_name)
+            else:
+                failed[dep.key] = RuntimeError(
+                    f"{dep.binary_name} needs the Visual C++ runtime (vcruntime140.dll); install it from {VCREDIST_URL}"
+                )
 
     logger.info("Step: Binary download finished")
+    return failed
 
 
 def download_jdtls(
     target_dir: Path, on_progress: ProgressCallback | None = None, deps: Collection[ToolDependency] = TOOL_REGISTRY
-):
-    """Download the selected archive tools; defaults to every registered archive tool."""
+) -> dict[str, Exception]:
+    """Download the selected archive tools; returns the error each failed tool failed with, by key."""
     logger.info("Step: JDTLS download started")
-    archive_deps = [d for d in deps if d.kind is ToolKind.ARCHIVE]
-    for dep in archive_deps:
-        install_archive_tool(target_dir, dep, on_progress=on_progress)
+    failed: dict[str, Exception] = {}
+    for dep in deps:
+        if dep.kind is ToolKind.ARCHIVE:
+            failed |= install_archive_tool(target_dir, dep, on_progress=on_progress)
 
     logger.info("Step: JDTLS download finished")
-    return True
+    return failed
 
 
 def install_package_manager_lsp_servers(
     target_dir: Path, on_progress: ProgressCallback | None = None, deps: Collection[ToolDependency] = TOOL_REGISTRY
-) -> None:
-    """Install the selected package-manager servers; defaults to every registered package-manager server.
+) -> dict[str, Exception]:
+    """Install the selected package-manager servers; returns the error each failed tool failed with, by key.
 
     Skips cleanly when the package manager itself is absent — the adapter raises a meaningful error
     at analysis time.
     """
     pm_deps = [d for d in deps if d.kind is ToolKind.PACKAGE_MANAGER]
     if not pm_deps:
-        return
+        return {}
     logger.info("Step: Package-manager tool installation started")
-    install_package_manager_tools(target_dir, pm_deps, on_progress=on_progress)
+    failed = install_package_manager_tools(target_dir, pm_deps, on_progress=on_progress)
     for dep in pm_deps:
         binary_path = package_manager_tool_path(target_dir, dep)
         if binary_path is None:
@@ -568,6 +569,7 @@ def install_package_manager_lsp_servers(
             )
             logger.warning("  %s: not installed (%s unavailable or install failed)", dep.binary_name, manager)
     logger.info("Step: Package-manager tool installation finished")
+    return failed
 
 
 def download_grammars(target_dir: Path) -> None:
@@ -651,7 +653,7 @@ def ensure_tools(
     base tools.
 
     Uses a file lock so that concurrent instances (multiple VSCode windows)
-    don't corrupt binaries by downloading simultaneously.
+    don't corrupt binaries by downloading simultaneously. Raises ``ToolInstallError`` when a base tool fails to install.
 
     Args:
         on_progress: Optional callback invoked as (tool_name, step, total) during downloads.
@@ -676,7 +678,6 @@ def ensure_tools(
             on_progress=on_progress,
             deps=deps,
         )
-        write_manifest(deps)
 
 
 _on_demand_install: dict[str, bool] = {}
@@ -709,12 +710,16 @@ def run_install(
     auto_install_vcpp: bool = False,
     on_progress: ProgressCallback | None = None,
     deps: Collection[ToolDependency] = TOOL_REGISTRY,
-) -> None:
+) -> dict[str, Exception]:
     """Core installation logic — callable programmatically or via CLI.
 
     Downloads the selected tools (every registered tool by default) to
     target_dir (defaults to ~/.codeboarding/servers/). Safe to call multiple times;
     already-installed tools are skipped.
+
+    Records only the tools that installed in the manifest, so the next run retries the rest. Raises
+    ``ToolInstallError`` when a base tool failed; any other failed tool is logged and returned with its error.
+    Why: a missing language server must not block a repository that does not use that language.
 
     The ``on_progress`` callback receives ``(tool_name, step, total)`` where
     step/total count across *all* tool categories (native, node, archive).
@@ -747,8 +752,13 @@ def run_install(
 
     tracker = unified_progress if on_progress else None
 
+    failed: dict[str, Exception] = {}
     if npm_available:
-        install_node_servers(target, on_progress=tracker, deps=selected)
+        failed |= install_node_servers(target, on_progress=tracker, deps=selected)
+    else:
+        failed |= {
+            dep.key: RuntimeError("npm is unavailable, so Node.js servers cannot be installed") for dep in node_deps
+        }
 
     if native_count:
         try:
@@ -762,15 +772,37 @@ def run_install(
                     if recorded.get(dep.key) != tool_fingerprint(dep):
                         # Native installers otherwise keep any existing binary, including an outdated one.
                         (bin_dir / f"{dep.binary_name}{exe_suffix()}").unlink(missing_ok=True)
-        download_binaries(target, auto_install_vcpp=auto_install_vcpp, on_progress=tracker, deps=selected)
+        failed |= download_binaries(target, auto_install_vcpp=auto_install_vcpp, on_progress=tracker, deps=selected)
     if archive_count:
-        download_jdtls(target, on_progress=tracker, deps=selected)
-    install_package_manager_lsp_servers(target, on_progress=tracker, deps=selected)
+        failed |= download_jdtls(target, on_progress=tracker, deps=selected)
+    failed |= install_package_manager_lsp_servers(target, on_progress=tracker, deps=selected)
     if any(d.key == "kotlin" for d in selected):
         download_grammars(target)
     install_pre_commit_hooks()
     if {dep.key for dep in TOOL_REGISTRY if not dep.on_demand} <= {dep.key for dep in selected}:
         print_language_support_summary(npm_available, target)
+
+    # The manifest describes the servers directory, not a directory a caller installs into instead.
+    if target == get_servers_dir().resolve():
+        write_manifest([dep for dep in selected if dep.key not in failed])
+    names = {dep.key: dep.binary_name for dep in selected}
+    mandatory = {key: error for key, error in failed.items() if key in BASE_TOOL_KEYS}
+    if mandatory:
+        raise ToolInstallError(
+            "; ".join(f"{names[key]} failed to install: {error}" for key, error in mandatory.items())
+            + ". Every analysis needs it; check the network and run again to retry."
+        ) from next(iter(mandatory.values()))
+    if failed:
+        lsp_servers = VSCODE_CONFIG.get("lsp_servers", {})
+        logger.warning(
+            "These tools failed to install and will be retried on the next run; analysis of their languages is "
+            "unavailable until then:\n%s",
+            "\n".join(
+                f"  - {names[key]} ({', '.join(lsp_servers.get(key, {}).get('languages') or [key])}): {error}"
+                for key, error in failed.items()
+            ),
+        )
+    return failed
 
 
 def main() -> None:
@@ -793,10 +825,17 @@ def main() -> None:
     with open(lock_path, "w") as lock_fd:
         acquire_lock(lock_fd)
         deps = required_tools(DEFAULT_LANGUAGE_KEYS | set(args.language))
-        run_install(auto_install_npm=args.auto_install_npm, auto_install_vcpp=args.auto_install_vcpp, deps=deps)
-        write_manifest(deps)
+        try:
+            failed = run_install(
+                auto_install_npm=args.auto_install_npm, auto_install_vcpp=args.auto_install_vcpp, deps=deps
+            )
+        except ToolInstallError as error:
+            raise SystemExit(f"Setup failed: {error}") from error
 
-    logger.info("Setup complete!")
+    if failed:
+        logger.warning("Setup complete, except for %s (see the warning above).", ", ".join(sorted(failed)))
+    else:
+        logger.info("Setup complete!")
     logger.info("Configure your LLM provider key in ~/.codeboarding/config.toml, then run:")
     logger.info("  codeboarding full --local /path/to/repo")
 
