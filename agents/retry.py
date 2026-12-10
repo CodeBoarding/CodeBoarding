@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TypeVar
 
-from agents.llm_errors import is_transient_llm_error, retry_after_seconds
+from agents.llm_errors import is_transient_llm_error, redact_flagged_input, retry_after_seconds
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +100,7 @@ def with_retries(
                     log_prefix,
                     attempt + 1,
                     max_attempts,
-                    exc,
+                    redact_flagged_input(str(exc)),
                     decision.backoff_s,
                 )
                 time.sleep(decision.backoff_s)
@@ -110,11 +110,11 @@ def with_retries(
                     log_prefix,
                     attempt + 1,
                     max_attempts,
-                    exc,
+                    redact_flagged_input(str(exc)),
                 )
 
     assert last_exc is not None  # unreachable — loop always ran at least once
-    logger.error("%s failed after %d attempts: %s", log_prefix, max_attempts, last_exc)
+    logger.error("%s failed after %d attempts: %s", log_prefix, max_attempts, redact_flagged_input(str(last_exc)))
     if on_exhausted is None:
         raise last_exc
     return on_exhausted(last_exc)

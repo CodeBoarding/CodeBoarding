@@ -821,7 +821,7 @@ class DiagramGenerator:
             }
             logger.warning("Scope %s failed: %s", scope.scope_id, json.dumps(facts, sort_keys=True, default=str))
             if failure is error:
-                raise  # not "from error": it would be its own cause, and an LLMAuthError's cut chain would return
+                raise  # as is: "from error" would make it its own cause
             raise failure from error
         if semantics is None:
             with self._naming_counts_lock:

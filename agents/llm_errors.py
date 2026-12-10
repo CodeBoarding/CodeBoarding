@@ -88,7 +88,7 @@ _DIAGNOSTIC_HEADERS = (
     "via",
 )
 _BODY_EXCERPT_CHARS = 300
-# Replaces ``error.metadata.flagged_input`` and all after it in a message or body, see ``_redacted``.
+# Replaces ``error.metadata.flagged_input`` and all after it in a message or body, see ``redact_flagged_input``.
 _REDACTED = "[redacted]"
 
 
@@ -192,7 +192,7 @@ def llm_failure_properties(exc: BaseException) -> dict:
         "error_type": "quota" if quota else "context" if context else "llm",
         "error_provider": provider,
         "error_status_code": _status_code(exc),
-        "error_message": _redacted(str(exc))[:500],
+        "error_message": redact_flagged_input(str(exc))[:500],
     }
     if _is_codeboarding_quota(exc):
         properties["error_code"] = CODEBOARDING_QUOTA_CODE
@@ -239,16 +239,14 @@ def _http_failure_facts(exc: BaseException) -> dict:
                     if name in response.headers
                 }
             )
+            facts["error_body_length"] = len(response.content)
+            facts["error_body_excerpt"] = redact_flagged_input(response.text)[:_BODY_EXCERPT_CHARS]
             request = response.request
         if request is not None:
             url = urlsplit(str(request.url))  # host and path only: no credentials, no query (Gemini puts its key there)
             facts["error_request_method"] = request.method
             facts["error_request_host"] = f"{url.hostname}:{url.port}" if url.port else url.hostname
             facts["error_request_path"] = url.path
-        if has_answer:
-            facts["error_body_length"] = len(response.content)
-            facts["error_body_excerpt"] = _redacted(response.text)[:_BODY_EXCERPT_CHARS]
-        if request is not None:
             content = request.content
             facts["error_request_bytes"] = len(content)
             payload = json.loads(content)
@@ -261,7 +259,7 @@ def _http_failure_facts(exc: BaseException) -> dict:
     return facts
 
 
-def _redacted(text: str) -> str:
+def redact_flagged_input(text: str) -> str:
     """*text* cut at its first ``flagged_input``: where OpenRouter echoes the prompt text it refused.
 
     Why a cut rather than a parse: the field also arrives nested, inside a JSON string such as ``metadata.raw``,
@@ -321,7 +319,7 @@ def detect_auth_error(exc: BaseException, *, provider: str, key_tail: str) -> LL
         return None
 
     status = _status_code(exc)
-    provider_message = _redacted(str(exc))
+    provider_message = redact_flagged_input(str(exc))
     status_note = f" (HTTP {status})" if status is not None else ""
     if status == 403:
         # A 403 can refuse one request (a router's moderation, a model the key may not use) while the same key
@@ -393,5 +391,7 @@ def raise_if_auth_error(exc: Exception) -> None:
     auth_error = detect_auth_error(exc, provider=provider, key_tail=key_tail)
     if auth_error is not None:
         logger.error("LLM auth failure — not retrying: %s", auth_error)
-        # Why not ``from exc``: PostHog sends every chained exception's text, and a refused request's names the prompt.
-        raise auth_error from None
+        if redact_flagged_input(str(exc)) != str(exc):
+            # Why: PostHog sends every chained exception's text, and this one quotes the prompt a moderator refused.
+            raise auth_error from None
+        raise auth_error from exc

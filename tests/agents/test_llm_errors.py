@@ -629,6 +629,15 @@ class TestDiagnosticsNeverRaise:
         assert properties["error_request_host"] == "127.0.0.1:4000"
         assert properties["error_body_excerpt"] == '{"error": "spent"}'
 
+    def test_an_httpx_response_without_its_request_keeps_its_body(self):
+        response = httpx.Response(402, headers={"x-amzn-requestid": "req-1"}, content=b'{"error": "spent"}')
+
+        properties = llm_failure_properties(_ResponseError(response))
+
+        assert properties["error_header_x_amzn_requestid"] == "req-1"
+        assert properties["error_body_excerpt"] == '{"error": "spent"}'
+        assert not any(key.startswith("error_request_") for key in properties)
+
 
 class TestRefusedPromptStaysPrivate:
     """Why: OpenRouter echoes the prompt it refused, and the prompt is the customer's code."""
@@ -680,3 +689,19 @@ class TestRefusedPromptStaysPrivate:
         assert _PROMPT not in caplog.text
         assert "Input was flagged" in caplog.text
         assert caught.value.telemetry_properties["error_status_code"] == 403
+
+    def test_a_rejected_key_keeps_the_sdk_error_in_the_chain(self):
+        # Why: auth failures are counted by ``AuthenticationError`` among an event's ``$exception_types``.
+        error = _openai_error(httpx.Response(401, json={"error": {"message": "User not found."}}))
+        with (
+            patch("agents.llm_errors.current_provider_key_context", return_value=("openrouter", "k3y0")),
+            pytest.raises(LLMAuthError) as caught,
+        ):
+            try:
+                raise error
+            except openai.APIError as handled:
+                raise_if_auth_error(handled)
+
+        sent = exceptions_from_error_tuple((type(caught.value), caught.value, caught.value.__traceback__))
+        assert caught.value.__cause__ is error
+        assert [exception["type"] for exception in sent] == ["AuthenticationError", "LLMAuthError"]

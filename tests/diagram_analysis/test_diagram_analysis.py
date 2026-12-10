@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 import httpx
 import openai
+from posthog.exception_utils import exceptions_from_error_tuple
 
 from agents.agent_responses import (
     AnalysisInsights,
@@ -23,7 +24,7 @@ from agents.agent_responses import (
 )
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
 from agents.incremental_results import RecursiveScopeUpdateResult, ScopeRelationContext, ScopeUpdateResult
-from agents.llm_errors import LLMAuthError, LLMQuotaError, ScopeContextTooLargeError, detect_auth_error
+from agents.llm_errors import LLMAuthError, LLMQuotaError, ScopeContextTooLargeError, raise_if_auth_error
 from agents.scope_analysis_agent import ScopeAnalysisResult, ScopeComponentSemantics
 from agents.relation_edges import index_relation_endpoints
 from agents.scope_ids import ROOT_SCOPE_ID
@@ -723,13 +724,18 @@ class TestDiagramGenerator(unittest.TestCase):
             return httpx.Response(status, headers={"x-amzn-requestid": "req-1"}, json=body, request=request)
 
         prompt = "def secret_business_logic(): return 42"
+        body = {"message": "Input was flagged", "metadata": {"flagged_input": prompt}}
         refused = openai.PermissionDeniedError(
-            "Error code: 403",
-            response=answer(403, {"error": {"message": "Input was flagged", "metadata": {"flagged_input": prompt}}}),
-            body={"message": "Input was flagged", "metadata": {"flagged_input": prompt}},
+            f"Error code: 403 - {{'error': {body}}}", response=answer(403, {"error": body}), body=body
         )
-        auth = detect_auth_error(refused, provider="openrouter", key_tail="hosted")
-        cases = [
+
+        def refuse(*_args, **_kwargs):
+            try:
+                raise refused
+            except openai.APIError as error:  # as the scope agent does
+                raise_if_auth_error(error)
+
+        cases: list[tuple[object, type[Exception], str, int]] = [
             (
                 openai.BadRequestError("Error code: 400", response=answer(400), body=None),
                 ScopeSemanticsError,
@@ -737,7 +743,7 @@ class TestDiagramGenerator(unittest.TestCase):
                 400,
             ),
             (openai.APIStatusError("Error code: 402", response=answer(402), body=None), LLMQuotaError, "quota", 402),
-            (auth, LLMAuthError, "auth", 403),
+            (refuse, LLMAuthError, "auth", 403),
         ]
         for error, raised, error_type, status in cases:
             with self.subTest(error_type=error_type):
@@ -745,8 +751,9 @@ class TestDiagramGenerator(unittest.TestCase):
                 gen.scope_analysis_agent.analyze.side_effect = error
                 with (
                     patch.dict(os.environ, {"CODEBOARDING_RUN_ID": ""}),
+                    patch("agents.llm_errors.current_provider_key_context", return_value=("openrouter", "hosted")),
                     self.assertLogs("diagram_analysis.diagram_generator", "WARNING") as logs,
-                    self.assertRaises(raised),
+                    self.assertRaises(raised) as caught,
                 ):
                     gen._enrich_scope(
                         ClusterScopeResult(scope_id="4"),
@@ -760,6 +767,11 @@ class TestDiagramGenerator(unittest.TestCase):
                 self.assertEqual((facts["error_type"], facts["error_status_code"]), (error_type, status))
                 self.assertEqual(facts["error_header_x_amzn_requestid"], "req-1")
                 self.assertNotIn(prompt, line)
+                # What PostHog sends for the raised error, chained exceptions included.
+                sent = exceptions_from_error_tuple(
+                    (type(caught.exception), caught.exception, caught.exception.__traceback__)
+                )
+                self.assertNotIn(prompt, json.dumps(sent, default=str))
 
     def test_a_scope_over_its_context_budget_is_not_logged_as_a_failed_call(self):
         gen = DiagramGenerator(
