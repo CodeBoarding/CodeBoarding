@@ -8,6 +8,9 @@ from concurrent.futures import ALL_COMPLETED, wait
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
+import httpx
+import openai
+
 from agents.agent_responses import (
     AnalysisInsights,
     Component,
@@ -703,6 +706,41 @@ class TestDiagramGenerator(unittest.TestCase):
 
         self.assertIs(caught.exception.__cause__, error)
         self.assertEqual(caught.exception.telemetry_properties["error_type"], "llm")
+
+    def test_a_failed_scope_logs_what_the_answer_said_before_raising(self):
+        gen = DiagramGenerator(
+            repo_location=self.repo_location,
+            temp_folder=self.temp_folder,
+            repo_name="test_repo",
+            output_dir=self.output_dir,
+            depth_cap=2,
+            run_id="test-run-id",
+            log_path="test_repo/test-run-log",
+        )
+        request = httpx.Request("POST", "http://127.0.0.1:4000/api/v1/chat/completions", content=b'{"model": "m"}')
+        response = httpx.Response(400, headers={"x-amzn-requestid": "req-1"}, request=request)
+        gen.scope_analysis_agent = MagicMock()
+        gen.scope_analysis_agent.analyze.side_effect = openai.BadRequestError(
+            "Error code: 400", response=response, body=None
+        )
+
+        with (
+            patch.dict(os.environ, {"CODEBOARDING_RUN_ID": ""}),
+            self.assertLogs("diagram_analysis.diagram_generator", "WARNING") as logs,
+            self.assertRaises(ScopeSemanticsError),
+        ):
+            gen._enrich_scope(
+                ClusterScopeResult(scope_id="4"),
+                AnalysisInsights(description="", components=[], components_relations=[]),
+                {"1"},
+            )
+
+        (line,) = [line for line in logs.output if "LLM call for scope 4 failed" in line]
+        facts = json.loads(line.split("failed: ", 1)[1])
+        self.assertEqual(facts["scope_id"], "4")
+        self.assertEqual(facts["run_id"], "test-run-id")
+        self.assertEqual(facts["error_status_code"], 400)
+        self.assertEqual(facts["error_header_x_amzn_requestid"], "req-1")
 
     @patch("diagram_analysis.diagram_generator.save_analysis")
     def test_generate_subcomponents_aborts_on_an_llm_failure(self, mock_save_analysis):

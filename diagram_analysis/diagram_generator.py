@@ -66,6 +66,7 @@ from health.runner import run_health_checks
 from infra.monitoring import StreamingStatsWriter
 from infra.monitoring.mixin import MonitoringMixin
 from infra.monitoring.paths import get_monitoring_run_dir
+from infra.monitoring.telemetry.events import resolve_run_id
 from infra.repo_utils.change_detector import ChangeSet
 from infra.repo_utils.ignore import RepoIgnoreManager
 from static_analyzer import StaticAnalysisFatalError, StaticAnalyzer, get_static_analysis
@@ -754,7 +755,7 @@ class DiagramGenerator:
         if self.scope_analysis_agent is None:
             assert self.static_analysis is not None
             if self._agent_llm is None:
-                self._agent_llm = initialize_agent_llm()
+                self._agent_llm = initialize_agent_llm(run_id=resolve_run_id() or self.run_id)
             self.scope_analysis_agent = ScopeAnalysisAgent(self.repo_location, self.static_analysis, self._agent_llm)
             self._monitoring_agents["ScopeAnalysisAgent"] = self.scope_analysis_agent
         return self.scope_analysis_agent
@@ -789,6 +790,7 @@ class DiagramGenerator:
         enclosing_names = self._enclosing_names(scope.scope_id)
         with self._naming_counts_lock:
             self._scopes_enriched += 1
+        started = time.monotonic()
         try:
             semantics = self._scope_agent().analyze(
                 scope,
@@ -802,9 +804,20 @@ class DiagramGenerator:
         except (LLMAuthError, LLMQuotaError, ScopeSemanticsError):
             raise
         except Exception as error:
-            if is_quota_exhausted(error):
-                raise LLMQuotaError(error) from error
-            raise ScopeSemanticsError(scope.scope_id, telemetry_properties=llm_failure_properties(error)) from error
+            failure: LLMQuotaError | ScopeSemanticsError = (
+                LLMQuotaError(error)
+                if is_quota_exhausted(error)
+                else ScopeSemanticsError(scope.scope_id, telemetry_properties=llm_failure_properties(error))
+            )
+            # Why one line before the traceback: the Action's job log is often all a customer can send us.
+            facts = {
+                "scope_id": scope.scope_id,
+                "run_id": resolve_run_id() or self.run_id,
+                "scope_elapsed_s": round(time.monotonic() - started, 1),
+                **failure.telemetry_properties,
+            }
+            logger.warning("LLM call for scope %s failed: %s", scope.scope_id, json.dumps(facts, sort_keys=True))
+            raise failure from error
         if semantics is None:
             with self._naming_counts_lock:
                 self._scopes_unnamed += 1

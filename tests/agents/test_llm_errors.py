@@ -1,5 +1,6 @@
 """Tests for provider-agnostic LLM auth-error detection and typing."""
 
+import json
 import os
 from functools import partial
 from unittest.mock import patch
@@ -10,7 +11,12 @@ import openai
 import pytest
 from langchain_openai import ChatOpenAI
 
-from agents.llm_config import CODEBOARDING_KEY_TAIL, OIDC_RELAY_PLACEHOLDER_KEY, current_provider_key_context
+from agents.llm_config import (
+    CODEBOARDING_KEY_TAIL,
+    OIDC_RELAY_PLACEHOLDER_KEY,
+    RUN_ID_HEADER,
+    current_provider_key_context,
+)
 from agents.llm_errors import (
     LLMAuthError,
     LLMQuotaError,
@@ -444,7 +450,82 @@ class TestQuotaCheckBeforeTheRun:
         assert len(requests) == 1
         capture_error.assert_not_called()
 
+    def test_the_check_names_the_run(self):
+        requests: list[httpx.Request] = []
+        _check_quota({**_HOSTED_ENV, "CODEBOARDING_RUN_ID": "run-7"}, httpx.Response(200, json={"data": []}), requests)
+        assert requests[0].headers[RUN_ID_HEADER] == "run-7"
+
     def test_an_own_key_is_not_checked(self):
         requests: list[httpx.Request] = []
         _check_quota({"OPENROUTER_API_KEY": "sk-or-own-1234"}, _SPENT_QUOTA, requests)
         assert requests == []
+
+
+_PROMPT = "def secret_business_logic(): return 42"
+
+
+def _openai_error(answer: httpx.Response) -> openai.APIStatusError:
+    """The error the openai SDK raises for *answer*, with its real message, body and request."""
+    client = openai.OpenAI(
+        api_key="sk-test-key",
+        base_url="http://127.0.0.1:4000/api/v1",
+        max_retries=0,
+        http_client=httpx.Client(transport=httpx.MockTransport(lambda request: answer)),
+    )
+    with pytest.raises(openai.APIStatusError) as caught:
+        client.chat.completions.create(model="google/gemini-3.8-flash", messages=[{"role": "user", "content": _PROMPT}])
+    return caught.value
+
+
+class TestHttpFailureFacts:
+    """Why: a customer's run failed on an empty-bodied 400 that named none of the four hops it crossed."""
+
+    def test_an_empty_400_says_which_hop_answered(self):
+        headers = {"x-amzn-requestid": "req-1", "x-amzn-errortype": "InvalidRequestException", "x-other": "dropped"}
+        error = _openai_error(httpx.Response(400, headers=headers, content=b""))
+
+        properties = llm_failure_properties(error)
+
+        assert properties["error_status_code"] == 400
+        assert properties["error_message"] == "Error code: 400"
+        assert properties["error_header_x_amzn_requestid"] == "req-1"
+        assert properties["error_header_x_amzn_errortype"] == "InvalidRequestException"
+        assert not any("x_other" in key for key in properties)
+        assert (properties["error_body_length"], properties["error_body_excerpt"]) == (0, "")
+        assert properties["error_request_method"] == "POST"
+        assert properties["error_request_host"] == "127.0.0.1:4000"
+        assert properties["error_request_path"] == "/api/v1/chat/completions"
+        assert properties["error_request_model"] == "google/gemini-3.8-flash"
+        assert properties["error_request_bytes"] > len(_PROMPT)
+        assert _PROMPT not in json.dumps(properties)
+        assert "sk-test-key" not in json.dumps(properties)
+
+    def test_the_answer_is_found_behind_a_wrapping_error(self):
+        error = _openai_error(httpx.Response(400, headers={"x-amzn-requestid": "req-1"}))
+        try:
+            raise RuntimeError("agent run failed") from error
+        except RuntimeError as wrapper:
+            properties = llm_failure_properties(wrapper)
+
+        assert properties["error_header_x_amzn_requestid"] == "req-1"
+
+    def test_a_refused_prompt_is_never_reported(self):
+        metadata = {"reasons": ["violence"], "flagged_input": _PROMPT}
+        body = {"error": {"code": 403, "message": "Input was flagged", "metadata": metadata}}
+        error = _openai_error(httpx.Response(403, json=body))
+
+        properties = llm_failure_properties(error)
+        auth = detect_auth_error(error, provider="openrouter", key_tail="hosted")
+
+        assert auth is not None
+        for reported in (properties, auth.telemetry_properties):
+            assert _PROMPT not in json.dumps(reported)
+            assert "[redacted]" in reported["error_message"]
+        assert "Input was flagged" in properties["error_body_excerpt"]
+        assert "[redacted]" in properties["error_body_excerpt"]
+        assert isinstance(error.body, dict) and error.body["metadata"]["flagged_input"] == _PROMPT
+
+    def test_an_error_without_an_http_answer_adds_nothing(self):
+        properties = llm_failure_properties(TimeoutError("provider did not answer"))
+
+        assert not any(key.startswith(("error_header_", "error_body_", "error_request_")) for key in properties)

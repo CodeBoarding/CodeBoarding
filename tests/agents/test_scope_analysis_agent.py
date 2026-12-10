@@ -1,3 +1,5 @@
+import json
+import os
 import unittest
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -16,6 +18,7 @@ from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
 
 from agents.agent_responses import AnalysisInsights, Component
+from agents.llm_config import LLM_PROVIDERS, RUN_ID_HEADER, SCOPE_HEADER, initialize_agent_llm
 from agents.llm_errors import LLMAuthError, ScopeContextTooLargeError
 from agents.model_capabilities import ContextWindow
 from agents.scope_analysis_agent import (
@@ -423,3 +426,34 @@ class TestScopeAnalysisAgent(unittest.TestCase):
 
         self.assertEqual(ctx.exception.allowed_tokens, 0)
         create_agent.return_value.invoke.assert_not_called()
+
+
+class TestCorrelationHeaders(unittest.TestCase):
+    @patch("agents.scope_analysis_agent.get_current_agent_context_window", return_value=ContextWindow(100_000, 8_000))
+    def test_every_model_request_names_the_run_and_the_scope(self, _window):
+        sent: list[httpx.Request] = []
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            sent.append(request)
+            call = {"name": "ScopeAnalysisResult", "arguments": json.dumps(_answer().model_dump())}
+            message = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{"id": "final", "type": "function", "function": call}],
+            }
+            completion = {"id": "c", "object": "chat.completion", "created": 0, "model": "gpt-4o"}
+            completion["choices"] = [{"index": 0, "finish_reason": "tool_calls", "message": message}]
+            return httpx.Response(200, json=completion)
+
+        transport = httpx.Client(transport=httpx.MockTransport(answer))
+        with (
+            patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test"}, clear=True),
+            patch.dict(LLM_PROVIDERS["openai"].extra_args, {"http_client": transport}),
+        ):
+            llm = initialize_agent_llm(run_id="run-7")
+        static_analysis, scope, analysis = _inputs()
+
+        result = ScopeAnalysisAgent(Path("/repo"), static_analysis, llm).analyze(scope, analysis, {"1"})
+
+        self.assertEqual(result, _answer())
+        self.assertEqual([(r.headers[RUN_ID_HEADER], r.headers[SCOPE_HEADER]) for r in sent], [("run-7", "root")])
