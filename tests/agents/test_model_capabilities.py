@@ -48,6 +48,11 @@ _FAKE_MODELSDEV = {
             "gemini-3.8-flash": {"limit": {"context": 1_048_576, "output": 65_536}},
         }
     },
+    "nodecode": {
+        "models": {
+            "nodecode-cyber-v1": {"limit": {"context": 1_048_576, "output": 131_072}},
+        }
+    },
 }
 
 _FAKE_LITELLM = {
@@ -134,6 +139,12 @@ class TestModelsdevResolution:
         cw = get_context_window("opper", "gemini-3.8-flash")
         assert cw.input_tokens == 1_048_576
         assert cw.output_tokens == 65_536
+        assert not cw.is_fallback
+
+    def test_nodecode_model_resolves_via_modelsdev(self, fake_catalogs) -> None:
+        cw = get_context_window("nodecode", "nodecode-cyber-v1")
+        assert cw.input_tokens == 1_048_576
+        assert cw.output_tokens == 131_072
         assert not cw.is_fallback
 
 

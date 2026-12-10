@@ -117,6 +117,20 @@ class TestUserConfigApplyToEnv:
             os.environ.clear()
             os.environ.update(original)
 
+    def test_injects_nodecode_api_key(self) -> None:
+        cfg = UserConfig(provider=ProviderUserConfig(nodecode_api_key="sk-nc-test"))
+
+        original = os.environ.copy()
+        try:
+            os.environ.pop("NODECODE_API_KEY", None)
+
+            cfg.apply_to_env()
+
+            assert os.environ["NODECODE_API_KEY"] == "sk-nc-test"
+        finally:
+            os.environ.clear()
+            os.environ.update(original)
+
     def test_injects_openai_base_url_for_self_hosted_proxy(self):
         cfg = UserConfig(provider=ProviderUserConfig(openai_base_url="http://127.0.0.1:8000/v1"))
 
@@ -211,6 +225,14 @@ class TestLoadUserConfig:
         cfg = load_user_config(path)
 
         assert cfg.provider.anthropic_base_url == "https://resource.services.ai.azure.com/anthropic"
+
+    def test_loads_nodecode_api_key(self, tmp_path) -> None:
+        path = tmp_path / "config.toml"
+        path.write_text('[provider]\nnodecode_api_key = "sk-nc-test"\n')
+
+        cfg = load_user_config(path)
+
+        assert cfg.provider.nodecode_api_key == "sk-nc-test"
 
 
 class TestEnsureConfigTemplate:
