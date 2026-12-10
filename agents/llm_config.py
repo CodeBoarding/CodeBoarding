@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,6 +21,11 @@ from infra.monitoring.callbacks import MONITORING_CALLBACK
 logger = logging.getLogger(__name__)
 
 _OPENROUTER_FALLBACK_CONTEXT_WINDOW = ContextWindow(1_048_576, 65_536, is_fallback=True)
+
+#: Correlation headers on OpenAI-compatible requests. Why: the Action's relay and the hosted proxy log them, so one
+#: run id joins the engine's log, every hop of a request and the PostHog event.
+RUN_ID_HEADER = "X-CodeBoarding-Run-Id"
+SCOPE_HEADER = "X-CodeBoarding-Scope"
 
 # Model families that must use their provider's default temperature.
 # Why: newer Anthropic models reject it, while Gemini 3 degrades below its default of 1.
@@ -361,9 +367,17 @@ def selected_providers() -> list[str]:
     return [name for name, config in LLM_PROVIDERS.items() if config.is_selected_by_env()]
 
 
-def _initialize_llm(
-    model_override: str | None,
-) -> tuple[BaseChatModel, str]:
+def correlation_headers(*, run_id: str | None = None, scope_id: str | None = None) -> dict[str, str]:
+    """The correlation headers for the ids given, each value printable ASCII of at most 128 characters.
+
+    Why: httpx refuses every request whose header holds a non-ASCII or control character, and the run id comes
+    from the environment.
+    """
+    values = {RUN_ID_HEADER: run_id, SCOPE_HEADER: scope_id}
+    return {name: re.sub(r"[^\x21-\x7e]", "_", value)[:128] for name, value in values.items() if value}
+
+
+def _initialize_llm(model_override: str | None, run_id: str) -> tuple[BaseChatModel, str]:
     resolved = _resolve_selected_provider(model_override)
     if resolved is None:
         message = f"No valid LLM configuration found. Please set one of: {', '.join(_all_selection_envs())}."
@@ -383,6 +397,9 @@ def _initialize_llm(
     if name not in ["aws", "ollama"]:
         api_key = config.get_api_key()
         kwargs["api_key"] = api_key or "no-key-required"
+    # OpenAI-compatible endpoints ignore headers they do not know; the other SDKs are left as they are.
+    if run_id and config.chat_class is ChatOpenAI:
+        kwargs["default_headers"] = correlation_headers(run_id=run_id)
 
     model = config.chat_class(**kwargs)  # type: ignore[call-arg, arg-type]
     return model, model_name
@@ -442,9 +459,9 @@ def validate_api_key_provided() -> None:
         )
 
 
-def initialize_agent_llm(model_override: str | None = None) -> BaseChatModel:
+def initialize_agent_llm(model_override: str | None = None, run_id: str = "") -> BaseChatModel:
     selected_model = model_override or os.getenv("AGENT_MODEL") or _agent_model_override
-    model, model_name = _initialize_llm(selected_model)
+    model, model_name = _initialize_llm(selected_model, run_id)
     MONITORING_CALLBACK.model_name = model_name
     return model
 

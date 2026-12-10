@@ -8,6 +8,10 @@ from concurrent.futures import ALL_COMPLETED, wait
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
+import httpx
+import openai
+from posthog.exception_utils import exceptions_from_error_tuple
+
 from agents.agent_responses import (
     AnalysisInsights,
     Component,
@@ -20,7 +24,7 @@ from agents.agent_responses import (
 )
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
 from agents.incremental_results import RecursiveScopeUpdateResult, ScopeRelationContext, ScopeUpdateResult
-from agents.llm_errors import LLMAuthError
+from agents.llm_errors import LLMAuthError, LLMQuotaError, ScopeContextTooLargeError, raise_if_auth_error
 from agents.scope_analysis_agent import ScopeAnalysisResult, ScopeComponentSemantics
 from agents.relation_edges import index_relation_endpoints
 from agents.scope_ids import ROOT_SCOPE_ID
@@ -703,6 +707,98 @@ class TestDiagramGenerator(unittest.TestCase):
 
         self.assertIs(caught.exception.__cause__, error)
         self.assertEqual(caught.exception.telemetry_properties["error_type"], "llm")
+
+    def test_a_failed_scope_logs_what_the_answer_said_before_raising(self):
+        gen = DiagramGenerator(
+            repo_location=self.repo_location,
+            temp_folder=self.temp_folder,
+            repo_name="test_repo",
+            output_dir=self.output_dir,
+            depth_cap=2,
+            run_id="test-run-id",
+            log_path="test_repo/test-run-log",
+        )
+        request = httpx.Request("POST", "http://127.0.0.1:4000/api/v1/chat/completions", content=b'{"model": "m"}')
+
+        def answer(status: int, body: dict | None = None) -> httpx.Response:
+            return httpx.Response(status, headers={"x-amzn-requestid": "req-1"}, json=body, request=request)
+
+        prompt = "def secret_business_logic(): return 42"
+        body = {"message": "Input was flagged", "metadata": {"flagged_input": prompt}}
+        refused = openai.PermissionDeniedError(
+            f"Error code: 403 - {{'error': {body}}}", response=answer(403, {"error": body}), body=body
+        )
+
+        def refuse(*_args, **_kwargs):
+            try:
+                raise refused
+            except openai.APIError as error:  # as the scope agent does
+                raise_if_auth_error(error)
+
+        cases: list[tuple[object, type[Exception], str, int]] = [
+            (
+                openai.BadRequestError("Error code: 400", response=answer(400), body=None),
+                ScopeSemanticsError,
+                "llm",
+                400,
+            ),
+            (openai.APIStatusError("Error code: 402", response=answer(402), body=None), LLMQuotaError, "quota", 402),
+            (refuse, LLMAuthError, "auth", 403),
+        ]
+        for error, raised, error_type, status in cases:
+            with self.subTest(error_type=error_type):
+                gen.scope_analysis_agent = MagicMock()
+                gen.scope_analysis_agent.analyze.side_effect = error
+                with (
+                    patch.dict(os.environ, {"CODEBOARDING_RUN_ID": ""}),
+                    patch("agents.llm_errors.current_provider_key_context", return_value=("openrouter", "hosted")),
+                    self.assertLogs("diagram_analysis.diagram_generator", "WARNING") as logs,
+                    self.assertRaises(raised) as caught,
+                ):
+                    gen._enrich_scope(
+                        ClusterScopeResult(scope_id="4"),
+                        AnalysisInsights(description="", components=[], components_relations=[]),
+                        {"1"},
+                    )
+
+                (line,) = [line for line in logs.output if "Scope 4 failed: " in line]
+                facts = json.loads(line.split("failed: ", 1)[1])
+                self.assertEqual((facts["scope_id"], facts["run_id"]), ("4", "test-run-id"))
+                self.assertEqual((facts["error_type"], facts["error_status_code"]), (error_type, status))
+                self.assertEqual(facts["error_header_x_amzn_requestid"], "req-1")
+                self.assertNotIn(prompt, line)
+                # What PostHog sends for the raised error, chained exceptions included.
+                sent = exceptions_from_error_tuple(
+                    (type(caught.exception), caught.exception, caught.exception.__traceback__)
+                )
+                self.assertNotIn(prompt, json.dumps(sent, default=str))
+
+    def test_a_scope_over_its_context_budget_is_not_logged_as_a_failed_call(self):
+        gen = DiagramGenerator(
+            repo_location=self.repo_location,
+            temp_folder=self.temp_folder,
+            repo_name="test_repo",
+            output_dir=self.output_dir,
+            depth_cap=2,
+            run_id="test-run-id",
+            log_path="test_repo/test-run-log",
+        )
+        gen.scope_analysis_agent = MagicMock()
+        gen.scope_analysis_agent.analyze.side_effect = ScopeContextTooLargeError("4", 90_000, 50_000)
+
+        with (
+            self.assertLogs("diagram_analysis.diagram_generator", "WARNING") as logs,
+            self.assertRaises(ScopeSemanticsError),
+        ):
+            gen._enrich_scope(
+                ClusterScopeResult(scope_id="4"),
+                AnalysisInsights(description="", components=[], components_relations=[]),
+                {"1"},
+            )
+
+        (line,) = [line for line in logs.output if "Scope 4 failed: " in line]
+        self.assertNotIn("LLM call", line)
+        self.assertEqual(json.loads(line.split("failed: ", 1)[1])["error_type"], "context")
 
     @patch("diagram_analysis.diagram_generator.save_analysis")
     def test_generate_subcomponents_aborts_on_an_llm_failure(self, mock_save_analysis):

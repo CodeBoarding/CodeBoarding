@@ -20,12 +20,13 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolCall, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.utils.function_calling import convert_to_openai_tool
+from langchain_openai import ChatOpenAI
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import Field
 
 from agents.agent_responses import AnalysisInsights, LLMBaseModel, RelationEdge, SourceCodeReference
 from agents.constants import ModelCapabilities
-from agents.llm_config import get_current_agent_context_window, get_current_prompt_profile
+from agents.llm_config import correlation_headers, get_current_agent_context_window, get_current_prompt_profile
 from infra.monitoring.callbacks import MONITORING_CALLBACK
 from agents.llm_errors import ScopeContextTooLargeError, raise_if_auth_error
 from agents.llm_renderers import render_scope_context, scope_file_paths, scope_method_names
@@ -181,6 +182,17 @@ class TransientErrorRetry(AgentMiddleware):
         )
 
 
+class ScopeRequestHeader(AgentMiddleware):
+    """Name the scope on every model request, so the relay and proxy logs say which scope sent it."""
+
+    def __init__(self, scope_id: str):
+        self.scope_id = scope_id
+
+    def wrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]) -> ModelResponse:
+        headers = {**request.model_settings.get("extra_headers", {}), **correlation_headers(scope_id=self.scope_id)}
+        return handler(request.override(model_settings={**request.model_settings, "extra_headers": headers}))
+
+
 class ScopeAnalysisAgent(MonitoringMixin):
     """Analyze any deterministic scope with two scope-restricted tools."""
 
@@ -233,6 +245,8 @@ class ScopeAnalysisAgent(MonitoringMixin):
             input_budget,
             TransientErrorRetry(scope.scope_id),
         ]
+        if isinstance(self.agent_llm, ChatOpenAI):  # correlation headers go to OpenAI-compatible endpoints only
+            middleware.append(ScopeRequestHeader(scope.scope_id))
         agent: CompiledStateGraph = create_agent(
             model=self.agent_llm,
             tools=tools,

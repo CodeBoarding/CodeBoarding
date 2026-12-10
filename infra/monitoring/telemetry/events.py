@@ -50,7 +50,7 @@ def _app_version() -> str:
 _scanned_repos: set[str] = set()
 
 
-def _resolve_run_id() -> str | None:
+def resolve_run_id() -> str | None:
     """Correlation id from the subprocess env, then the run-scoped ContextVar."""
     return os.getenv("CODEBOARDING_RUN_ID") or _current_run_id.get()
 
@@ -80,7 +80,7 @@ def track_tech_stack(repo_path: Path, total_loc: int, languages: list) -> None:
     top = sorted(languages, key=lambda pl: pl.size, reverse=True)
     event = RepoScanned(
         version=_app_version(),
-        run_id=_resolve_run_id(),
+        run_id=resolve_run_id(),
         repo=repo_path.resolve().name,
         total_loc=total_loc,
         language_count=len(languages),
@@ -147,7 +147,7 @@ def track_lsp_result(
 
     event = LspAnalysisResult(
         version=_app_version(),
-        run_id=_resolve_run_id(),
+        run_id=resolve_run_id(),
         repo=repo_path.resolve().name,
         language=language,
         loc=loc,
@@ -247,7 +247,7 @@ def capture_error(command: str, exc: BaseException, *, extra: dict | None = None
     by :func:`track_analysis` (the wrapper's full-analysis / expand / git paths).
     """
     properties: dict = {"command": command, "version": _app_version()}
-    run_id = _resolve_run_id()
+    run_id = resolve_run_id()
     if run_id is not None:
         properties["run_id"] = run_id
     properties.update(_exception_properties(exc))

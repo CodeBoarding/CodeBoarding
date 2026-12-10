@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import email.utils
+import json
 import logging
 import re
 import time
+from typing import Any
+from urllib.parse import urlsplit
 
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
-from agents.llm_config import CODEBOARDING_KEY_TAIL, LLM_PROVIDERS, current_provider_key_context
-from infra.monitoring.telemetry.events import capture_error
+from agents.llm_config import CODEBOARDING_KEY_TAIL, LLM_PROVIDERS, correlation_headers, current_provider_key_context
+from infra.monitoring.telemetry.events import capture_error, resolve_run_id
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +74,22 @@ _CONTEXT_OVERFLOW_PATTERNS = (
     re.compile(r"maximum context length|context_length_exceeded", re.IGNORECASE),
     re.compile(r"prompt is too long", re.IGNORECASE),
 )
+
+# Response headers that say which hop answered: the AWS Lambda URL, OpenRouter, Cloudflare or a proxy in between.
+_DIAGNOSTIC_HEADERS = (
+    "x-amzn-requestid",
+    "x-amzn-errortype",
+    "x-amzn-trace-id",
+    "x-generation-id",
+    "x-request-id",
+    "cf-ray",
+    "content-type",
+    "server",
+    "via",
+)
+_BODY_EXCERPT_CHARS = 300
+# Replaces ``error.metadata.flagged_input`` and all after it in a message or body, see ``redact_flagged_input``.
+_REDACTED = "[redacted]"
 
 
 class ScopeContextTooLargeError(RuntimeError):
@@ -151,6 +170,7 @@ def raise_if_codeboarding_quota_spent() -> None:
             base_url=config.get_resolved_extra_args().get("base_url"),
             timeout=20,  # seconds; on no answer the run goes ahead
             max_retries=0,
+            default_headers=correlation_headers(run_id=resolve_run_id()),
         ).root_client
         client.models.list()
     except Exception as error:
@@ -164,7 +184,7 @@ def raise_if_codeboarding_quota_spent() -> None:
 
 
 def llm_failure_properties(exc: BaseException) -> dict:
-    """Classify a failed LLM call for exception telemetry."""
+    """Classify a failed LLM call for exception telemetry, with the facts of its HTTP answer when there is one."""
     quota = is_quota_exhausted(exc)
     context = isinstance(exc, ScopeContextTooLargeError) or any(p.search(str(exc)) for p in _CONTEXT_OVERFLOW_PATTERNS)
     provider, _key_tail = current_provider_key_context()
@@ -172,10 +192,11 @@ def llm_failure_properties(exc: BaseException) -> dict:
         "error_type": "quota" if quota else "context" if context else "llm",
         "error_provider": provider,
         "error_status_code": _status_code(exc),
-        "error_message": str(exc)[:500],
+        "error_message": redact_flagged_input(str(exc))[:500],
     }
     if _is_codeboarding_quota(exc):
         properties["error_code"] = CODEBOARDING_QUOTA_CODE
+    properties.update(_http_failure_facts(exc))
     return properties
 
 
@@ -183,6 +204,69 @@ def is_quota_exhausted(exc: BaseException) -> bool:
     status = _status_code(exc)
     quota_code = getattr(exc, "code", None) == "insufficient_quota" or "insufficient_quota" in str(exc)
     return status == 402 or (status == 429 and quota_code)
+
+
+def _http_failure_facts(exc: BaseException) -> dict:
+    """The answer's status, allow-listed headers and redacted body, and the request's shape but never its content.
+
+    Why: an empty-bodied 400 names no hop; the headers and the URL say whether the relay, the Lambda URL, the
+    proxy or the router sent it, and a connection error's URL says which hop did not answer. The facts come from
+    one exchange: *exc*'s or that of the nearest error it was raised ``from``, never an implicit ``__context__``,
+    which can be an older answer such as a 429 a retry already handled.
+    """
+    facts: dict = {}
+    response: Any = None
+    request: Any = None
+    try:
+        seen: set[int] = set()
+        current: BaseException | None = exc
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            response = getattr(current, "response", None)
+            request = getattr(current, "request", None)
+            if response is not None or request is not None:
+                break
+            current = current.__cause__
+        else:
+            return facts
+        has_answer = hasattr(response, "status_code")  # botocore keeps a dict here
+        if has_answer:
+            facts["error_status_code"] = response.status_code
+            facts.update(
+                {
+                    f"error_header_{name.replace('-', '_')}": response.headers[name]
+                    for name in _DIAGNOSTIC_HEADERS
+                    if name in response.headers
+                }
+            )
+            facts["error_body_length"] = len(response.content)
+            facts["error_body_excerpt"] = redact_flagged_input(response.text)[:_BODY_EXCERPT_CHARS]
+            request = response.request
+        if request is not None:
+            url = urlsplit(str(request.url))  # host and path only: no credentials, no query (Gemini puts its key there)
+            facts["error_request_method"] = request.method
+            facts["error_request_host"] = f"{url.hostname}:{url.port}" if url.port else url.hostname
+            facts["error_request_path"] = url.path
+            content = request.content
+            facts["error_request_bytes"] = len(content)
+            payload = json.loads(content)
+            if isinstance(payload, dict) and isinstance(payload.get("model"), str):
+                facts["error_request_model"] = payload["model"]
+    except Exception:
+        # Why: this runs while an error is handled, and must not replace it. A body never read, a response built
+        # without its request, a request that is not JSON or another library's response leave the facts so far.
+        pass
+    return facts
+
+
+def redact_flagged_input(text: str) -> str:
+    """*text* cut at its first ``flagged_input``: where OpenRouter echoes the prompt text it refused.
+
+    Why a cut rather than a parse: the field also arrives nested, inside a JSON string such as ``metadata.raw``,
+    as a Python repr in the SDK's message and truncated mid-value; whatever the encoding, the value follows the key.
+    """
+    index = text.find("flagged_input")
+    return text if index < 0 else text[:index] + _REDACTED
 
 
 def _is_codeboarding_quota(exc: BaseException) -> bool:
@@ -235,7 +319,7 @@ def detect_auth_error(exc: BaseException, *, provider: str, key_tail: str) -> LL
         return None
 
     status = _status_code(exc)
-    provider_message = str(exc)
+    provider_message = redact_flagged_input(str(exc))
     status_note = f" (HTTP {status})" if status is not None else ""
     if status == 403:
         # A 403 can refuse one request (a router's moderation, a model the key may not use) while the same key
@@ -256,6 +340,7 @@ def detect_auth_error(exc: BaseException, *, provider: str, key_tail: str) -> LL
         "error_status_code": status,
         "error_key_tail": key_tail,
         "error_message": provider_message[:500],
+        **_http_failure_facts(exc),
     }
     return LLMAuthError(
         friendly,
@@ -306,4 +391,7 @@ def raise_if_auth_error(exc: Exception) -> None:
     auth_error = detect_auth_error(exc, provider=provider, key_tail=key_tail)
     if auth_error is not None:
         logger.error("LLM auth failure — not retrying: %s", auth_error)
+        if redact_flagged_input(str(exc)) != str(exc):
+            # Why: PostHog sends every chained exception's text, and this one quotes the prompt a moderator refused.
+            raise auth_error from None
         raise auth_error from exc
