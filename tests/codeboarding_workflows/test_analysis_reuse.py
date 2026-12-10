@@ -26,10 +26,11 @@ from diagram_analysis.run_context import RunContext, RunPaths
 from diagram_analysis.run_mode import Reuse
 from infra.repo_utils.ignore import RepoIgnoreManager
 from static_analyzer import EngineConfig, StaticAnalyzer
-from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache, static_keys
+from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache, held_languages, static_keys
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
 from static_analyzer.clustering import GROUPING_VERSION
+from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
 from static_analyzer.clustering.names.spec import SPEC_VERSION
 from static_analyzer.config import Language
 from static_analyzer.engine.adapters.python_adapter import PythonAdapter
@@ -71,7 +72,7 @@ def analysed(repo: Path) -> Path:
         file_coverage_summary=NO_COVERAGE,
         built_with=BuiltWith(
             static_tag=STATIC_ANALYSIS_TAG,
-            static_keys=static_keys(static_analysis),
+            static_keys=static_keys(held_languages(static_analysis)),
             grouping_version=GROUPING_VERSION,
             llm_version=LLM_VERSION,
             model=get_current_agent_model_ref(),
@@ -287,7 +288,7 @@ class TestAStaticKeyChangeRebuildsItsLanguage:
 
     def _saved_with(self, repo: Path, key: str) -> Path:
         output_dir = repo / ".codeboarding"
-        with patch("static_analyzer.analysis_cache.static_key", return_value=key):
+        with patch("static_analyzer.analysis_cache.static_keys", side_effect=lambda keys: dict.fromkeys(keys, key)):
             StaticAnalysisCache(output_dir, repo).save(_with_hashes(built(repo), repo), source_sha="sha")
         return output_dir
 
@@ -295,7 +296,7 @@ class TestAStaticKeyChangeRebuildsItsLanguage:
         """The full re-analyses of a warm start over an unchanged tree, with *key* the static key now."""
         analyzer = analyzer_over(repo)
         with (
-            patch("static_analyzer.static_key", return_value=key),
+            patch("static_analyzer.static_keys", side_effect=lambda keys: dict.fromkeys(keys, key)),
             patch.object(analyzer, "_spawn_engine_client"),
             patch.object(
                 analyzer,
@@ -354,20 +355,67 @@ class TestUpdateAnalysisReusesWhatStillHolds:
             )
         return reuse, full, build
 
-    def test_nothing_moved_returns_the_analysis_and_builds_nothing(self, repo: Path, analysed: Path) -> None:
+    def _stored(self, output_dir: Path) -> dict:
+        return json.loads((output_dir / "analysis.json").read_text())
+
+    @pytest.mark.parametrize("pkl", [True, False], ids=["with the pkl", "without it"])
+    def test_nothing_moved_returns_the_analysis_and_builds_nothing(self, repo: Path, analysed: Path, pkl: bool) -> None:
+        """Why without the pkl: returning the analysis needs no static analysis, so losing it costs no LLM run."""
+        if not pkl:
+            (analysed / "static_analysis.pkl").unlink()
+
         reuse, full, build = self._update(repo, analysed)
 
         assert reuse == Reuse.UNCHANGED
         full.assert_not_called()
         build.assert_not_called()
 
-    def test_a_new_writer_saves_it_again(self, repo: Path, analysed: Path) -> None:
+    @pytest.mark.parametrize("pkl", [True, False], ids=["with the pkl", "without it"])
+    def test_a_new_writer_saves_it_again_and_starts_nothing(self, repo: Path, analysed: Path, pkl: bool) -> None:
         _built_with(analysed, output_version=OUTPUT_VERSION - 1)
+        if not pkl:
+            (analysed / "static_analysis.pkl").unlink()
+        before = self._stored(analysed)
 
         reuse, full, build = self._update(repo, analysed)
 
+        after = self._stored(analysed)
         assert reuse == Reuse.RESAVED
         full.assert_not_called()
+        build.assert_not_called()
+        assert after["metadata"]["built_with"]["output_version"] == OUTPUT_VERSION
+        assert after["components"] == before["components"]
+
+    def test_a_shallower_depth_drops_the_levels_below_it_and_starts_nothing(self, repo: Path, analysed: Path) -> None:
+        """Why without the pkl: dropping levels needs no static analysis."""
+        (analysed / "static_analysis.pkl").unlink()
+        root = AnalysisInsights(
+            description="root",
+            components=[Component(name="A (1)", description="", key_entities=[], component_id="1")],
+            components_relations=[],
+        )
+        child = AnalysisInsights(
+            description="1",
+            components=[Component(name="B", description="", key_entities=[], component_id="1.1")],
+            components_relations=[],
+        )
+        with patch("codeboarding_workflows.analysis._load_baseline", return_value=(root, {"1": child})):
+            reuse, full, build = self._update(repo, analysed, depth_cap=1)
+
+        stored = self._stored(analysed)
+        assert reuse == Reuse.DEPTH
+        full.assert_not_called()
+        build.assert_not_called()
+        assert stored["metadata"]["depth_cap"] == 1
+        # The suffix kept its document name apart from a sibling's; with no document it goes.
+        assert [(c["name"], c.get("components") or []) for c in stored["components"]] == [("A", [])]
+
+    def test_a_deeper_depth_replays_the_analysis_from_the_static_cache(self, repo: Path, analysed: Path) -> None:
+        reuse, full, build = self._update(repo, analysed, depth_cap=3)
+
+        assert reuse == Reuse.DEPTH
+        full.assert_not_called()
+        assert build.call_args.kwargs["depth_cap"] == 3
         build.return_value.generate_analysis_incremental.assert_called_once()
 
     def test_a_changed_file_updates_it(self, repo: Path, analysed: Path) -> None:
@@ -378,21 +426,31 @@ class TestUpdateAnalysisReusesWhatStillHolds:
         assert reuse == Reuse.INCREMENTAL
         assert [change.file_path for change in build.call_args.kwargs["changes"].files] == ["a.py"]
 
-    @pytest.mark.parametrize(("depth_cap", "kept"), [(3, {"1", "1.1"}), (1, set())])
-    def test_another_depth_replays_the_analysis_to_it(
-        self, repo: Path, analysed: Path, depth_cap: int, kept: set[str]
+    @pytest.mark.parametrize("depth_cap", [2, 3], ids=["a changed file", "a deeper depth"])
+    def test_an_update_without_the_static_cache_regroups_keeping_names(
+        self, repo: Path, analysed: Path, depth_cap: int
     ) -> None:
-        """Why: a sub-analysis holds the level below its component, so deeper keeps them all and shallower drops
-        those at the new depth or below; deeper describes only the new bottom components (generator test)."""
-        root = AnalysisInsights(description="root", components=[], components_relations=[])
-        subs = {"1": root, "1.1": root}
-        with patch("codeboarding_workflows.analysis._load_baseline", return_value=(root.model_copy(), subs)):
-            root.components.append(Component(name="A", description="", key_entities=[], component_id="1"))
-            reuse, _, build = self._update(repo, analysed, depth_cap=depth_cap)
+        """Why: the update diffs the graph against the one the analysis was built over."""
+        (repo / "a.py").write_text("def a():\n    return 1\n")
+        (analysed / "static_analysis.pkl").unlink()
 
-        assert reuse == Reuse.DEPTH
-        assert build.call_args.kwargs["depth_cap"] == depth_cap
-        assert set(build.return_value.generate_analysis_incremental.call_args.args[1]) == kept
+        reuse, full, build = self._update(repo, analysed, depth_cap=depth_cap)
+
+        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, "names")
+        build.assert_not_called()
+        with pytest.raises(BaselineUnavailableError, match="static analysis it was built over is gone"):
+            self._update(repo, analysed, depth_cap=None)
+
+    def test_without_the_fingerprint_core_still_decides(self, repo: Path, analysed: Path) -> None:
+        """Why: with a depth cap nobody answers ``requiresFullAnalysis``; without one the IDE asks as before."""
+        (analysed / "fingerprint.json").unlink()
+
+        reuse, full, build = self._update(repo, analysed)
+
+        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, "names")
+        build.assert_not_called()
+        with pytest.raises(BaselineUnavailableError):
+            self._update(repo, analysed, depth_cap=None)
 
     @pytest.mark.parametrize(
         ("moved", "carry"),
@@ -401,7 +459,6 @@ class TestUpdateAnalysisReusesWhatStillHolds:
             ({"llm_version": LLM_VERSION - 1}, "ids"),
             ({"static_tag": "v1"}, "names"),
             ({"grouping_version": GROUPING_VERSION - 1}, "names"),
-            ({"static_keys": {"python": "pyright@0+1"}}, "names"),
         ],
     )
     def test_a_moved_stage_regroups_it(self, repo: Path, analysed: Path, moved: dict, carry: str) -> None:
@@ -413,16 +470,37 @@ class TestUpdateAnalysisReusesWhatStillHolds:
         assert full.call_args.kwargs["carry"] == carry
         build.assert_not_called()
 
-    def test_a_lost_static_cache_regroups_it_keeping_names(self, repo: Path, analysed: Path) -> None:
-        """Why: the incremental update diffs the graph against the one the analysis was built over."""
-        (analysed / "static_analysis.pkl").unlink()
+    def test_a_moved_server_is_not_looked_for_while_nothing_else_moved(self, repo: Path, analysed: Path) -> None:
+        """Why: finding it takes a language server; the next run that changes files does (see below)."""
+        _built_with(analysed, static_keys={"python": "pyright@0+1"})
 
-        reuse, full, _ = self._update(repo, analysed)
+        assert self._update(repo, analysed)[0] == Reuse.UNCHANGED
+
+    def test_an_update_the_static_analysis_ends_regroups_keeping_names(self, repo: Path, analysed: Path) -> None:
+        """Why: the generator ends an incremental run whose static keys moved; the tree it began is put back."""
+        (repo / "a.py").write_text("def a():\n    return 1\n")
+        before = (analysed / "analysis.json").read_bytes()
+        moved = IncrementalCacheMissingError(analysed, "the static analysis of ['python'] changed")
+
+        def fail(*_args):
+            (analysed / "analysis.json").write_text("partial")
+            raise moved
+
+        with (
+            patch("codeboarding_workflows.analysis.run_full", return_value=analysed / "full.json") as full,
+            patch("codeboarding_workflows.analysis.build_generator") as build,
+        ):
+            build.return_value.generate_analysis_incremental.side_effect = fail
+            paths = RunPaths(repo_path=repo, output_dir=analysed, project_name="repo")
+            reuse, _ = update_analysis(paths, RUN_CONTEXT, depth_cap=2)
+            with pytest.raises(IncrementalCacheMissingError):
+                update_analysis(paths, RUN_CONTEXT)
 
         assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, "names")
+        assert (analysed / "analysis.json").read_bytes() == before
 
     def test_an_analysis_recording_nothing_regroups_it_keeping_ids(self, repo: Path, analysed: Path) -> None:
-        document = json.loads((analysed / "analysis.json").read_text())
+        document = self._stored(analysed)
         document["metadata"]["built_with"] = None
         (analysed / "analysis.json").write_text(json.dumps(document))
 

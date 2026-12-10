@@ -5,11 +5,15 @@ only the files whose hash moved, so a change that ships without its bump leaves 
 with the old result, unnoticed. Each test holds the version and the digest of its sources it was last bumped (or
 confirmed) for:
 
-- the shared static analysis (``STATIC_ANALYSIS_TAG``): the engine every language runs on;
+- the shared static analysis (``STATIC_ANALYSIS_TAG``): the engine every language runs on, and the helpers that
+  decide which files it reads and how it names them;
 - each language (its adapter's ``VERSION``): the adapter, its language's scanners and its server's command line and
   settings. What its server is installed from is recorded at run time;
-- the grouping (``GROUPING_VERSION``): ``static_analyzer/clustering/`` and the packages ``uv.lock`` pins;
-- the writer (``OUTPUT_VERSION``): ``analysis_json.py``, ``health/`` and ``output_generators/``.
+- the grouping (``GROUPING_VERSION``): ``static_analyzer/clustering/``, the component ids and the packages
+  ``uv.lock`` pins;
+- the writer (``OUTPUT_VERSION``): the analysis.json model, reader and writer, ``health/`` and ``output_generators/``.
+
+Every file git tracks under those paths counts, Python by what it runs and any other file whole.
 
 The LLM stage (``LLM_VERSION``) is bumped by hand: prompts change too often for a digest to say which change matters.
 """
@@ -68,11 +72,20 @@ NOT_ENGINE = (
     "static_analyzer/exceptions.py",
     "static_analyzer/engine/adapters/__init__.py",
 )
-GROUPING_FILES = ("static_analyzer/clustering/", "uv.lock")
-OUTPUT_FILES = ("diagram_analysis/analysis_json.py", "health/", "output_generators/")
+# The helpers outside ``static_analyzer/`` that decide which files the engine reads and how it names their paths.
+ENGINE_HELPERS = ("infra/repo_utils/ignore.py", "infra/repo_utils/path_utils.py")
+GROUPING_FILES = ("static_analyzer/clustering/", "infra/clustering_ids.py", "uv.lock")
+OUTPUT_FILES = (
+    "diagram_analysis/analysis_json.py",
+    "diagram_analysis/io_utils.py",
+    "agents/agent_responses.py",
+    "infra/analysis_format.py",
+    "health/",
+    "output_generators/",
+)
 
 # The version, and the digest of its sources it was last bumped (or confirmed) for.
-SHARED = ("v21", "0ddd11045fcedbfb233e3441c38a13e208d49f10df0bcc1e6678ae976c0ba863")
+SHARED = ("v21", "b5be03bc9a9dc0a23d67948e7e54215f17080a15d8336dd6f79d4ebb655a7de2")
 LANGUAGES = {
     "cpp": (1, "99de7cea6710f7acf7ee003e22ab27497ffae18f8e96484f1b8c46f65caebb34"),
     "csharp": (1, "716d70db01420c19531f0f81842ce1dc43b81b81e769ece28e86429eca6a9edf"),
@@ -85,8 +98,8 @@ LANGUAGES = {
     "rust": (1, "115253c00b5b7c4c5e7bb98cac9053349347cbb31484127019b1c458bd90ca2b"),
     "typescript": (1, "9636948b763c9a09bc49a9f2d5bd5c1fb0f9d12ba1eb2f5aea89e44142738fa6"),
 }
-GROUPING = (1, "de076336170c6d9c28f0a40b1c87cd58bee3dc4431c2b95fcf1bcdf40d30cb7c")
-OUTPUT = (1, "5dd2039f9eb246a15eebf47008ef524c5095107ba8b3dc6ba82c4417a64752a0")
+GROUPING = (1, "7e13b3f00cbc420e9036f2f12a2b6f192f189a4b3c478d7ba1c52a1e56246181")
+OUTPUT = (1, "80cbe4740eb58abc37bbf94a3c29bdee6cd06977ab28bf65a20a3f73272024d3")
 
 BUMP = (
     "{what} changed. If the change can alter what that stage makes of the same input, bump {version} (with a line "
@@ -96,7 +109,7 @@ BUMP = (
 
 
 def _code(path: Path) -> bytes:
-    """What a source file runs: a Python module without its comments, layout and docstrings."""
+    """What a source file runs: a Python module without its comments, layout and docstrings; any other file whole."""
     if path.suffix != ".py":
         return path.read_bytes()
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -122,10 +135,8 @@ def _files(repository: Path, sources: tuple[str, ...]) -> list[str]:
             ["git", "ls-files", "-z", "--", *sources], cwd=repository, capture_output=True, check=True, text=True
         ).stdout.split("\0")
     except (OSError, subprocess.CalledProcessError):
-        listed = [path.as_posix() for path in importlib.metadata.files("codeboarding") or []]
-    return sorted(
-        name for name in listed if name.startswith(sources) and Path(name).suffix in {".py", ".js", ".json", ".lock"}
-    )
+        listed = [path.as_posix() for path in importlib.metadata.files("codeboarding") or [] if path.suffix != ".pyc"]
+    return sorted(name for name in listed if name.startswith(sources))
 
 
 def _server_settings(repository: Path, key: str) -> bytes:
@@ -162,7 +173,7 @@ def _digest(repository: Path, names: list[str], extra: bytes = b"") -> str:
 
 def _shared_digest(repository: Path) -> str:
     per_language = tuple(path for paths in LANGUAGE_FILES.values() for path in paths)
-    names = _files(repository, ("static_analyzer/",))
+    names = _files(repository, ("static_analyzer/", *ENGINE_HELPERS))
     return _digest(repository, [name for name in names if not name.startswith(NOT_ENGINE + per_language)])
 
 
@@ -205,7 +216,7 @@ def test_every_language_has_its_digest() -> None:
 
 def test_a_server_setting_moves_its_language_alone_and_an_untracked_file_moves_nothing(tmp_path: Path) -> None:
     per_language = tuple(path for paths in LANGUAGE_FILES.values() for path in paths)
-    for name in _files(REPOSITORY, ("static_analyzer/", *per_language)):
+    for name in _files(REPOSITORY, ("static_analyzer/", *ENGINE_HELPERS, *per_language)):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPOSITORY / name, tmp_path / name)
     (tmp_path / SERVER_SETTINGS).parent.mkdir(parents=True, exist_ok=True)

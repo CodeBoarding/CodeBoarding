@@ -4,13 +4,14 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from static_analyzer.analysis_cache import (
     STATIC_ANALYSIS_PKL,
     STATIC_ANALYSIS_SHA,
     STATIC_ANALYSIS_TAG,
     StaticAnalysisCache,
-    static_key,
+    static_keys,
 )
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.config import Language
@@ -61,7 +62,7 @@ class TestStaticAnalysisCache(unittest.TestCase):
         self.assertEqual(cached_sha, "sha-current")
         self.assertEqual(_realpaths(cached_results.get_source_files(Language.PYTHON)), _realpaths([file1, file2]))
         self.assertEqual(cached_results.source_file_hashes, {"src/main.py": "abc", "src/utils.py": "def"})
-        self.assertEqual(keys, {"python": static_key("python")})
+        self.assertEqual(keys, static_keys({"python"}))
 
     def test_load_returns_none_for_corrupted_artifact(self):
         self.cache.save(StaticAnalysisResults(), source_sha="sha-current")
@@ -103,4 +104,50 @@ class TestStaticAnalysisCache(unittest.TestCase):
 
         lines = self.cache.sha_path.read_text().splitlines()
 
-        self.assertEqual(lines, [STATIC_ANALYSIS_TAG, f"typescript={static_key('typescript')}", "sha-current"])
+        self.assertEqual(
+            lines, [STATIC_ANALYSIS_TAG, f"typescript={static_keys({'typescript'})['typescript']}", "sha-current"]
+        )
+
+
+class TestStaticKeys(unittest.TestCase):
+    """A language's static key names the server that runs, read without the network."""
+
+    def setUp(self):
+        self.temp_dir = Path(tempfile.mkdtemp()).resolve()
+        self.servers = self.temp_dir / "servers"
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    def _keys(self, entries: dict) -> dict[str, str]:
+        with (
+            patch("static_analyzer.analysis_cache.get_config", return_value=entries),
+            patch("static_analyzer.analysis_cache.get_servers_dir", return_value=self.servers),
+            patch(
+                "static_analyzer.analysis_cache.read_manifest",
+                return_value={"tools": {"go": "gopls@1", "java": "jdtls@2"}},
+            ),
+            # Why: deciding must not wait on GitHub; kotlin-lsp's install may, the key may not.
+            patch("infra.tool_registry.installers._latest_kotlin_lsp_pin", side_effect=AssertionError("network")),
+            patch("urllib.request.urlopen", side_effect=AssertionError("network")),
+        ):
+            return static_keys(set(entries) | {"kotlin"})
+
+    def test_an_installed_server_by_its_installed_version_any_other_by_its_path(self):
+        keys = self._keys(
+            {
+                "go": {"command": [str(self.servers / "bin" / "gopls"), "serve"]},
+                "java": {"command": ["/usr/bin/java"], "jdtls_root": str(self.servers / "bin" / "jdtls")},
+                "python": {"command": ["/opt/tools/pyright-langserver", "--stdio"]},
+            }
+        )
+
+        self.assertEqual(
+            keys,
+            {
+                "go": "gopls@1+1",
+                "java": "jdtls@2+1",
+                "python": f"external:{Path('/opt/tools/pyright-langserver').resolve()}+1",
+                "kotlin": "+1",
+            },
+        )

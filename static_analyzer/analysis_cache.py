@@ -22,13 +22,14 @@ import pickle
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Collection
 
 from filelock import FileLock
 
 from infra.constants import STATIC_ANALYSIS_PKL, STATIC_ANALYSIS_SHA
 from infra.repo_utils.path_utils import to_absolute_path, to_relative_path
-from infra.tool_registry import TOOL_REGISTRY, current_tool, tool_fingerprint
+from infra.tool_registry import get_servers_dir, read_manifest
+from infra.utils import get_config
 from static_analyzer.analysis_result import AnalysisData, InvalidatedAnalysis, InvalidatedEdge, StaticAnalysisResults
 from static_analyzer.cfg import CallGraph, EdgeKind, ReferenceEdge
 from static_analyzer.engine.adapters import ADAPTER_REGISTRY
@@ -49,23 +50,30 @@ STATIC_ANALYSIS_LOCK = "static_analysis.lock"
 STATIC_ANALYSIS_TAG = "v21"
 
 
-def static_key(config_key: str) -> str:
-    """What one language's static analysis is built with, by its ``lsp_servers`` key: ``<server>+<adapter VERSION>``.
+def static_keys(config_keys: Collection[str]) -> dict[str, str]:
+    """What each language's static analysis is built with, by ``lsp_servers`` key: ``<server>+<adapter VERSION>``.
 
-    The server is what this build installs (``tool_fingerprint``), so it is known before anything is installed;
-    a language whose server CodeBoarding does not install has an empty one. JavaScript and TypeScript share a key,
-    as they share a results bucket.
+    The server is the one this machine resolves for the language, read without the network: one CodeBoarding
+    installed by the version ``installed.json`` records for it, any other (on PATH or under ``--binary-location``)
+    as ``external:<path>``. An in-place upgrade of an external server keeps its path, so it goes unnoticed;
+    ``fresh_analysis`` or ``--force`` covers that. JavaScript and TypeScript share a key, as they share a bucket.
     """
     versions = {cls().config_key: cls.VERSION for cls in ADAPTER_REGISTRY.values()}
-    dep = next((dep for dep in TOOL_REGISTRY if dep.key == config_key), None)
-    server = tool_fingerprint(current_tool(dep)) if dep is not None else ""
-    return f"{server}+{versions.get(config_key)}"
+    servers, installed = get_config("lsp_servers"), read_manifest().get("tools", {})
+    managed = get_servers_dir().resolve()
+    keys = {}
+    for key in config_keys:
+        entry = servers.get(key, {})
+        parts = [*entry.get("command", []), entry.get("jdtls_root", "")]
+        paths = [Path(part).resolve() for part in parts if part and Path(part).is_absolute()]
+        external = paths and not any(path.is_relative_to(managed) for path in paths)
+        keys[key] = f"{f'external:{paths[0]}' if external else installed.get(key, '')}+{versions.get(key)}"
+    return keys
 
 
-def static_keys(results: StaticAnalysisResults) -> dict[str, str]:
-    """The static key of every language *results* holds, by ``lsp_servers`` key."""
-    adapters = (cls() for cls in ADAPTER_REGISTRY.values())
-    return {key: static_key(key) for key in {a.config_key for a in adapters if a.results_language in results.results}}
+def held_languages(results: StaticAnalysisResults) -> set[str]:
+    """The ``lsp_servers`` keys of the languages *results* holds."""
+    return {cls().config_key for cls in ADAPTER_REGISTRY.values() if cls().results_language in results.results}
 
 
 class StaticAnalysisCache:
@@ -162,7 +170,7 @@ class StaticAnalysisCache:
         if not source_sha:
             raise ValueError("source_sha must be non-empty")
         self.artifact_dir.mkdir(parents=True, exist_ok=True)
-        keys = "".join(f"{key}={value}\n" for key, value in sorted(static_keys(result).items()))
+        keys = "".join(f"{key}={value}\n" for key, value in sorted(static_keys(held_languages(result)).items()))
 
         with FileLock(self.lock_path, timeout=30):
             portable = self._relativize(result)

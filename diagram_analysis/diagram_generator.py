@@ -73,7 +73,7 @@ from infra.monitoring.paths import get_monitoring_run_dir
 from infra.repo_utils.change_detector import ChangeSet
 from infra.repo_utils.ignore import RepoIgnoreManager
 from static_analyzer import StaticAnalysisFatalError, StaticAnalyzer, get_static_analysis
-from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache, static_keys
+from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache, held_languages, static_keys
 from static_analyzer.analysis_result import StaticAnalysisResults
 from diagram_analysis.reference_resolver import StaticReferenceResolver
 from diagram_analysis.cluster_relations import (
@@ -546,26 +546,28 @@ def distinguish_expanded_component_names(
 
     Why: renderers write the root under a fixed name and one document per expanded component
     under ``sanitize(name)``, case-insensitively; scopes named in parallel can still collide.
+    The `` (id)`` suffix an earlier save added goes first, so a component no longer expanded,
+    or no longer colliding, gets its plain name back.
     """
     scopes = {ROOT_SCOPE_ID: root_analysis, **sub_analyses}
-    expanded = {
-        component.component_id: component
-        for scope_analysis in scopes.values()
-        for component in scope_analysis.components
-        if component.component_id in sub_analyses
-    }
+    components = {component.component_id: component for scope in scopes.values() for component in scope.components}
     renamed: list[tuple[str, str, str]] = []
     taken = {sanitize(name).casefold() for name in ROOT_DOCUMENT_NAMES}
-    for component_id in CodeBoardingClusterIds.sort(set(expanded)):
-        component = expanded[component_id]
-        key = sanitize(component.name).casefold()
-        if key not in taken:
-            taken.add(key)
+    for component_id in CodeBoardingClusterIds.sort(set(components)):
+        component = components[component_id]
+        new_name = re.sub(rf" \({re.escape(component_id)}\)_*$", "", component.name)
+        if component_id in sub_analyses:
+            key = sanitize(new_name).casefold()
+            if key in taken:
+                new_name = f"{new_name} ({component_id})"
+                while sanitize(new_name).casefold() in taken:
+                    new_name += "_"
+                logger.warning(
+                    "Expanded components would share document '%s'; renamed %s to %r", key, component_id, new_name
+                )
+            taken.add(sanitize(new_name).casefold())
+        if new_name == component.name:
             continue
-        new_name = f"{component.name} ({component_id})"
-        while sanitize(new_name).casefold() in taken:
-            new_name += "_"
-        taken.add(sanitize(new_name).casefold())
         old_name = component.name
         component.name = new_name
         for scope_analysis in scopes.values():
@@ -575,7 +577,6 @@ def distinguish_expanded_component_names(
                 if relation.dst_id == component_id and relation.dst_name == old_name:
                     relation.dst_name = new_name
         renamed.append((component_id, old_name, new_name))
-        logger.warning("Expanded components would share document '%s'; renamed %s to %r", key, component_id, new_name)
     return renamed
 
 
@@ -646,8 +647,11 @@ class DiagramGenerator:
         self._static_analyzer = static_analyzer
 
         self.static_analysis: StaticAnalysisResults | None = None  # Cache static analysis for reuse
-        # What each stage of this run is built with, recorded with every save; set with the static analysis.
+        # What each stage of this run is built with, recorded by the final save; set with the static analysis.
         self.built_with: BuiltWith | None = None
+        # What a progress save records, ``(built_with, depth_cap)``: the analysis on disk until the final save, so a
+        # run killed midway is not taken for a finished one. A full run's tree is new, so it records nothing.
+        self._progress_record: tuple[BuiltWith | None, int] = (None, depth_cap)
         self.clustering_hierarchy: ClusterScopeResult | None = None
         # The tree specification the components are drawn from: drafted by a full analysis,
         # read back by every run that builds on one, persisted with every save.
@@ -706,9 +710,9 @@ class DiagramGenerator:
             static_analysis = self._get_static_with_new_analyzer()
 
         self.static_analysis = static_analysis
-        self.built_with = BuiltWith(
+        current = BuiltWith(
             static_tag=STATIC_ANALYSIS_TAG,
-            static_keys=static_keys(static_analysis),
+            static_keys=static_keys(held_languages(static_analysis)),
             grouping_version=GROUPING_VERSION,
             llm_version=LLM_VERSION,
             model=get_current_agent_model_ref(),
@@ -719,8 +723,27 @@ class DiagramGenerator:
             raise StaticAnalysisFatalError(_empty_analysis_message(self.repo_name, scanned))
         # Why now: a run that fails in a later stage keeps it, so the retry re-analyses only the files that moved.
         self._persist_static_analysis_artifact()
+        if incremental or target_component is not None:
+            stored = load_analysis_metadata(Path(self.output_dir)) or {}
+            recorded = BuiltWith.model_validate(stored["built_with"]) if stored.get("built_with") else None
+            self._progress_record = (recorded, int(stored.get("depth_cap", self.depth_cap)))
+            # A partial run expands one component and leaves the rest as other versions built them.
+            self.built_with = recorded if target_component is not None else current
+        else:
+            self.built_with = current
         depth = hierarchy_depth if hierarchy_depth is not None else self.depth_cap
         if incremental:
+            moved = {
+                key
+                for key, value in (recorded.static_keys if recorded else {}).items()
+                if current.static_keys.get(key, value) != value
+            }
+            if moved:
+                # Why: the graph moved under unchanged files, which a diff over the changed ones cannot follow.
+                raise IncrementalCacheMissingError(
+                    Path(self.output_dir),
+                    f"the static analysis of {sorted(moved)} changed since the analysis was built",
+                )
             root_analysis = persisted_scopes.get(ROOT_SCOPE_ID)
             if root_analysis is None:
                 raise ValueError("Incremental clustering requires the persisted root analysis")
@@ -1657,9 +1680,9 @@ class DiagramGenerator:
                 source_tree_hash=self._source_tree_hash(),
                 expandable_component_ids=expandable_ids,
                 sub_expandable_ids=sub_expandable_ids,
-                depth_cap=self.depth_cap,
+                depth_cap=self._progress_record[1],
                 tree_spec=self._tree_spec_dict(),
-                built_with=self.built_with,
+                built_with=self._progress_record[0],
             )
         finally:
             for scope, scope_relations in zip(scopes, relations):
@@ -1787,7 +1810,9 @@ class DiagramGenerator:
             source_tree_hash=source_tree_hash,
             expandable_component_ids=expandable_component_ids,
             sub_expandable_ids=sub_expandable_ids,
-            depth_cap=self.depth_cap,
+            # A cap below the tree's realized depth would freeze later runs at that shallower depth (a partial
+            # run grafts a level below the cap); a progress save keeps the stored cap, so it may lag the tree.
+            depth_cap=max([self.depth_cap, *(scope_id.count(".") + 2 for scope_id in sub_analyses)]),
             tree_spec=self._tree_spec_dict(),
             built_with=self.built_with,
         ).resolve()

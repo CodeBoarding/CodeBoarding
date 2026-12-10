@@ -559,46 +559,6 @@ class TestDepthCapPersistence(unittest.TestCase):
         )
         return AnalysisInsights(description="Test", components=[comp], components_relations=[])
 
-    def test_save_clamps_depth_cap_to_realized_depth(self):
-        # A depth-1 baseline (no sub-analyses) with a low configured cap.
-        save_analysis(
-            analysis=self._make_root(),
-            output_dir=self.output_dir,
-            repo_dir=self.repo_dir,
-            source_tree_hash="hash1",
-            repo_name="test",
-            depth_cap=1,
-            built_with=None,
-            sub_analyses={},
-            file_coverage_summary=NO_COVERAGE,
-            tree_spec={},
-        )
-        baseline_metadata = load_analysis_metadata(self.output_dir)
-        assert baseline_metadata is not None
-        self.assertEqual(baseline_metadata["depth_cap"], 1)
-
-        # Partial run grafts a depth-2 subtree onto the root (component "1" now
-        # has sub_analyses["1"]), but is still constructed with the old cap (1)
-        # — saving must not persist depth_cap=1 now that the realized tree is
-        # 2 levels deep.
-        child_analysis = AnalysisInsights(description="Child", components=[], components_relations=[])
-        save_analysis(
-            analysis=self._make_root(),
-            output_dir=self.output_dir,
-            repo_dir=self.repo_dir,
-            source_tree_hash="hash2",
-            repo_name="test",
-            sub_analyses={"1": child_analysis},
-            depth_cap=1,
-            built_with=None,
-            file_coverage_summary=NO_COVERAGE,
-            tree_spec={},
-        )
-        metadata = load_analysis_metadata(self.output_dir)
-        assert metadata is not None
-        self.assertEqual(metadata["depth_level"], 2)
-        self.assertEqual(metadata["depth_cap"], 2)
-
     def test_save_preserves_higher_cap_than_realized_depth(self):
         # A shallow realized tree with a cap that's already deeper (separability
         # decided there was nothing more to split) must keep the higher cap.

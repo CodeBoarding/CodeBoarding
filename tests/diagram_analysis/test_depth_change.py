@@ -23,7 +23,9 @@ from tests.diagram_analysis.test_full_rerun_names import NamingAgent
 LAYOUT = {"billing": {"core": 4, "api": 3}, "orders": {"core": 3, "db": 3}, "shipping": {"core": 3, "rates": 3}}
 
 
-class TestAnotherDepth(unittest.TestCase):
+class TreeOnDisk(unittest.TestCase):
+    """A repository of ``LAYOUT`` with its analysis in ``.codeboarding``, built by generators named per run."""
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.repo = Path(self.temp.name) / "repo"
@@ -92,6 +94,8 @@ class TestAnotherDepth(unittest.TestCase):
         )
         return agent
 
+
+class TestAnotherDepth(TreeOnDisk):
     @patch("diagram_analysis.diagram_generator.ProjectScanner.scan", return_value=[])
     def test_deeper_describes_only_the_new_bottom_components(self, _scan):
         generator, _ = self._generator(1, "first")

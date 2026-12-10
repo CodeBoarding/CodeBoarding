@@ -71,7 +71,7 @@ class TestAnalyzeScopesTheWarmStart(unittest.TestCase):
         updated = StaticAnalysisResults()
         with (
             patch("static_analyzer.StaticAnalysisCache", return_value=cache),
-            patch("static_analyzer.static_key", return_value="now"),
+            patch("static_analyzer.static_keys", side_effect=lambda keys: dict.fromkeys(keys, "now")),
             patch.object(analyzer, "_update_cached_results", return_value=updated) as update,
             patch.object(analyzer, "_validate_analysis_results"),
         ):

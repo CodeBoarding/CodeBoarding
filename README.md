@@ -240,11 +240,14 @@ for the actual depth. Existing baseline loading behavior is unchanged: prefer
 
 > **Letting Core decide.** `incremental --depth-cap N` brings the analysis to depth `N` and reuses
 > every stage whose version still holds, as recorded in `metadata.built_with`: nothing moved returns
-> it as it is; a new writer saves it again; another depth replays it, describing only new bottom
-> components; a new static-analysis or grouping version regroups it keeping component names; a new
-> LLM version or model regroups it keeping component ids; with no analysis it runs in full. The
-> stdout JSON says which in `reuse` (`unchanged`, `resaved`, `incremental`, `depth`, `regrouped`,
-> `full`). A regroup or full run counts against your LLM provider like any other full run.
+> it as it is; a new writer, or a shallower depth, saves it again; changed files or a deeper depth
+> update it from `static_analysis.pkl`, describing only what is new; a new static-analysis or grouping
+> version, a language server or adapter that moved, or a missing pkl or `fingerprint.json` regroups it
+> keeping component names; a new LLM version or model regroups it keeping component ids; with no
+> analysis it runs in full. The stdout JSON says which in `reuse` (`unchanged`, `resaved`,
+> `incremental`, `depth`, `regrouped`, `full`). Returning or resaving starts no language server, so a
+> server upgrade alone is noticed by the next run that changes files. A regroup or full run counts
+> against your LLM provider like any other full run.
 
 > **Two kinds of full run.** `full` reuses `.codeboarding/static_analysis.pkl`, re-analysing only
 > the files whose content changed since, and in full any language whose static key moved: its

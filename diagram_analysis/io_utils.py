@@ -27,7 +27,6 @@ from agents.planner_agent import should_expand_component
 from diagram_analysis.analysis_json import (
     BuiltWith,
     FileCoverageSummary,
-    _compute_depth_level,
     build_unified_analysis_json,
     parse_unified_analysis,
     read_metadata,
@@ -129,12 +128,6 @@ class _AnalysisFileStore:
                 parent_had_clusters = bool(parent_component.source_cluster_ids) if parent_component else True
                 sub_expandable = self._compute_expandable_components(sub, parent_had_clusters=parent_had_clusters)
             sub_analyses_tuples[cid] = (sub, sub_expandable)
-
-        # A cap below the tree's own realized depth would silently freeze future
-        # incremental/partial runs at that shallower depth (e.g. a partial run
-        # against a depth-1 baseline that grafts on a new depth-2 subtree must not
-        # save depth_cap=1 — the realized tree already exceeds it).
-        depth_cap = max(depth_cap, _compute_depth_level(sub_analyses_tuples))
 
         payload = build_unified_analysis_json(
             analysis=analysis,

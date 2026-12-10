@@ -10,7 +10,7 @@ from pathlib import Path
 
 from infra.install import ensure_language_servers
 from infra.repo_utils.ignore import RepoIgnoreManager
-from static_analyzer.analysis_cache import StaticAnalysisCache, invalidate_files, static_key
+from static_analyzer.analysis_cache import StaticAnalysisCache, invalidate_files, static_keys
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
 from static_analyzer.config import AdapterName, Language
@@ -777,11 +777,8 @@ class StaticAnalyzer:
                 results = self._run_full_lsp_pass()
             else:
                 cached_results, cached_sha, built_with = warm_start
-                moved = {
-                    key
-                    for key in {config.adapter.config_key for config in self._engine_configs}
-                    if built_with.get(key) != static_key(key)
-                }
+                current = static_keys({config.adapter.config_key for config in self._engine_configs})
+                moved = {key for key, value in current.items() if built_with.get(key) != value}
                 if moved:
                     logger.info(f"Static analysis changed since the pkl for {sorted(moved)}; rebuilding them")
                 recorded = cached_results.source_file_hashes
