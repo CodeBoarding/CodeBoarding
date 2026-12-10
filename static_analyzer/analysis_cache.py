@@ -83,8 +83,10 @@ _LEGACY_CACHE_SUBDIR = "cache"
 #      its reverse links without the base's file; caches written before it may name a stale child.
 # v20: a C# call on the running object reaches only the overrides at or below its own class; a ``new``
 #      member is no override; overrides below a generic base are found.
+# v21: an override is matched by name and parameter types, so one written with the subclass's type
+#      arguments or a renamed parameter is found; caches written before it miss those edges.
 # Older pickles are treated as cache misses and re-run.
-_TAG_VERSION = "v20"
+_TAG_VERSION = "v21"
 
 
 class StaticAnalysisCache:
