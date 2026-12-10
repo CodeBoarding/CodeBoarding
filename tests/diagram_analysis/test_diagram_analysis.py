@@ -23,7 +23,7 @@ from agents.agent_responses import (
 )
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
 from agents.incremental_results import RecursiveScopeUpdateResult, ScopeRelationContext, ScopeUpdateResult
-from agents.llm_errors import LLMAuthError
+from agents.llm_errors import LLMAuthError, LLMQuotaError, ScopeContextTooLargeError, detect_auth_error
 from agents.scope_analysis_agent import ScopeAnalysisResult, ScopeComponentSemantics
 from agents.relation_edges import index_relation_endpoints
 from agents.scope_ids import ROOT_SCOPE_ID
@@ -718,14 +718,63 @@ class TestDiagramGenerator(unittest.TestCase):
             log_path="test_repo/test-run-log",
         )
         request = httpx.Request("POST", "http://127.0.0.1:4000/api/v1/chat/completions", content=b'{"model": "m"}')
-        response = httpx.Response(400, headers={"x-amzn-requestid": "req-1"}, request=request)
-        gen.scope_analysis_agent = MagicMock()
-        gen.scope_analysis_agent.analyze.side_effect = openai.BadRequestError(
-            "Error code: 400", response=response, body=None
+
+        def answer(status: int, body: dict | None = None) -> httpx.Response:
+            return httpx.Response(status, headers={"x-amzn-requestid": "req-1"}, json=body, request=request)
+
+        prompt = "def secret_business_logic(): return 42"
+        refused = openai.PermissionDeniedError(
+            "Error code: 403",
+            response=answer(403, {"error": {"message": "Input was flagged", "metadata": {"flagged_input": prompt}}}),
+            body={"message": "Input was flagged", "metadata": {"flagged_input": prompt}},
         )
+        auth = detect_auth_error(refused, provider="openrouter", key_tail="hosted")
+        cases = [
+            (
+                openai.BadRequestError("Error code: 400", response=answer(400), body=None),
+                ScopeSemanticsError,
+                "llm",
+                400,
+            ),
+            (openai.APIStatusError("Error code: 402", response=answer(402), body=None), LLMQuotaError, "quota", 402),
+            (auth, LLMAuthError, "auth", 403),
+        ]
+        for error, raised, error_type, status in cases:
+            with self.subTest(error_type=error_type):
+                gen.scope_analysis_agent = MagicMock()
+                gen.scope_analysis_agent.analyze.side_effect = error
+                with (
+                    patch.dict(os.environ, {"CODEBOARDING_RUN_ID": ""}),
+                    self.assertLogs("diagram_analysis.diagram_generator", "WARNING") as logs,
+                    self.assertRaises(raised),
+                ):
+                    gen._enrich_scope(
+                        ClusterScopeResult(scope_id="4"),
+                        AnalysisInsights(description="", components=[], components_relations=[]),
+                        {"1"},
+                    )
+
+                (line,) = [line for line in logs.output if "Scope 4 failed: " in line]
+                facts = json.loads(line.split("failed: ", 1)[1])
+                self.assertEqual((facts["scope_id"], facts["run_id"]), ("4", "test-run-id"))
+                self.assertEqual((facts["error_type"], facts["error_status_code"]), (error_type, status))
+                self.assertEqual(facts["error_header_x_amzn_requestid"], "req-1")
+                self.assertNotIn(prompt, line)
+
+    def test_a_scope_over_its_context_budget_is_not_logged_as_a_failed_call(self):
+        gen = DiagramGenerator(
+            repo_location=self.repo_location,
+            temp_folder=self.temp_folder,
+            repo_name="test_repo",
+            output_dir=self.output_dir,
+            depth_cap=2,
+            run_id="test-run-id",
+            log_path="test_repo/test-run-log",
+        )
+        gen.scope_analysis_agent = MagicMock()
+        gen.scope_analysis_agent.analyze.side_effect = ScopeContextTooLargeError("4", 90_000, 50_000)
 
         with (
-            patch.dict(os.environ, {"CODEBOARDING_RUN_ID": ""}),
             self.assertLogs("diagram_analysis.diagram_generator", "WARNING") as logs,
             self.assertRaises(ScopeSemanticsError),
         ):
@@ -735,12 +784,9 @@ class TestDiagramGenerator(unittest.TestCase):
                 {"1"},
             )
 
-        (line,) = [line for line in logs.output if "LLM call for scope 4 failed" in line]
-        facts = json.loads(line.split("failed: ", 1)[1])
-        self.assertEqual(facts["scope_id"], "4")
-        self.assertEqual(facts["run_id"], "test-run-id")
-        self.assertEqual(facts["error_status_code"], 400)
-        self.assertEqual(facts["error_header_x_amzn_requestid"], "req-1")
+        (line,) = [line for line in logs.output if "Scope 4 failed: " in line]
+        self.assertNotIn("LLM call", line)
+        self.assertEqual(json.loads(line.split("failed: ", 1)[1])["error_type"], "context")
 
     @patch("diagram_analysis.diagram_generator.save_analysis")
     def test_generate_subcomponents_aborts_on_an_llm_failure(self, mock_save_analysis):

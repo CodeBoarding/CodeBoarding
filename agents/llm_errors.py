@@ -7,12 +7,13 @@ import json
 import logging
 import re
 import time
+from typing import Any
 from urllib.parse import urlsplit
 
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
-from agents.llm_config import CODEBOARDING_KEY_TAIL, LLM_PROVIDERS, RUN_ID_HEADER, current_provider_key_context
+from agents.llm_config import CODEBOARDING_KEY_TAIL, LLM_PROVIDERS, correlation_headers, current_provider_key_context
 from infra.monitoring.telemetry.events import capture_error, resolve_run_id
 
 logger = logging.getLogger(__name__)
@@ -87,7 +88,7 @@ _DIAGNOSTIC_HEADERS = (
     "via",
 )
 _BODY_EXCERPT_CHARS = 300
-# Stands in for ``error.metadata.flagged_input``, where OpenRouter echoes the prompt text it refused.
+# Replaces ``error.metadata.flagged_input`` and all after it in a message or body, see ``_redacted``.
 _REDACTED = "[redacted]"
 
 
@@ -164,13 +165,12 @@ def raise_if_codeboarding_quota_spent() -> None:
     config = LLM_PROVIDERS[provider]
     try:
         # ChatOpenAI for its OpenAI client: Core does not depend on ``openai`` directly.
-        run_id = resolve_run_id()
         client = ChatOpenAI(
             api_key=SecretStr(config.get_api_key() or ""),
             base_url=config.get_resolved_extra_args().get("base_url"),
             timeout=20,  # seconds; on no answer the run goes ahead
             max_retries=0,
-            default_headers={RUN_ID_HEADER: run_id} if run_id else None,
+            default_headers=correlation_headers(run_id=resolve_run_id()),
         ).root_client
         client.models.list()
     except Exception as error:
@@ -192,7 +192,7 @@ def llm_failure_properties(exc: BaseException) -> dict:
         "error_type": "quota" if quota else "context" if context else "llm",
         "error_provider": provider,
         "error_status_code": _status_code(exc),
-        "error_message": _redacted_message(exc)[:500],
+        "error_message": _redacted(str(exc))[:500],
     }
     if _is_codeboarding_quota(exc):
         properties["error_code"] = CODEBOARDING_QUOTA_CODE
@@ -207,87 +207,68 @@ def is_quota_exhausted(exc: BaseException) -> bool:
 
 
 def _http_failure_facts(exc: BaseException) -> dict:
-    """Allow-listed headers, a redacted body excerpt and the request's shape, never its content.
+    """The answer's status, allow-listed headers and redacted body, and the request's shape but never its content.
 
-    Why: an empty-bodied 400 names no hop; the headers and the URL say whether the relay, the Lambda URL,
-    the proxy or the router sent it.
+    Why: an empty-bodied 400 names no hop; the headers and the URL say whether the relay, the Lambda URL, the
+    proxy or the router sent it, and a connection error's URL says which hop did not answer. The facts come from
+    one exchange: *exc*'s or that of the nearest error it was raised ``from``, never an implicit ``__context__``,
+    which can be an older answer such as a 429 a retry already handled.
     """
-    response = _http_response(exc)
-    if response is None:
-        return {}
-    facts: dict = {
-        f"error_header_{name.replace('-', '_')}": response.headers[name]
-        for name in _DIAGNOSTIC_HEADERS
-        if name in response.headers
-    }
+    facts: dict = {}
+    response: Any = None
+    request: Any = None
     try:
-        facts["error_body_length"] = len(response.content)
-        facts["error_body_excerpt"] = _redacted_body(response.text)[:_BODY_EXCERPT_CHARS]
-    except RuntimeError:  # httpx: a streamed body that was never read
+        seen: set[int] = set()
+        current: BaseException | None = exc
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            response = getattr(current, "response", None)
+            request = getattr(current, "request", None)
+            if response is not None or request is not None:
+                break
+            current = current.__cause__
+        else:
+            return facts
+        has_answer = hasattr(response, "status_code")  # botocore keeps a dict here
+        if has_answer:
+            facts["error_status_code"] = response.status_code
+            facts.update(
+                {
+                    f"error_header_{name.replace('-', '_')}": response.headers[name]
+                    for name in _DIAGNOSTIC_HEADERS
+                    if name in response.headers
+                }
+            )
+            request = response.request
+        if request is not None:
+            url = urlsplit(str(request.url))  # host and path only: no credentials, no query (Gemini puts its key there)
+            facts["error_request_method"] = request.method
+            facts["error_request_host"] = f"{url.hostname}:{url.port}" if url.port else url.hostname
+            facts["error_request_path"] = url.path
+        if has_answer:
+            facts["error_body_length"] = len(response.content)
+            facts["error_body_excerpt"] = _redacted(response.text)[:_BODY_EXCERPT_CHARS]
+        if request is not None:
+            content = request.content
+            facts["error_request_bytes"] = len(content)
+            payload = json.loads(content)
+            if isinstance(payload, dict) and isinstance(payload.get("model"), str):
+                facts["error_request_model"] = payload["model"]
+    except Exception:
+        # Why: this runs while an error is handled, and must not replace it. A body never read, a response built
+        # without its request, a request that is not JSON or another library's response leave the facts so far.
         pass
-    try:
-        request = response.request
-    except RuntimeError:  # httpx: a response built without its request
-        return facts
-    if request is None:
-        return facts
-    url = urlsplit(str(request.url))  # host and path only: no credentials, no query (Gemini puts its key there)
-    facts["error_request_method"] = request.method
-    facts["error_request_host"] = f"{url.hostname}:{url.port}" if url.port else url.hostname
-    facts["error_request_path"] = url.path
-    try:
-        content = request.content
-    except RuntimeError:  # httpx: a streamed request body
-        return facts
-    facts["error_request_bytes"] = len(content)
-    try:
-        payload = json.loads(content)
-    except ValueError:
-        return facts
-    if isinstance(payload, dict) and isinstance(payload.get("model"), str):
-        facts["error_request_model"] = payload["model"]
     return facts
 
 
-def _http_response(exc: BaseException):
-    """The HTTP response an exception or one it was raised from carries (openai/anthropic ``APIStatusError``)."""
-    seen: set[int] = set()
-    current: BaseException | None = exc
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        response = getattr(current, "response", None)
-        if hasattr(response, "headers") and hasattr(response, "status_code"):
-            return response
-        current = current.__cause__ or current.__context__
-    return None
+def _redacted(text: str) -> str:
+    """*text* cut at its first ``flagged_input``: where OpenRouter echoes the prompt text it refused.
 
-
-def _flagged_metadata(body: object) -> dict:
-    """The ``metadata`` of an error body when it echoes a refused prompt as ``flagged_input``, else empty."""
-    error = body.get("error", body) if isinstance(body, dict) else None
-    metadata = error.get("metadata") if isinstance(error, dict) else None
-    return metadata if isinstance(metadata, dict) and "flagged_input" in metadata else {}
-
-
-def _redacted_message(exc: BaseException) -> str:
-    """``str(exc)`` with a refused prompt the openai SDK copied from the body replaced."""
-    message = str(exc)
-    metadata = _flagged_metadata(getattr(exc, "body", None))
-    if metadata:
-        message = message.replace(repr(metadata["flagged_input"]), repr(_REDACTED))
-    return message
-
-
-def _redacted_body(text: str) -> str:
-    try:
-        body = json.loads(text)
-    except ValueError:
-        return _REDACTED if "flagged_input" in text else text
-    metadata = _flagged_metadata(body)
-    if not metadata:
-        return text
-    metadata["flagged_input"] = _REDACTED
-    return json.dumps(body)
+    Why a cut rather than a parse: the field also arrives nested, inside a JSON string such as ``metadata.raw``,
+    as a Python repr in the SDK's message and truncated mid-value; whatever the encoding, the value follows the key.
+    """
+    index = text.find("flagged_input")
+    return text if index < 0 else text[:index] + _REDACTED
 
 
 def _is_codeboarding_quota(exc: BaseException) -> bool:
@@ -340,7 +321,7 @@ def detect_auth_error(exc: BaseException, *, provider: str, key_tail: str) -> LL
         return None
 
     status = _status_code(exc)
-    provider_message = str(exc)
+    provider_message = _redacted(str(exc))
     status_note = f" (HTTP {status})" if status is not None else ""
     if status == 403:
         # A 403 can refuse one request (a router's moderation, a model the key may not use) while the same key
@@ -360,7 +341,8 @@ def detect_auth_error(exc: BaseException, *, provider: str, key_tail: str) -> LL
         "error_provider": provider,
         "error_status_code": status,
         "error_key_tail": key_tail,
-        "error_message": _redacted_message(exc)[:500],
+        "error_message": provider_message[:500],
+        **_http_failure_facts(exc),
     }
     return LLMAuthError(
         friendly,
@@ -411,4 +393,5 @@ def raise_if_auth_error(exc: Exception) -> None:
     auth_error = detect_auth_error(exc, provider=provider, key_tail=key_tail)
     if auth_error is not None:
         logger.error("LLM auth failure — not retrying: %s", auth_error)
-        raise auth_error from exc
+        # Why not ``from exc``: PostHog sends every chained exception's text, and a refused request's names the prompt.
+        raise auth_error from None

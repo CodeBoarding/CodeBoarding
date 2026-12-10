@@ -1,15 +1,20 @@
 """Tests for provider-agnostic LLM auth-error detection and typing."""
 
 import json
+import logging
 import os
+import traceback
 from functools import partial
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import botocore.exceptions
 import httpx
 import openai
 import pytest
+import requests
 from langchain_openai import ChatOpenAI
+from posthog.exception_utils import exceptions_from_error_tuple
 
 from agents.llm_config import (
     CODEBOARDING_KEY_TAIL,
@@ -450,10 +455,14 @@ class TestQuotaCheckBeforeTheRun:
         assert len(requests) == 1
         capture_error.assert_not_called()
 
-    def test_the_check_names_the_run(self):
+    @pytest.mark.parametrize(
+        ("run_id", "header"),
+        [("run-7", "run-7"), ("run-\u00fc\t7", "run-__7"), ("r" * 200, "r" * 128)],
+    )
+    def test_the_check_names_the_run_in_a_header_httpx_can_send(self, run_id: str, header: str):
         requests: list[httpx.Request] = []
-        _check_quota({**_HOSTED_ENV, "CODEBOARDING_RUN_ID": "run-7"}, httpx.Response(200, json={"data": []}), requests)
-        assert requests[0].headers[RUN_ID_HEADER] == "run-7"
+        _check_quota({**_HOSTED_ENV, "CODEBOARDING_RUN_ID": run_id}, httpx.Response(200, json={"data": []}), requests)
+        assert requests[0].headers[RUN_ID_HEADER] == header
 
     def test_an_own_key_is_not_checked(self):
         requests: list[httpx.Request] = []
@@ -464,17 +473,37 @@ class TestQuotaCheckBeforeTheRun:
 _PROMPT = "def secret_business_logic(): return 42"
 
 
-def _openai_error(answer: httpx.Response) -> openai.APIStatusError:
+def _openai_error(answer: httpx.Response | Exception) -> openai.APIError:
     """The error the openai SDK raises for *answer*, with its real message, body and request."""
+
+    def relay(request: httpx.Request) -> httpx.Response:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
     client = openai.OpenAI(
         api_key="sk-test-key",
         base_url="http://127.0.0.1:4000/api/v1",
         max_retries=0,
-        http_client=httpx.Client(transport=httpx.MockTransport(lambda request: answer)),
+        http_client=httpx.Client(transport=httpx.MockTransport(relay)),
     )
-    with pytest.raises(openai.APIStatusError) as caught:
+    with pytest.raises(openai.APIError) as caught:
         client.chat.completions.create(model="google/gemini-3.8-flash", messages=[{"role": "user", "content": _PROMPT}])
     return caught.value
+
+
+def _refused(metadata: dict) -> openai.APIError:
+    """OpenRouter's 403 for a prompt its moderation refused."""
+    return _openai_error(
+        httpx.Response(403, json={"error": {"code": 403, "message": "Input was flagged", "metadata": metadata}})
+    )
+
+
+# Where OpenRouter can echo the refused prompt: its own metadata, or the upstream answer JSON-encoded in ``raw``.
+_REFUSALS = [
+    {"reasons": ["violence"], "flagged_input": _PROMPT, "provider_name": None},
+    {"provider_name": "Upstream", "raw": json.dumps({"error": {"metadata": {"flagged_input": _PROMPT}}})},
+]
 
 
 class TestHttpFailureFacts:
@@ -500,19 +529,113 @@ class TestHttpFailureFacts:
         assert _PROMPT not in json.dumps(properties)
         assert "sk-test-key" not in json.dumps(properties)
 
-    def test_the_answer_is_found_behind_a_wrapping_error(self):
+    def test_a_request_that_got_no_answer_says_where_it_went(self):
+        error = _openai_error(httpx.ConnectError("connection refused"))
+
+        properties = llm_failure_properties(error)
+
+        assert isinstance(error, openai.APIConnectionError)
+        assert properties["error_status_code"] is None
+        assert properties["error_request_host"] == "127.0.0.1:4000"
+        assert properties["error_request_path"] == "/api/v1/chat/completions"
+        assert properties["error_request_model"] == "google/gemini-3.8-flash"
+        assert not any(key.startswith(("error_header_", "error_body_")) for key in properties)
+
+    def test_a_rejected_key_says_which_hop_rejected_it(self):
+        error = _openai_error(httpx.Response(401, headers={"x-amzn-requestid": "req-1"}, json={"error": "bad token"}))
+
+        auth = detect_auth_error(error, provider="openrouter", key_tail=CODEBOARDING_KEY_TAIL)
+
+        assert auth is not None
+        assert auth.telemetry_properties["error_header_x_amzn_requestid"] == "req-1"
+        assert auth.telemetry_properties["error_request_host"] == "127.0.0.1:4000"
+
+    def test_the_answer_is_found_behind_the_error_raised_from_it(self):
         error = _openai_error(httpx.Response(400, headers={"x-amzn-requestid": "req-1"}))
         try:
             raise RuntimeError("agent run failed") from error
         except RuntimeError as wrapper:
             properties = llm_failure_properties(wrapper)
 
+        assert properties["error_status_code"] == 400
         assert properties["error_header_x_amzn_requestid"] == "req-1"
 
-    def test_a_refused_prompt_is_never_reported(self):
-        metadata = {"reasons": ["violence"], "flagged_input": _PROMPT}
-        body = {"error": {"code": 403, "message": "Input was flagged", "metadata": metadata}}
-        error = _openai_error(httpx.Response(403, json=body))
+    def test_an_answer_handled_earlier_is_not_reported_with_a_later_error(self):
+        throttled = _openai_error(httpx.Response(429, headers={"x-amzn-requestid": "req-1"}))
+        try:
+            try:
+                raise throttled
+            except openai.APIError:
+                raise ValueError("unreadable retry state")
+        except ValueError as later:
+            assert later.__context__ is throttled
+            properties = llm_failure_properties(later)
+
+        assert properties["error_status_code"] is None
+        assert not any(key.startswith(("error_header_", "error_body_", "error_request_")) for key in properties)
+
+    def test_an_error_without_an_http_exchange_adds_nothing(self):
+        properties = llm_failure_properties(TimeoutError("provider did not answer"))
+
+        assert not any(key.startswith(("error_header_", "error_body_", "error_request_")) for key in properties)
+
+
+class _BrokenHeaders:
+    def __contains__(self, name: object) -> bool:
+        raise RuntimeError("unreadable headers")
+
+
+class _ResponseError(Exception):
+    def __init__(self, response: object):
+        super().__init__("Error code: 402 - Resource exhausted")
+        self.status_code = 402
+        self.response = response
+
+
+def _requests_response() -> requests.Response:
+    response = requests.Response()
+    response.status_code = 402
+    response.headers["x-amzn-requestid"] = "req-1"
+    response._content = b'{"error": "spent"}'
+    response.request = requests.Request("POST", "http://127.0.0.1:4000/api/v1/chat/completions", data=b"{}").prepare()
+    return response
+
+
+class TestDiagnosticsNeverRaise:
+    """Why: the facts are gathered while an error is handled; one that raised would replace the error it describes."""
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            pytest.param(_requests_response(), id="requests.Response"),
+            pytest.param(SimpleNamespace(status_code=402), id="no headers or body"),
+            pytest.param(SimpleNamespace(status_code=402, headers=_BrokenHeaders()), id="broken headers"),
+            pytest.param(httpx.Response(402, headers={"x-amzn-requestid": "req-1"}), id="httpx without its request"),
+        ],
+    )
+    def test_a_response_the_facts_cannot_read_leaves_the_facts_so_far(self, response: object):
+        error = _ResponseError(response)
+
+        properties = llm_failure_properties(error)
+        quota = LLMQuotaError(error)
+
+        assert properties["error_status_code"] == 402
+        assert quota.telemetry_properties["error_type"] == "quota"
+
+    def test_a_requests_response_still_names_the_hop(self):
+        properties = llm_failure_properties(_ResponseError(_requests_response()))
+
+        assert properties["error_header_x_amzn_requestid"] == "req-1"
+        assert properties["error_request_host"] == "127.0.0.1:4000"
+        assert properties["error_body_excerpt"] == '{"error": "spent"}'
+
+
+class TestRefusedPromptStaysPrivate:
+    """Why: OpenRouter echoes the prompt it refused, and the prompt is the customer's code."""
+
+    @pytest.mark.parametrize("metadata", _REFUSALS)
+    def test_the_refused_prompt_is_never_reported(self, metadata: dict):
+        error = _refused(metadata)
 
         properties = llm_failure_properties(error)
         auth = detect_auth_error(error, provider="openrouter", key_tail="hosted")
@@ -520,12 +643,40 @@ class TestHttpFailureFacts:
         assert auth is not None
         for reported in (properties, auth.telemetry_properties):
             assert _PROMPT not in json.dumps(reported)
-            assert "[redacted]" in reported["error_message"]
-        assert "Input was flagged" in properties["error_body_excerpt"]
-        assert "[redacted]" in properties["error_body_excerpt"]
-        assert isinstance(error.body, dict) and error.body["metadata"]["flagged_input"] == _PROMPT
+            assert reported["error_message"].endswith("[redacted]")
+            assert "Input was flagged" in reported["error_body_excerpt"]
+        assert _PROMPT not in str(auth)
+        assert "Input was flagged" in str(auth)
 
-    def test_an_error_without_an_http_answer_adds_nothing(self):
-        properties = llm_failure_properties(TimeoutError("provider did not answer"))
+    def test_a_body_cut_short_mid_prompt_is_still_redacted(self):
+        cut = '{"error": {"code": 403, "metadata": {"flagged_input": "' + _PROMPT
+        error = _openai_error(httpx.Response(403, content=cut.encode()))
 
-        assert not any(key.startswith(("error_header_", "error_body_", "error_request_")) for key in properties)
+        properties = llm_failure_properties(error)
+
+        assert _PROMPT not in json.dumps(properties)
+        assert properties["error_body_excerpt"] == '{"error": {"code": 403, "metadata": {"[redacted]'
+
+    @pytest.mark.parametrize("metadata", _REFUSALS)
+    def test_the_refused_prompt_reaches_neither_posthog_nor_the_log(
+        self, metadata: dict, caplog: pytest.LogCaptureFixture
+    ):
+        error = _refused(metadata)
+        with (
+            patch("agents.llm_errors.current_provider_key_context", return_value=("openrouter", "hosted")),
+            pytest.raises(LLMAuthError) as caught,
+            caplog.at_level(logging.DEBUG),
+        ):
+            try:
+                raise error
+            except openai.APIError as handled:  # as the scope agent calls it: while handling the SDK's error
+                raise_if_auth_error(handled)
+
+        # What PostHog's capture_exception sends, chained exceptions included, and what a logged traceback shows.
+        sent = exceptions_from_error_tuple((type(caught.value), caught.value, caught.value.__traceback__))
+        assert [exception["type"] for exception in sent] == ["LLMAuthError"]
+        assert _PROMPT not in json.dumps(sent, default=str)
+        assert _PROMPT not in "".join(traceback.format_exception(caught.value))
+        assert _PROMPT not in caplog.text
+        assert "Input was flagged" in caplog.text
+        assert caught.value.telemetry_properties["error_status_code"] == 403

@@ -801,22 +801,27 @@ class DiagramGenerator:
                 incremental,
                 enclosing_names=enclosing_names,
             )
-        except (LLMAuthError, LLMQuotaError, ScopeSemanticsError):
+        except ScopeSemanticsError:
             raise
         except Exception as error:
-            failure: LLMQuotaError | ScopeSemanticsError = (
-                LLMQuotaError(error)
-                if is_quota_exhausted(error)
-                else ScopeSemanticsError(scope.scope_id, telemetry_properties=llm_failure_properties(error))
-            )
+            failure: LLMAuthError | LLMQuotaError | ScopeSemanticsError
+            if isinstance(error, (LLMAuthError, LLMQuotaError)):
+                failure = error
+            elif is_quota_exhausted(error):
+                failure = LLMQuotaError(error)
+            else:
+                failure = ScopeSemanticsError(scope.scope_id, telemetry_properties=llm_failure_properties(error))
             # Why one line before the traceback: the Action's job log is often all a customer can send us.
+            # "Scope failed" rather than "LLM call failed": a scope over its context budget stops before any call.
             facts = {
                 "scope_id": scope.scope_id,
                 "run_id": resolve_run_id() or self.run_id,
                 "scope_elapsed_s": round(time.monotonic() - started, 1),
                 **failure.telemetry_properties,
             }
-            logger.warning("LLM call for scope %s failed: %s", scope.scope_id, json.dumps(facts, sort_keys=True))
+            logger.warning("Scope %s failed: %s", scope.scope_id, json.dumps(facts, sort_keys=True, default=str))
+            if failure is error:
+                raise  # not "from error": it would be its own cause, and an LLMAuthError's cut chain would return
             raise failure from error
         if semantics is None:
             with self._naming_counts_lock:

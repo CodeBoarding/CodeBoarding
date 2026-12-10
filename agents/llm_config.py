@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -366,6 +367,16 @@ def selected_providers() -> list[str]:
     return [name for name, config in LLM_PROVIDERS.items() if config.is_selected_by_env()]
 
 
+def correlation_headers(*, run_id: str | None = None, scope_id: str | None = None) -> dict[str, str]:
+    """The correlation headers for the ids given, each value printable ASCII of at most 128 characters.
+
+    Why: httpx refuses every request whose header holds a non-ASCII or control character, and the run id comes
+    from the environment.
+    """
+    values = {RUN_ID_HEADER: run_id, SCOPE_HEADER: scope_id}
+    return {name: re.sub(r"[^\x21-\x7e]", "_", value)[:128] for name, value in values.items() if value}
+
+
 def _initialize_llm(model_override: str | None, run_id: str) -> tuple[BaseChatModel, str]:
     resolved = _resolve_selected_provider(model_override)
     if resolved is None:
@@ -388,7 +399,7 @@ def _initialize_llm(model_override: str | None, run_id: str) -> tuple[BaseChatMo
         kwargs["api_key"] = api_key or "no-key-required"
     # OpenAI-compatible endpoints ignore headers they do not know; the other SDKs are left as they are.
     if run_id and config.chat_class is ChatOpenAI:
-        kwargs["default_headers"] = {RUN_ID_HEADER: run_id}
+        kwargs["default_headers"] = correlation_headers(run_id=run_id)
 
     model = config.chat_class(**kwargs)  # type: ignore[call-arg, arg-type]
     return model, model_name

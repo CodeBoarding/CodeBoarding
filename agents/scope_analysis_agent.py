@@ -26,7 +26,7 @@ from pydantic import Field
 
 from agents.agent_responses import AnalysisInsights, LLMBaseModel, RelationEdge, SourceCodeReference
 from agents.constants import ModelCapabilities
-from agents.llm_config import SCOPE_HEADER, get_current_agent_context_window, get_current_prompt_profile
+from agents.llm_config import correlation_headers, get_current_agent_context_window, get_current_prompt_profile
 from infra.monitoring.callbacks import MONITORING_CALLBACK
 from agents.llm_errors import ScopeContextTooLargeError, raise_if_auth_error
 from agents.llm_renderers import render_scope_context, scope_file_paths, scope_method_names
@@ -189,7 +189,7 @@ class ScopeRequestHeader(AgentMiddleware):
         self.scope_id = scope_id
 
     def wrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]) -> ModelResponse:
-        headers = {**request.model_settings.get("extra_headers", {}), SCOPE_HEADER: self.scope_id}
+        headers = {**request.model_settings.get("extra_headers", {}), **correlation_headers(scope_id=self.scope_id)}
         return handler(request.override(model_settings={**request.model_settings, "extra_headers": headers}))
 
 
