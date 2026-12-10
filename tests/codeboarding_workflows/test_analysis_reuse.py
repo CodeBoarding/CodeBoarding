@@ -371,27 +371,28 @@ class TestUpdateAnalysisReusesWhatStillHolds:
         build.assert_not_called()
 
     @pytest.mark.parametrize("pkl", [True, False], ids=["with the pkl", "without it"])
-    def test_a_new_writer_saves_it_again_and_starts_nothing(self, repo: Path, analysed: Path, pkl: bool) -> None:
+    def test_a_new_writer_saves_it_again_over_the_static_analysis(self, repo: Path, analysed: Path, pkl: bool) -> None:
+        """Why without the pkl too: the save reruns health over the static analysis, which no file change keeps
+        from being rebuilt, still with no LLM call."""
         _built_with(analysed, output_version=OUTPUT_VERSION - 1)
         if not pkl:
             (analysed / "static_analysis.pkl").unlink()
-        before = self._stored(analysed)
 
         reuse, full, build = self._update(repo, analysed)
 
-        after = self._stored(analysed)
         assert reuse == Reuse.RESAVED
         full.assert_not_called()
-        build.assert_not_called()
-        assert after["metadata"]["built_with"]["output_version"] == OUTPUT_VERSION
-        assert after["components"] == before["components"]
+        build.return_value.generate_analysis_incremental.assert_called_once()
 
-    def test_a_shallower_depth_drops_the_levels_below_it_and_starts_nothing(self, repo: Path, analysed: Path) -> None:
-        """Why without the pkl: dropping levels needs no static analysis."""
-        (analysed / "static_analysis.pkl").unlink()
+    @pytest.mark.parametrize("pkl", [True, False], ids=["with the pkl", "without it"])
+    def test_a_shallower_depth_replays_the_analysis_without_the_levels_below_it(
+        self, repo: Path, analysed: Path, pkl: bool
+    ) -> None:
+        if not pkl:
+            (analysed / "static_analysis.pkl").unlink()
         root = AnalysisInsights(
             description="root",
-            components=[Component(name="A (1)", description="", key_entities=[], component_id="1")],
+            components=[Component(name="A", description="", key_entities=[], component_id="1")],
             components_relations=[],
         )
         child = AnalysisInsights(
@@ -402,13 +403,10 @@ class TestUpdateAnalysisReusesWhatStillHolds:
         with patch("codeboarding_workflows.analysis._load_baseline", return_value=(root, {"1": child})):
             reuse, full, build = self._update(repo, analysed, depth_cap=1)
 
-        stored = self._stored(analysed)
         assert reuse == Reuse.DEPTH
         full.assert_not_called()
-        build.assert_not_called()
-        assert stored["metadata"]["depth_cap"] == 1
-        # The suffix kept its document name apart from a sibling's; with no document it goes.
-        assert [(c["name"], c.get("components") or []) for c in stored["components"]] == [("A", [])]
+        assert build.call_args.kwargs["depth_cap"] == 1
+        build.return_value.generate_analysis_incremental.assert_called_once_with(root, {})
 
     def test_a_deeper_depth_replays_the_analysis_from_the_static_cache(self, repo: Path, analysed: Path) -> None:
         reuse, full, build = self._update(repo, analysed, depth_cap=3)

@@ -5,6 +5,7 @@ of the tree (a partial run over an older one, a run killed after a progress save
 """
 
 import json
+from contextlib import AbstractContextManager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,7 +36,7 @@ class TestBuiltWith(TreeOnDisk):
         document["metadata"]["built_with"] = built_with
         path.write_text(json.dumps(document))
 
-    def _progress_records(self) -> tuple[list[tuple[dict | None, int]], object]:
+    def _progress_records(self) -> tuple[list[tuple[dict | None, int]], AbstractContextManager]:
         """Every progress save's ``(built_with, depth_cap)`` as written, and the patch that collects them."""
         records: list[tuple[dict | None, int]] = []
         original = DiagramGenerator._save_progress

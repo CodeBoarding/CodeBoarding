@@ -16,15 +16,14 @@ from agents.llm_config import get_current_agent_model_ref
 from agents.scope_ids import ROOT_SCOPE_ID
 from codeboarding_workflows.fingerprint_diff import BaselineUnavailableError, detect_changes_from_fingerprint
 from diagram_analysis import DiagramGenerator
-from diagram_analysis.analysis_json import OUTPUT_VERSION, BuiltWith, FileCoverageSummary, require_format_version
-from diagram_analysis.diagram_generator import CarryMode, distinguish_expanded_component_names
+from diagram_analysis.analysis_json import OUTPUT_VERSION, require_format_version
+from diagram_analysis.diagram_generator import CarryMode
 from diagram_analysis.exceptions import UnreadableAnalysisError
 from diagram_analysis.io_utils import (
     load_analysis_metadata,
     load_expandable_component_ids,
     load_full_analysis,
     restore_analysis,
-    save_analysis,
     snapshot_analysis,
 )
 from diagram_analysis.run_context import DEFAULT_DEPTH_CAP, RunContext, RunPaths
@@ -206,13 +205,13 @@ def update_analysis(
     - the LLM version or the model moved: regroup, keeping ids and describing every component again;
     - the static-analysis tag or the grouping version moved: regroup, keeping the names that still hold;
     - nothing moved: return it as it is;
-    - only the writer, or a shallower depth: save it again, dropping the levels below the new depth;
-    - files, or a deeper depth: update it from the static cache. Without that cache or the fingerprint there is
-      nothing to diff against: regroup, keeping names.
+    - files, the depth or only the writer: update it over the static cache, which asks the model only about what
+      changed or opened, and nothing when no file changed and the depth is not deeper. Files changed with no such
+      cache, or no fingerprint, leave nothing to diff against: regroup, keeping names.
 
-    A language whose server or adapter moved is found by the static analysis, so only by a run that changes files
-    or depth: it ends the update, and the analysis is regrouped keeping names. Returning or resaving starts no
-    language server, so a server upgrade alone waits for the next such run.
+    A language whose server or adapter moved is found by the static analysis, which every case but the returned one
+    runs: it ends the update, and the analysis is regrouped keeping names. Returning starts no language server, so a
+    server upgrade alone waits for the next run that changes something.
 
     With ``depth_cap`` Core decides everything, and a missing or unreadable analysis is a full run that reuses
     whatever static cache the directory holds (the GitHub Action). Without it the stored depth stands, and every
@@ -266,34 +265,15 @@ def update_analysis(
     # A sub-analysis holds the level below its component, so one at the new depth or deeper goes.
     sub_analyses = {scope_id: sub for scope_id, sub in sub_analyses.items() if scope_id.count(".") + 1 < depth}
 
-    if changes is not None and not changes.files and depth <= stored_depth:
-        if depth == stored_depth and built_with["output_version"] == OUTPUT_VERSION:
-            logger.info(f"Nothing changed since the analysis of '{run_paths.project_name}'; it stands as it is.")
-            return Reuse.UNCHANGED, (output_dir / ANALYSIS_FILENAME).resolve()
-        distinguish_expanded_component_names(root_analysis, sub_analyses)
-        expandable = sorted(load_expandable_component_ids(output_dir))
-        path = save_analysis(
-            root_analysis,
-            output_dir,
-            run_paths.repo_path,
-            metadata["source_tree_hash"],
-            sub_analyses=sub_analyses,
-            repo_name=metadata["repo_name"],
-            file_coverage_summary=FileCoverageSummary.model_validate(metadata["file_coverage_summary"]),
-            depth_cap=depth,
-            tree_spec=metadata["tree_spec"],
-            built_with=BuiltWith.model_validate({**built_with, "output_version": OUTPUT_VERSION}),
-            expandable_component_ids=expandable,
-            sub_expandable_ids={scope_id: expandable for scope_id in sub_analyses},
-        )
-        return (Reuse.RESAVED if depth == stored_depth else Reuse.DEPTH), path.resolve()
-
-    # Why the static cache: the update diffs the graph against the one the analysis was built over.
     if changes is None:
         return regroup("names", "it has no fingerprint of the tree it was built from")
-    if not StaticAnalysisCache(output_dir, run_paths.repo_path).pkl_path.exists():
+    if not changes.files and depth == stored_depth and built_with["output_version"] == OUTPUT_VERSION:
+        logger.info(f"Nothing changed since the analysis of '{run_paths.project_name}'; it stands as it is.")
+        return Reuse.UNCHANGED, (output_dir / ANALYSIS_FILENAME).resolve()
+    # Why the static cache: the update diffs the graph against the one the analysis was built over.
+    if changes.files and not StaticAnalysisCache(output_dir, run_paths.repo_path).pkl_path.exists():
         return regroup("names", "the static analysis it was built over is gone")
-    reuse = Reuse.DEPTH if depth != stored_depth else Reuse.INCREMENTAL
+    reuse = Reuse.DEPTH if depth != stored_depth else Reuse.INCREMENTAL if changes.files else Reuse.RESAVED
     logger.info(
         f"Updating the analysis of '{run_paths.project_name}' ({reuse}, {len(changes.files)} changed file(s), "
         f"depth {stored_depth} -> {depth})."

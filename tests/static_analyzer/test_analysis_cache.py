@@ -119,13 +119,13 @@ class TestStaticKeys(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
-    def _keys(self, entries: dict) -> dict[str, str]:
+    def _keys(self, entries: dict, manifest: dict | None = None) -> dict[str, str]:
         with (
             patch("static_analyzer.analysis_cache.get_config", return_value=entries),
             patch("static_analyzer.analysis_cache.get_servers_dir", return_value=self.servers),
             patch(
                 "static_analyzer.analysis_cache.read_manifest",
-                return_value={"tools": {"go": "gopls@1", "java": "jdtls@2"}},
+                return_value=manifest or {"tools": {"go": "gopls@1", "java": "jdtls@2"}},
             ),
             # Why: deciding must not wait on GitHub; kotlin-lsp's install may, the key may not.
             patch("infra.tool_registry.installers._latest_kotlin_lsp_pin", side_effect=AssertionError("network")),
@@ -151,3 +151,11 @@ class TestStaticKeys(unittest.TestCase):
                 "kotlin": "+1",
             },
         )
+
+    def test_a_manifest_from_before_per_tool_entries_records_no_server(self):
+        keys = self._keys(
+            {"go": {"command": [str(self.servers / "bin" / "gopls"), "serve"]}},
+            {"version": "0.9.0", "tools": "fingerprint"},
+        )
+
+        self.assertEqual(keys, {"go": "+1", "kotlin": "+1"})

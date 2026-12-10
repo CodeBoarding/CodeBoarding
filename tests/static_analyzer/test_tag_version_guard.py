@@ -85,7 +85,7 @@ OUTPUT_FILES = (
 )
 
 # The version, and the digest of its sources it was last bumped (or confirmed) for.
-SHARED = ("v21", "b5be03bc9a9dc0a23d67948e7e54215f17080a15d8336dd6f79d4ebb655a7de2")
+SHARED = ("v21", "c8c9148957edcca5e85993eabdab53ea98912b52daa67127ec0e145604082ac9")
 LANGUAGES = {
     "cpp": (1, "99de7cea6710f7acf7ee003e22ab27497ffae18f8e96484f1b8c46f65caebb34"),
     "csharp": (1, "716d70db01420c19531f0f81842ce1dc43b81b81e769ece28e86429eca6a9edf"),
@@ -159,7 +159,8 @@ def _server_settings(repository: Path, key: str) -> bytes:
     return next(
         ast.unparse(value)
         for name, value in zip(servers.keys, servers.values)
-        if (name.value if isinstance(name, ast.Constant) else getattr(constants, ast.unparse(name))) == key
+        if name is not None
+        and (name.value if isinstance(name, ast.Constant) else getattr(constants, ast.unparse(name))) == key
     ).encode()
 
 

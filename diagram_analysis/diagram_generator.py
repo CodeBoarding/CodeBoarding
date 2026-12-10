@@ -1,3 +1,4 @@
+import copy
 import json
 import logging
 import os
@@ -538,6 +539,44 @@ def _incremental_changed_component_ids(
     return changed
 
 
+def carrier(endpoint: str, carried: Mapping[str, str]) -> str:
+    """The component that continues *endpoint*, of *carried* (live id to the old id it continues), or ``""``.
+
+    An endpoint belongs to the component carried from its nearest ancestor-or-self.
+    """
+    owners = [(len(old), new) for new, old in carried.items() if is_self_or_descendant(endpoint, old)]
+    return max(owners)[1] if owners else ""
+
+
+def lift_relations(relations: Iterable[Relation], leaves: Mapping[str, Component]) -> dict[tuple[str, str], Relation]:
+    """*relations* keyed by the *leaves* they land on: each end goes to the leaf that is it or its ancestor.
+
+    Why: a tree that lost levels below a component folds them into it, and a relation keyed by a component that
+    since gained children holds no leaf's edges. Relations landing on one pair merge, combining their call edges
+    under the label of the one with the most; one inside a single leaf, or with an end no leaf holds, goes.
+    """
+    identity = {leaf: leaf for leaf in leaves}
+    landed: dict[tuple[str, str], list[Relation]] = {}
+    for relation in relations:
+        pair = (carrier(relation.src_id, identity), carrier(relation.dst_id, identity))
+        if pair[0] and pair[1] and pair[0] != pair[1]:
+            landed.setdefault(pair, []).append(relation)
+    return {
+        (source, target): max(group, key=lambda relation: len(relation.all_edges)).model_copy(
+            deep=True,
+            update={
+                "src_id": source,
+                "dst_id": target,
+                "src_name": leaves[source].name,
+                "dst_name": leaves[target].name,
+                "all_edges": Relation.unique_edges([edge for relation in group for edge in relation.all_edges]),
+                "key_edges": Relation.unique_edges([edge for relation in group for edge in relation.key_edges]),
+            },
+        )
+        for (source, target), group in landed.items()
+    }
+
+
 def distinguish_expanded_component_names(
     root_analysis: AnalysisInsights,
     sub_analyses: dict[str, AnalysisInsights],
@@ -1057,15 +1096,10 @@ class DiagramGenerator:
         if previous_scope is not None and previous_scope.description:
             analysis.description = previous_scope.description
 
-        # Each carried pair keeps the label the previous analysis gave it, or gave its descendants;
-        # an endpoint belongs to the carried component that continues its nearest ancestor.
-        def carrier(old_endpoint: str) -> str:
-            owners = [(len(old), new) for new, old in carried.items() if is_self_or_descendant(old_endpoint, old)]
-            return max(owners)[1] if owners else ""
-
+        # Each carried pair keeps the label the previous analysis gave it, or gave its descendants.
         labels: dict[tuple[str, str], Relation] = {}
         for relation in self._previous_relations:
-            pair = (carrier(relation.src_id), carrier(relation.dst_id))
+            pair = (carrier(relation.src_id, carried), carrier(relation.dst_id, carried))
             if pair[0] and pair[1] and pair[0] != pair[1]:
                 labels.setdefault(pair, relation)
         components = {component.component_id: component for component in analysis.components}
@@ -1268,9 +1302,12 @@ class DiagramGenerator:
         """Replay the stored specification and capture the incremental change context."""
         assert self.static_analysis is not None
         if self.static_analysis.incremental_base_results is None:
-            error = IncrementalCacheMissingError(self.output_dir)
-            logger.error("%s", error)
-            raise error
+            if self.changes is None or self.changes.files:
+                error = IncrementalCacheMissingError(self.output_dir)
+                logger.error("%s", error)
+                raise error
+            # Why: with no file changed since the analysis, the graph it was built over is today's.
+            self.static_analysis.incremental_base_results = copy.copy(self.static_analysis)
 
         self._baseline_component_ids = {
             component.component_id
@@ -1718,12 +1755,26 @@ class DiagramGenerator:
                 self._changed_members,
                 self._changed_unattributed_files,
             )
-            live_ids = {
-                component.component_id
+            live = {
+                component.component_id: component
                 for _scope_id, analysis in _iter_incremental_scopes(root_analysis, sub_analyses)
                 for component in analysis.components
                 if component.component_id
             }
+            live_ids = set(live)
+            parents = {scope_id for scope_id, sub in sub_analyses.items() if sub.components}
+            leaves = {
+                component_id: component for component_id, component in live.items() if component_id not in parents
+            }
+            # The baseline's relations join its leaves, which a change of depth moves. A component that gained or
+            # lost children since is no untouched endpoint.
+            identity = {leaf: leaf for leaf in leaves}
+            changed_ids |= {
+                lifted or endpoint
+                for pair in self._baseline_global_relations
+                for endpoint in pair
+                if (lifted := carrier(endpoint, identity)) != endpoint
+            } & live_ids
             live_qnames = {
                 qualified_name
                 for lang in self.static_analysis.get_languages()
@@ -1731,7 +1782,7 @@ class DiagramGenerator:
             }
             global_relations = preserve_unchanged_relations(
                 global_relations,
-                self._baseline_global_relations,
+                lift_relations(self._baseline_global_relations.values(), leaves),
                 changed_ids,
                 live_ids,
                 live_qnames,

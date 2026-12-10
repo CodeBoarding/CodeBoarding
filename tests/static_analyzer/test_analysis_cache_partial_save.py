@@ -45,7 +45,7 @@ class TestPartialSaveRollback(unittest.TestCase):
     def test_tag_write_failure_drops_tag_to_force_cache_miss(self):
         # Seed: cache has pkl + tag for sha-A.
         self._seed("a.py", "sha-A")
-        self.assertEqual(self.cache.load()[1], "sha-A")
+        self.assertEqual((self.cache.load() or (None, None))[1], "sha-A")
 
         # New save with sha-B: replace the *tag's* rename with a failure. The
         # pkl rename runs first and succeeds, so the on-disk pkl is now sha-B's

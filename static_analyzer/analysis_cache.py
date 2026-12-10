@@ -29,6 +29,7 @@ from filelock import FileLock
 from infra.constants import STATIC_ANALYSIS_PKL, STATIC_ANALYSIS_SHA
 from infra.repo_utils.path_utils import to_absolute_path, to_relative_path
 from infra.tool_registry import get_servers_dir, read_manifest
+from infra.tool_registry.manifest import _recorded_tools
 from infra.utils import get_config
 from static_analyzer.analysis_result import AnalysisData, InvalidatedAnalysis, InvalidatedEdge, StaticAnalysisResults
 from static_analyzer.cfg import CallGraph, EdgeKind, ReferenceEdge
@@ -59,7 +60,7 @@ def static_keys(config_keys: Collection[str]) -> dict[str, str]:
     ``fresh_analysis`` or ``--force`` covers that. JavaScript and TypeScript share a key, as they share a bucket.
     """
     versions = {cls().config_key: cls.VERSION for cls in ADAPTER_REGISTRY.values()}
-    servers, installed = get_config("lsp_servers"), read_manifest().get("tools", {})
+    servers, installed = get_config("lsp_servers"), _recorded_tools(read_manifest())
     managed = get_servers_dir().resolve()
     keys = {}
     for key in config_keys:
