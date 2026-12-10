@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.language_models import BaseChatModel
 
@@ -98,6 +98,10 @@ _EMPTY_PERSISTED_SCOPES: Mapping[str, AnalysisInsights] = MappingProxyType({})
 
 NAME_LOCK_OVERLAP = 0.8
 """A component that still holds this much of what its predecessor held keeps that predecessor's name."""
+
+CarryMode = Literal["names", "ids", "none"]
+"""What a full run keeps from the analysis it replaces: ids and the names, descriptions and relation labels of the
+components it continues; ids only, with every component described again; or nothing."""
 
 
 def _empty_analysis_message(repo_name: str, scanned: list[ProgrammingLanguage]) -> str:
@@ -596,6 +600,7 @@ class DiagramGenerator:
         self.log_path = log_path
         self.monitoring_enabled = monitoring_enabled
         self.force_full_analysis = False  # Set to True to skip incremental updates
+        self.carry: CarryMode = "names"  # a forced run carries nothing
         # Source-tree changeset for the iterative path: the files the warm-start re-LSPs and
         # the members whose bodies changed. ``None`` is a full run.
         self.changes: ChangeSet | None = changes
@@ -709,13 +714,14 @@ class DiagramGenerator:
             if not static_analysis.present_languages():
                 scanned = ProjectScanner(self.repo_location).scan()
                 raise StaticAnalysisFatalError(_empty_analysis_message(self.repo_name, scanned))
-            previous_scopes, previous_spec = self._previous_analysis()
+            carry = "none" if self.force_full_analysis else self.carry
+            previous_scopes, previous_spec = self._previous_analysis() if carry != "none" else ({}, None)
             service = ClusteringService(self.repo_location)
             self.clustering_hierarchy = service.build_full_hierarchy(
                 static_analysis, depth, previous_scopes, previous_spec
             )
             self.tree_spec = service.spec
-            if previous_scopes:
+            if previous_scopes and carry == "names":
                 self._adopt_previous(previous_scopes, previous_spec, service.carried_from)
         else:
             # A partial run expands one component of an existing analysis, so it replays the

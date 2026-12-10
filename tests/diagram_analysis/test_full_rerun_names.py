@@ -1,6 +1,7 @@
 """A full run over a previous analysis keeps what that analysis said about the components it continues."""
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,8 +9,10 @@ from unittest.mock import MagicMock, Mock, patch
 
 from agents.agent_responses import Relation, RelationEdge, SourceCodeReference
 from agents.scope_analysis_agent import ScopeAnalysisResult, ScopeComponentSemantics, ScopeRelationSemantics
-from diagram_analysis.diagram_generator import DiagramGenerator, _ComponentBaseline, _MembershipBaseline
+from diagram_analysis.diagram_generator import CarryMode, DiagramGenerator, _ComponentBaseline, _MembershipBaseline
 from diagram_analysis.io_utils import load_full_analysis
+from diagram_analysis.run_context import RunContext, RunPaths
+from codeboarding_workflows.analysis import run_full
 from infra.clustering_ids import ROOT_SCOPE_ID
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
@@ -128,7 +131,12 @@ class TestFullRerunKeepsNames(unittest.TestCase):
         )
 
     def _full_run(
-        self, results: StaticAnalysisResults, run: str, agent: NamingAgent | None = None
+        self,
+        results: StaticAnalysisResults,
+        run: str,
+        agent: NamingAgent | None = None,
+        carry: CarryMode = "names",
+        force: bool = False,
     ) -> tuple[NamingAgent, dict[str, tuple[str, str]]]:
         analyzer = MagicMock(collected_diagnostics={})
         analyzer.analyze.return_value = results
@@ -142,6 +150,8 @@ class TestFullRerunKeepsNames(unittest.TestCase):
             log_path=f"repo/{run}",
             static_analyzer=analyzer,
         )
+        generator.carry = carry
+        generator.force_full_analysis = force
         agent = agent or NamingAgent(run)
         generator.scope_analysis_agent = agent
         generator._agent_llm = MagicMock()
@@ -204,6 +214,30 @@ class TestFullRerunKeepsNames(unittest.TestCase):
         [(scope_id, editable, locked)] = agent.calls
         self.assertEqual(editable, set(first))
         self.assertEqual(locked, frozenset())
+
+    def test_carrying_ids_keeps_every_id_and_describes_every_component_again(self):
+        _, first = self._full_run(self._write(self.packages), "first")
+        before = {package: self._owner(package) for package in self.packages}
+        agent, second = self._full_run(self._write(self.packages | {"shipping": 7}), "second", carry="ids")
+        self.assertEqual({package: self._owner(package) for package in self.packages}, before)
+        [(_, editable, locked)] = agent.calls
+        self.assertEqual(editable, set(first))
+        self.assertEqual(locked, frozenset())
+        self.assertTrue(all("second" in name for name, _ in second.values()))
+
+    def test_carrying_nothing_never_reads_the_previous_analysis(self):
+        for carry, force in (("none", False), ("names", True)):
+            shutil.rmtree(self.output, ignore_errors=True)
+            self._full_run(self._write(self.packages), "first")
+            before = {package: self._owner(package) for package in self.packages}
+            with patch.object(DiagramGenerator, "_previous_analysis") as previous:
+                agent, second = self._full_run(
+                    self._write(self.packages | {"shipping": 7}), "second", carry=carry, force=force
+                )
+            previous.assert_not_called()
+            self.assertNotEqual(self._owner("shipping"), before["shipping"], "ids follow the size order again")
+            [(_, editable, locked)] = agent.calls
+            self.assertEqual((editable, locked), (set(second), frozenset()))
 
     def test_a_call_gone_from_the_graph_takes_its_carried_relation_with_it(self):
         self._full_run(self._write(self.packages, calls=((BILLING_RUN, ORDERS_RUN),)), "first")
@@ -329,3 +363,18 @@ class TestCarriedSiblingNames(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRunFullCarry(unittest.TestCase):
+    def test_the_caller_chooses_what_a_full_run_carries(self):
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(DiagramGenerator, "generate_analysis", autospec=True) as generate,
+        ):
+            run_full(
+                RunPaths(repo_path=Path(temp), output_dir=Path(temp), project_name="proj"),
+                RunContext(run_id="rid", log_path="logs/run.log"),
+                carry="ids",
+            )
+        [generator] = generate.call_args.args
+        self.assertEqual((generator.carry, generator.force_full_analysis), ("ids", False))
