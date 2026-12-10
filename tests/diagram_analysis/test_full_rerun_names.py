@@ -226,7 +226,8 @@ class TestFullRerunKeepsNames(unittest.TestCase):
         self.assertTrue(all("second" in name for name, _ in second.values()))
 
     def test_carrying_nothing_never_reads_the_previous_analysis(self):
-        for carry, force in (("none", False), ("names", True)):
+        cases: tuple[tuple[CarryMode, bool], ...] = (("none", False), ("names", True))
+        for carry, force in cases:
             shutil.rmtree(self.output, ignore_errors=True)
             self._full_run(self._write(self.packages), "first")
             before = {package: self._owner(package) for package in self.packages}
