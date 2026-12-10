@@ -272,13 +272,8 @@ class ScopeAssembler:
             static_edges = ScopeAssembler._connection_edges(scope, connection)
             key_edges = [
                 edge
-                for edge in llm_relation.key_edges
-                if edge_crosses_components(
-                    edge,
-                    ownership.owner_of,
-                    src_id,
-                    dst_id,
-                )
+                for edge in map(ownership.canonical_edge, llm_relation.key_edges)
+                if edge is not None and edge_crosses_components(edge, ownership.owner_of, src_id, dst_id)
             ]
             has_evidence = bool(llm_relation.evidence.strip())
             if not static_edges and not key_edges and not has_evidence:
@@ -398,6 +393,11 @@ class ScopeAssembler:
             source_ok = reference_resolver.resolve_reference(edge.source, source_component.file_paths())
             target_ok = reference_resolver.resolve_reference(edge.target, target_component.file_paths())
             if not source_ok or not target_ok:
+                continue
+            # Resolution can succeed on the file alone and leave the model's spelling; the
+            # call-site lookup below and the saved document both need the member's own name.
+            edge = ownership.canonical_edge(edge)
+            if edge is None:
                 continue
             if ownership.owner_of(edge.source) != source_component.component_id:
                 continue

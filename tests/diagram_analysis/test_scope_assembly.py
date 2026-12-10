@@ -1,9 +1,11 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
 from agents.agent_responses import AnalysisInsights, Component, Relation, RelationEdge, SourceCodeReference
 from agents.scope_analysis_agent import ScopeAnalysisResult, ScopeComponentSemantics, ScopeRelationSemantics
+from diagram_analysis.analysis_json import build_unified_analysis_json
 from diagram_analysis.scope_assembly import ScopeAssembler
 from static_analyzer import StaticAnalysisFatalError, StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
@@ -468,6 +470,102 @@ class TestScopeAssembler(unittest.TestCase):
         edge = analysis.components_relations[0].key_edges[0]
         self.assertEqual(edge.source.reference_file, "src/1.py")
         self.assertEqual(edge.target.reference_file, "src/2.py")
+
+    def test_a_key_edge_the_model_spells_class_colon_method_is_saved_under_the_member_it_names(self) -> None:
+        """The schema's own example spells a method ``Class:method``; the saved edge must cite the member.
+
+        Why the second ``analyze``: with one, token matching resolves the name. With two (as in any
+        real repository) only the file-path fallback "resolves" it, leaving the colon spelling the
+        document cannot cite (CodeBoarding/CodeBoarding#724's dogfood run failed on exactly this).
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            graph = CallGraph(language="python")
+            for group_id, qualified_name, file_name in (
+                ("1", "pkg.agent.Agent.analyze", "agent.py"),
+                ("2", "pkg.store.save", "store.py"),
+                ("3", "pkg.other.Other.analyze", "other.py"),
+            ):
+                (repo / file_name).write_text("def f():\n    pass\n")
+                graph.add_node(Node(qualified_name, NodeType.METHOD, str(repo / file_name), 1, 2))
+            scope = ClusterScopeResult(
+                scope_id="root",
+                graphs_by_language={"python": graph},
+                groups=[
+                    ClusterGroup(group_id=group_id, cluster_ids=[int(group_id)], symbol_members_by_language=members)
+                    for group_id, members in (
+                        ("1", {"python": {"pkg.agent.Agent.analyze"}}),
+                        ("2", {"python": {"pkg.store.save"}}),
+                        ("3", {"python": {"pkg.other.Other.analyze"}}),
+                    )
+                ],
+            )
+            static_analysis = StaticAnalysisResults()
+            static_analysis.add_cfg(Language.PYTHON, graph)
+            static_analysis.add_references(Language.PYTHON, list(graph.nodes.values()))
+            assembler = ScopeAssembler(repo)
+            analysis = assembler.build(scope)
+            result = ScopeAnalysisResult(
+                components=[],
+                relations=[
+                    ScopeRelationSemantics(
+                        source_group_id="1",
+                        target_group_id="2",
+                        relation="persists results through",
+                        evidence="Agent.analyze hands its result to the store",
+                        key_edges=[
+                            RelationEdge(
+                                source=SourceCodeReference(
+                                    qualified_name="pkg.agent.Agent:analyze", reference_file="agent.py"
+                                ),
+                                target=SourceCodeReference(qualified_name="pkg.store.save", reference_file="store.py"),
+                            )
+                        ],
+                    )
+                ],
+            )
+
+            assembler.apply_semantics(
+                analysis, scope, result, {"1"}, set(), StaticReferenceResolver(repo, static_analysis)
+            )
+            document = json.loads(build_unified_analysis_json(analysis, [], "repo", repo, "tree", depth_cap=1))
+
+        [relation] = analysis.components_relations
+        self.assertEqual(
+            [(edge.source.qualified_name, edge.target.qualified_name) for edge in relation.all_edges],
+            [("pkg.agent.Agent.analyze", "pkg.store.save")],
+        )
+        self.assertEqual(len(document["edges"]), 1)
+
+    def test_merging_spells_a_carried_key_edge_as_the_members_it_names(self) -> None:
+        """An incremental run merges key edges that skipped semantic resolution; they are spelled there too."""
+        scope = _scope()
+        analysis = ScopeAssembler(Path("/repo")).build(scope)
+        analysis.components_relations = [
+            Relation(
+                relation="feeds",
+                src_name=analysis.components[0].name,
+                dst_name=analysis.components[1].name,
+                evidence="a.run passes its rows to b.load",
+                key_edges=[
+                    RelationEdge(
+                        source=SourceCodeReference(qualified_name="a:run", reference_file="elsewhere.py"),
+                        target=SourceCodeReference(qualified_name="b.load"),
+                    )
+                ],
+            )
+        ]
+
+        ScopeAssembler.merge_scope_relations(analysis, scope)
+
+        [relation] = analysis.components_relations
+        self.assertEqual(
+            [
+                (edge.source.qualified_name, edge.source.reference_file, edge.target.reference_file)
+                for edge in relation.all_edges
+            ],
+            [("a.run", "src/1.py", "src/2.py")],
+        )
 
 
 if __name__ == "__main__":
