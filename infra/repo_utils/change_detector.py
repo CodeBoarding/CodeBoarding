@@ -6,8 +6,7 @@ consumed by the incremental analysis pipeline:
 
 - file-level accessors: ``added_files``, ``modified_files``, ``deleted_files``,
   ``renames``, ``file_status(path)``
-- per-file drill-down: ``get_file(path)`` -> :class:`FileChange` with hunks, and
-  ``FileChange.classify_method_statuses(methods, prev_methods)`` for method-level status.
+- per-file drill-down: ``get_file(path)`` -> :class:`FileChange`.
 """
 
 from __future__ import annotations
@@ -15,7 +14,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
-from agents.file_index_models import MethodEntry
 from agents.change_status import ChangeStatus
 
 
@@ -44,31 +42,6 @@ class ChangeType(Enum):
 
 
 @dataclass
-class DiffHunk:
-    """One unified-diff hunk with its body lines."""
-
-    old_start: int
-    old_count: int
-    new_start: int
-    new_count: int
-    lines: list[str] = field(default_factory=list)
-
-
-@dataclass
-class ChangedLineRanges:
-    """Line-range classification for one file's diff.
-
-    ``added`` and ``changed`` are in new-file coordinates; ``deletions``
-    are in **old-file** coordinates (pure-deletion lines don't exist in the
-    new file, so there is no correct new-file position for them).
-    """
-
-    added: list[tuple[int, int]] = field(default_factory=list)
-    changed: list[tuple[int, int]] = field(default_factory=list)
-    deletions: list[tuple[int, int]] = field(default_factory=list)
-
-
-@dataclass
 class FileChange:
     """One file's worth of change data from a git diff."""
 
@@ -76,8 +49,6 @@ class FileChange:
     file_path: str
     old_path: str | None = None
     similarity: int | None = None
-    patch_text: str = ""
-    hunks: list[DiffHunk] = field(default_factory=list)
 
     @property
     def change_type(self) -> ChangeType:
@@ -93,132 +64,6 @@ class FileChange:
     def is_structural(self) -> bool:
         """True if this affects file existence (add/delete)."""
         return self.change_type in (ChangeType.ADDED, ChangeType.DELETED)
-
-    def changed_line_ranges(self) -> ChangedLineRanges:
-        """Classify this file's hunk bodies into added / changed / deletion ranges.
-
-        Why: a hunk header's ``new_count`` includes context lines, so a single
-        hunk spanning two change islands over-reports the touched range.
-        Walking +/-/space lines flushes a segment on every context line,
-        yielding the true changed ranges.
-
-        ``added`` and ``changed`` are in new-file coordinates; ``deletions``
-        are in old-file coordinates.  Mixed segments (both ``+`` and ``-``
-        lines without an intervening context line) are split: the first
-        ``minus_count`` new-file lines become ``changed`` (replacement) and
-        any excess become ``added`` (pure addition).
-        """
-        added: list[tuple[int, int]] = []
-        changed: list[tuple[int, int]] = []
-        deletions: list[tuple[int, int]] = []
-
-        for hunk in self.hunks:
-            new_line = hunk.new_start
-            old_line = hunk.old_start
-            segment_new_start: int | None = None
-            segment_old_start: int | None = None
-            plus_count = 0
-            minus_count = 0
-
-            def _flush() -> None:
-                nonlocal segment_new_start, segment_old_start, plus_count, minus_count
-                if plus_count and segment_new_start is not None:
-                    if minus_count:
-                        replace_count = min(plus_count, minus_count)
-                        changed.append((segment_new_start, segment_new_start + replace_count - 1))
-                        if plus_count > replace_count:
-                            added.append(
-                                (
-                                    segment_new_start + replace_count,
-                                    segment_new_start + plus_count - 1,
-                                )
-                            )
-                        if minus_count > replace_count and segment_old_start is not None:
-                            deletions.append(
-                                (
-                                    segment_old_start + replace_count,
-                                    segment_old_start + minus_count - 1,
-                                )
-                            )
-                    else:
-                        added.append((segment_new_start, segment_new_start + plus_count - 1))
-                elif minus_count and segment_old_start is not None:
-                    deletions.append((segment_old_start, segment_old_start + minus_count - 1))
-                segment_new_start = None
-                segment_old_start = None
-                plus_count = 0
-                minus_count = 0
-
-            for line in hunk.lines:
-                if not line:
-                    _flush()
-                    continue
-                prefix = line[0]
-                if prefix == " ":
-                    _flush()
-                    new_line += 1
-                    old_line += 1
-                elif prefix == "-":
-                    if segment_old_start is None:
-                        segment_old_start = old_line
-                    minus_count += 1
-                    old_line += 1
-                elif prefix == "+":
-                    if segment_new_start is None:
-                        segment_new_start = new_line
-                    plus_count += 1
-                    new_line += 1
-                elif prefix == "\\":
-                    continue
-                else:
-                    _flush()
-
-            _flush()
-
-        return ChangedLineRanges(added=added, changed=changed, deletions=deletions)
-
-    def classify_method_statuses(
-        self,
-        methods: list[MethodEntry],
-        prev_methods: list[MethodEntry] | None = None,
-    ) -> dict[str, ChangeStatus]:
-        """Per-method ``ChangeStatus`` for *methods*, given this file's hunks.
-
-        Called after :meth:`ChangeSet.file_status` says the file is MODIFIED.
-        For ADDED / DELETED files the caller marks all methods wholesale
-        without needing hunks.
-
-        *prev_methods*, when provided, carry old-file line numbers and are
-        checked against old-file ``deletions`` ranges: a surviving method
-        whose previous position overlaps pure-deletion lines is promoted
-        from UNCHANGED to MODIFIED.
-        """
-        if not self.hunks:
-            return {m.qualified_name: ChangeStatus.UNCHANGED for m in methods}
-
-        ranges = self.changed_line_ranges()
-        statuses: dict[str, ChangeStatus] = {}
-        for method in methods:
-            if _overlaps(method, ranges.changed):
-                statuses[method.qualified_name] = ChangeStatus.MODIFIED
-            elif _fully_inside(method, ranges.added):
-                statuses[method.qualified_name] = ChangeStatus.ADDED
-            elif _overlaps(method, ranges.added):
-                statuses[method.qualified_name] = ChangeStatus.MODIFIED
-            else:
-                statuses[method.qualified_name] = ChangeStatus.UNCHANGED
-
-        if prev_methods and ranges.deletions:
-            current_names = {m.qualified_name for m in methods}
-            for prev in prev_methods:
-                if (
-                    prev.qualified_name in current_names
-                    and statuses.get(prev.qualified_name) == ChangeStatus.UNCHANGED
-                    and _overlaps(prev, ranges.deletions)
-                ):
-                    statuses[prev.qualified_name] = ChangeStatus.MODIFIED
-
-        return statuses
 
 
 @dataclass
@@ -290,11 +135,10 @@ class ChangeSet:
 
     @classmethod
     def from_changed_files(cls, added: list[str], modified: list[str], deleted: list[str]) -> ChangeSet:
-        """Build a hunk-less ChangeSet from explicit changed-file lists.
+        """Build a ChangeSet from explicit changed-file lists.
 
         The content-hash path diffs two per-file fingerprint maps and hands us
-        the result. Incremental scoping (``cluster_delta``) reads only
-        ``file_path`` / ``old_path``, so the absent hunks/patch text are fine.
+        the result.
         """
         files = (
             [FileChange(status_code="A", file_path=p) for p in added]
@@ -302,26 +146,3 @@ class ChangeSet:
             + [FileChange(status_code="D", file_path=p) for p in deleted]
         )
         return cls(files=files)
-
-
-# ---------------------------------------------------------------------------
-# Method-range helpers (used by FileChange.classify_method_statuses)
-# ---------------------------------------------------------------------------
-def _overlaps(method: MethodEntry, ranges: list[tuple[int, int]]) -> bool:
-    for start, end in ranges:
-        if method.start_line <= end and method.end_line >= start:
-            return True
-    return False
-
-
-def _fully_inside(method: MethodEntry, ranges: list[tuple[int, int]]) -> bool:
-    if not ranges:
-        return False
-    covered = 0
-    method_len = method.end_line - method.start_line + 1
-    for start, end in ranges:
-        overlap_start = max(method.start_line, start)
-        overlap_end = min(method.end_line, end)
-        if overlap_start <= overlap_end:
-            covered += overlap_end - overlap_start + 1
-    return covered >= method_len

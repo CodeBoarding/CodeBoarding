@@ -76,6 +76,8 @@ def _normalize_parent(name: str) -> str:
 class RustAdapter(LanguageAdapter):
     """Static-analysis adapter for Rust projects backed by rust-analyzer."""
 
+    VERSION = 1
+
     @property
     def language(self) -> str:
         return "Rust"

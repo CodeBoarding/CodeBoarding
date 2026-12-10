@@ -453,6 +453,7 @@ class TestProgressSaves(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output_dir:
             generator = DiagramGenerator.__new__(DiagramGenerator)
             generator.static_analysis = StaticAnalysisResults()
+            generator.built_with = None
             generator.static_analysis.add_cfg(Language.PYTHON, graph)
             generator.clustering_hierarchy = None
             generator.tree_spec = None

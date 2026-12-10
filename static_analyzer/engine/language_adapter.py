@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import ClassVar
 
 from infra.repo_utils.ignore import RepoIgnoreManager
 from static_analyzer.config import LANGUAGE_EXTENSIONS, Language, NodeType
@@ -26,6 +27,10 @@ logger = logging.getLogger(__name__)
 
 class LanguageAdapter(ABC):
     """Strategy interface for language-specific behavior."""
+
+    VERSION: ClassVar[int]
+    """What this language's static analysis makes of the same source: bump it with a change to the adapter or its
+    language's scanners that can alter the results. A warm start then rebuilds this language alone."""
 
     @property
     @abstractmethod

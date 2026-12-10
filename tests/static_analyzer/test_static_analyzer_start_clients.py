@@ -278,7 +278,8 @@ class TestStartClientsGracefulDegradation:
         analyzer._engine_clients = [(python, python_client), (rust, client)]
         analyzer._server_slots = slots
         analyzer._clients_started = True
-        analyzer.changed_files = set()
+        # Both files changed, so the warm start has a question for each server: an unchanged config starts none.
+        analyzer.changed_files = {python.source_files[0], rust.source_files[0]}
         with (
             patch.object(client, "shutdown"),
             patch.object(
@@ -290,7 +291,9 @@ class TestStartClientsGracefulDegradation:
             patch.object(
                 analyzer, "_run_full_analysis", side_effect=lambda cfg, _: analyses[cfg.adapter.language]
             ) as full,
-            patch("static_analyzer.StaticAnalysisCache.load_with_sha", return_value=(baseline, "baseline")),
+            patch("static_analyzer.StaticAnalysisCache.load", return_value=(baseline, "baseline", {})),
+            # Every language's static key is the one the pkl recorded, which records none here.
+            patch("static_analyzer.static_key", return_value=None),
             patch("static_analyzer.update_cfg_for_changed_files", side_effect=lambda cached, *_: cached) as update,
         ):
             results = analyzer.analyze(cache_dir=tmp_path, skip_cache=not warm_start)

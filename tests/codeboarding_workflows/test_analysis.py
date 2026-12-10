@@ -10,9 +10,9 @@ from codeboarding_workflows.analysis import (
     BaselineUnavailableError,
     run_full,
     run_incremental,
-    run_incremental_workflow,
     run_partial,
 )
+from agents import LLM_VERSION
 from agents.agent_responses import (
     AnalysisInsights,
     Component,
@@ -22,14 +22,18 @@ from agents.agent_responses import (
     SourceCodeReference,
 )
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
+from agents.llm_config import get_current_agent_model_ref
 from agents.scope_ids import ROOT_SCOPE_ID
+from diagram_analysis.analysis_json import OUTPUT_VERSION
 from diagram_analysis.diagram_generator import DiagramGenerator
 from diagram_analysis.io_utils import load_full_analysis
 from static_analyzer.clustering.names.spec import ComponentRule, ScopeSpec, TreeSpec
 from diagram_analysis.exceptions import ScopeSemanticsError
 from diagram_analysis.run_context import RunContext, RunPaths
-from infra.repo_utils.change_detector import ChangeSet
+from infra.repo_utils.change_detector import ChangeSet, FileChange
 from infra.analysis_format import ANALYSIS_FORMAT_VERSION
+from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG
+from static_analyzer.clustering import GROUPING_VERSION
 
 LEGACY_ANALYSIS = Path(__file__).parents[1] / "fixtures" / "legacy_analysis.json"
 
@@ -38,11 +42,20 @@ LEGACY_ANALYSIS = Path(__file__).parents[1] / "fixtures" / "legacy_analysis.json
 def patched(tmp_path: Path):
     """Patch the collaborators of ``run_incremental`` and yield their mocks.
 
-    Detection is git-free via ``detect_changes_from_fingerprint``. The warm-start
-    source_sha is computed inside the generator (prepare_analysis), not here.
+    Detection is git-free via ``detect_changes_from_fingerprint``; one file changed since a baseline this build
+    made, beside its static cache. The warm-start source_sha is computed inside the generator, not here.
     """
+    built_with = {
+        "static_tag": STATIC_ANALYSIS_TAG,
+        "static_keys": {},
+        "grouping_version": GROUPING_VERSION,
+        "llm_version": LLM_VERSION,
+        "model": get_current_agent_model_ref(),
+        "output_version": OUTPUT_VERSION,
+    }
     with ExitStack() as stack:
         gen_cls = stack.enter_context(patch("codeboarding_workflows.analysis.DiagramGenerator"))
+        stack.enter_context(patch("codeboarding_workflows.analysis.StaticAnalysisCache"))
         baseline = stack.enter_context(
             patch(
                 "codeboarding_workflows.analysis.load_full_analysis",
@@ -52,13 +65,18 @@ def patched(tmp_path: Path):
         detect = stack.enter_context(
             patch(
                 "codeboarding_workflows.analysis.detect_changes_from_fingerprint",
-                return_value=ChangeSet(files=[]),
+                return_value=ChangeSet(files=[FileChange("M", "a.py")]),
             )
         )
         stack.enter_context(
             patch(
                 "codeboarding_workflows.analysis.load_analysis_metadata",
-                return_value={"depth_level": 1, "depth_cap": 1, "format_version": ANALYSIS_FORMAT_VERSION},
+                return_value={
+                    "depth_level": 1,
+                    "depth_cap": 1,
+                    "format_version": ANALYSIS_FORMAT_VERSION,
+                    "built_with": built_with,
+                },
             )
         )
         yield gen_cls, baseline, detect
@@ -78,21 +96,6 @@ def test_run_incremental_detects_changes_git_free(tmp_path: Path, patched) -> No
     _invoke(tmp_path)
 
     detect.assert_called_once_with(tmp_path, tmp_path / "out")
-
-
-def test_run_incremental_refuses_another_engines_baseline_before_starting_anything(tmp_path: Path, patched) -> None:
-    """Why: the IDE prompts on ``BaselineUnavailableError``; a full run there would spend the user's own credits."""
-    gen_cls, _workflow, detect = patched
-    output_dir = tmp_path / "out"
-    output_dir.mkdir()
-    (output_dir / "static_analysis.pkl").write_bytes(b"not-a-real-pickle")
-    (output_dir / "static_analysis.sha").write_text("v1\ndeadbeef\n")
-
-    with pytest.raises(BaselineUnavailableError, match="different engine version"):
-        _invoke(tmp_path)
-
-    gen_cls.assert_not_called()
-    detect.assert_not_called()
 
 
 def test_run_incremental_threads_changeset_to_generator(tmp_path: Path, patched) -> None:
@@ -170,25 +173,6 @@ def test_run_incremental_refuses_a_baseline_whose_body_is_unreadable(tmp_path: P
     gen_cls.return_value.generate_analysis.assert_not_called()
 
 
-def test_run_incremental_workflow_runs_in_full_over_a_baseline_whose_body_is_unreadable(tmp_path: Path) -> None:
-    (tmp_path / "analysis.json").write_text(json.dumps({"metadata": {"format_version": ANALYSIS_FORMAT_VERSION}}))
-    generator = MagicMock(output_dir=tmp_path)
-
-    run_incremental_workflow(generator)
-
-    generator.generate_analysis.assert_called_once_with()
-
-
-def test_run_incremental_workflow_runs_in_full_over_a_baseline_in_an_older_format(tmp_path: Path) -> None:
-    shutil.copy(LEGACY_ANALYSIS, tmp_path / "analysis.json")
-    generator = MagicMock(output_dir=tmp_path)
-
-    run_incremental_workflow(generator)
-
-    generator.generate_analysis.assert_called_once_with()
-    generator.generate_analysis_incremental.assert_not_called()
-
-
 def saved_tree() -> tuple[AnalysisInsights, dict[str, AnalysisInsights]]:
     """Parent '1' with leaves '1.1' and '1.2', leaf '2', and one edge inside '1' and one across the top."""
     spans = {"a.f": ("a.py", 1), "a.g": ("a.py", 3), "b.h": ("b.py", 1)}
@@ -263,6 +247,7 @@ def saving_generator(**kwargs) -> DiagramGenerator:
     generator.repo_name = kwargs["repo_name"]
     generator.depth_cap = kwargs["depth_cap"]
     generator.static_analysis = None
+    generator.built_with = None
     generator.clustering_hierarchy = None
     generator._baseline_global_relations = None
     generator._scopes_unnamed = generator._scopes_enriched = 0
@@ -323,12 +308,13 @@ def test_run_full_restores_the_previous_analysis_when_it_fails(tmp_path: Path) -
     assert analysis_path.read_text(encoding="utf-8") == "previous"
 
 
-def test_run_incremental_workflow_removes_an_analysis_the_failed_run_created(tmp_path: Path) -> None:
-    analysis_path = tmp_path / "analysis.json"
-    generator = MagicMock(output_dir=tmp_path)
-    generator.generate_analysis.side_effect = _fail_after_a_progress_save(analysis_path)
+def test_run_incremental_removes_an_analysis_the_failed_run_created(tmp_path: Path, patched) -> None:
+    gen_cls, _baseline, _detect = patched
+    analysis_path = tmp_path / "out" / "analysis.json"
+    analysis_path.parent.mkdir()
+    gen_cls.return_value.generate_analysis.side_effect = _fail_after_a_progress_save(analysis_path)
 
     with pytest.raises(ScopeSemanticsError):
-        run_incremental_workflow(generator)
+        _invoke(tmp_path)
 
     assert not analysis_path.exists()

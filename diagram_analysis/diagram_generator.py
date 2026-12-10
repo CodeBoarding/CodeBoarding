@@ -30,7 +30,8 @@ from diagram_analysis.incremental_update import (
 )
 from agents.incremental_results import RecursiveScopeUpdateResult
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
-from agents.llm_config import initialize_agent_llm
+from agents import LLM_VERSION
+from agents.llm_config import get_current_agent_model_ref, initialize_agent_llm
 from agents.llm_errors import LLMAuthError, LLMQuotaError, is_quota_exhausted, llm_failure_properties
 from agents.relation_edges import (
     index_relation_endpoints,
@@ -43,6 +44,8 @@ from infra.constants import ROOT_DOCUMENT_NAMES
 from agents.scope_analysis_agent import ScopeAnalysisAgent
 from agents.content_hash import SourceCache, hash_repo_source_files, tree_hash_from_file_hashes
 from diagram_analysis.analysis_json import (
+    OUTPUT_VERSION,
+    BuiltWith,
     FileCoverageReport,
     FileCoverageSummary,
     NotAnalyzedFile,
@@ -70,7 +73,7 @@ from infra.monitoring.paths import get_monitoring_run_dir
 from infra.repo_utils.change_detector import ChangeSet
 from infra.repo_utils.ignore import RepoIgnoreManager
 from static_analyzer import StaticAnalysisFatalError, StaticAnalyzer, get_static_analysis
-from static_analyzer.analysis_cache import StaticAnalysisCache
+from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache, static_keys
 from static_analyzer.analysis_result import StaticAnalysisResults
 from diagram_analysis.reference_resolver import StaticReferenceResolver
 from diagram_analysis.cluster_relations import (
@@ -79,6 +82,7 @@ from diagram_analysis.cluster_relations import (
     is_self_or_descendant,
 )
 from static_analyzer.clustering import (
+    GROUPING_VERSION,
     ClusterGroup,
     ClusterScopeResult,
 )
@@ -631,8 +635,8 @@ class DiagramGenerator:
         # necessarily a body-hash change), so its relations may legitimately relabel — the
         # save-time global rebuild must treat it as changed.
         self._baseline_member_keys: dict[str, frozenset[tuple[str, str]]] = {}
-        # Whole-tree content hash, stamped into the pkl's sibling .sha file as the
-        # diff base for the next warm-start (NOT a cache gate). ``prepare_analysis``
+        # Whole-tree content hash, stamped into the pkl's sibling .sha file to name
+        # the source state it reflects (NOT a cache gate). ``prepare_analysis``
         # fills it from the live tree when unset; ``None`` is a tag-less save.
         self.source_sha: str | None = None
         # Whole-tree ``{posix_path: sha16}`` fingerprint, computed once per run and
@@ -642,6 +646,8 @@ class DiagramGenerator:
         self._static_analyzer = static_analyzer
 
         self.static_analysis: StaticAnalysisResults | None = None  # Cache static analysis for reuse
+        # What each stage of this run is built with, recorded with every save; set with the static analysis.
+        self.built_with: BuiltWith | None = None
         self.clustering_hierarchy: ClusterScopeResult | None = None
         # The tree specification the components are drawn from: drafted by a full analysis,
         # read back by every run that builds on one, persisted with every save.
@@ -700,6 +706,19 @@ class DiagramGenerator:
             static_analysis = self._get_static_with_new_analyzer()
 
         self.static_analysis = static_analysis
+        self.built_with = BuiltWith(
+            static_tag=STATIC_ANALYSIS_TAG,
+            static_keys=static_keys(static_analysis),
+            grouping_version=GROUPING_VERSION,
+            llm_version=LLM_VERSION,
+            model=get_current_agent_model_ref(),
+            output_version=OUTPUT_VERSION,
+        )
+        if not incremental and target_component is None and not static_analysis.present_languages():
+            scanned = ProjectScanner(self.repo_location).scan()
+            raise StaticAnalysisFatalError(_empty_analysis_message(self.repo_name, scanned))
+        # Why now: a run that fails in a later stage keeps it, so the retry re-analyses only the files that moved.
+        self._persist_static_analysis_artifact()
         depth = hierarchy_depth if hierarchy_depth is not None else self.depth_cap
         if incremental:
             root_analysis = persisted_scopes.get(ROOT_SCOPE_ID)
@@ -711,9 +730,6 @@ class DiagramGenerator:
             self.tree_spec = self._stored_tree_spec()
             self._incremental_preparation = self._prepare_incremental_clustering(root_analysis, sub_analyses, depth)
         elif target_component is None:
-            if not static_analysis.present_languages():
-                scanned = ProjectScanner(self.repo_location).scan()
-                raise StaticAnalysisFatalError(_empty_analysis_message(self.repo_name, scanned))
             carry = "none" if self.force_full_analysis else self.carry
             previous_scopes, previous_spec = self._previous_analysis() if carry != "none" else ({}, None)
             service = ClusteringService(self.repo_location)
@@ -1279,6 +1295,7 @@ class DiagramGenerator:
             persisted,
             self.repo_location,
             self.output_dir,
+            self.changes.added_files if self.changes is not None else (),
         )
         self.tree_spec = service.spec
         return _IncrementalPreparation(
@@ -1419,12 +1436,9 @@ class DiagramGenerator:
     def _changed_files_for_static_analysis(self) -> set[Path] | None:
         """Absolute changed-file paths from the incremental ChangeSet, or None.
 
-        Incremental analysis always carries a git-free ``ChangeSet`` (the
-        fingerprint diff). We hand those files to the static-analysis warm-start
-        so it re-LSPs exactly them without shelling out to git. None means "no
-        ChangeSet" (a full run) and leaves the warm-start to its own git scoping;
-        an empty set means "incremental, nothing changed" and correctly re-LSPs
-        zero files instead of falling back to a full re-LSP via git.
+        Incremental analysis always carries a ``ChangeSet`` (the fingerprint diff),
+        handed to the static-analysis warm-start on top of the changes its own
+        recorded hashes show. None means "no ChangeSet" (a full run).
         """
         if self.changes is None:
             return None
@@ -1445,6 +1459,7 @@ class DiagramGenerator:
             skip_cache=skip_cache,
             source_sha=self.source_sha,
             cache_dir=self.output_dir,
+            source_file_hashes=self._source_tree_fingerprint_map(),
         )
         result.diagnostics = self._static_analyzer.collected_diagnostics
         return result
@@ -1463,12 +1478,12 @@ class DiagramGenerator:
             source_sha=self.source_sha,
             cache_dir=self.output_dir,
             changed_files=self._changed_files_for_static_analysis(),
+            source_file_hashes=self._source_tree_fingerprint_map(),
         )
 
     def _persist_static_analysis_artifact(self) -> None:
-        """Persist the static-analysis artifact."""
-        if self.static_analysis is None:
-            return
+        """Save the static analysis as ``static_analysis.pkl`` with its source-state tag."""
+        assert self.static_analysis is not None
         if self.source_sha is None:
             raise RuntimeError("Cannot persist static analysis without a source SHA")
         StaticAnalysisCache(self.output_dir, self.repo_location).save(self.static_analysis, source_sha=self.source_sha)
@@ -1644,6 +1659,7 @@ class DiagramGenerator:
                 sub_expandable_ids=sub_expandable_ids,
                 depth_cap=self.depth_cap,
                 tree_spec=self._tree_spec_dict(),
+                built_with=self.built_with,
             )
         finally:
             for scope, scope_relations in zip(scopes, relations):
@@ -1740,9 +1756,8 @@ class DiagramGenerator:
 
         ``finalize_for_save`` then ``save_analysis`` (stamped with the current
         ``source_tree_hash`` and file-coverage summary). ``persist_side_artifacts``
-        writes ``file_coverage.json``, the static-analysis cache, and
-        ``fingerprint.json``. The partial flow leaves source-state sidecars
-        unchanged and persists its updated lineage after this save.
+        writes ``file_coverage.json`` and ``fingerprint.json``; the partial flow
+        leaves them unchanged. The static-analysis cache was saved when it was built.
         """
         self.finalize_for_save(root_analysis, sub_analyses)
         if self._scopes_unnamed:
@@ -1774,10 +1789,10 @@ class DiagramGenerator:
             sub_expandable_ids=sub_expandable_ids,
             depth_cap=self.depth_cap,
             tree_spec=self._tree_spec_dict(),
+            built_with=self.built_with,
         ).resolve()
         if persist_side_artifacts:
             self._write_file_coverage()
-            self._persist_static_analysis_artifact()
             # Whole-tree sidecar (not the component-only files block) so the next
             # incremental diffs the same set source_tree_hash covers.
             write_fingerprint(Path(self.output_dir), self._source_tree_fingerprint_map())
@@ -1929,8 +1944,15 @@ class DiagramGenerator:
                 apply_result.new_component_ids -= removed_ids
             _drop_removed_subtree_analyses(sub_analyses, apply_result.removed_ids | removed_ids)
 
+            # A deeper cap than the baseline's opens the components that cap left as leaves.
+            stored_depth = int((load_analysis_metadata(Path(self.output_dir)) or {}).get("depth_cap", self.depth_cap))
+            opened_ids = {
+                scope_id
+                for scope_id in hierarchy.preclustered_scopes
+                if scope_id not in sub_analyses and _component_depth(scope_id) >= stored_depth
+            }
             created_components = _collect_components_by_id(
-                apply_result.new_component_ids,
+                apply_result.new_component_ids | opened_ids,
                 root_analysis,
                 sub_analyses,
             )

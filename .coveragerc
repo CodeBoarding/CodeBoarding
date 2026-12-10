@@ -12,7 +12,6 @@ omit =
     health_main.py
     local_app.py
     main.py
-    github_action.py
     # Debug/demo scripts
     diagram_analysis/diagram_generator.py
 

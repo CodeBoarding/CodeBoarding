@@ -1,18 +1,16 @@
-"""Static-analysis cache: SHA-tagged pkl persistence + in-memory CFG update helpers.
+"""Static-analysis cache: tagged pkl persistence + in-memory CFG update helpers.
 
 Two layers, both backing the warm-start incremental flow:
 
 * :class:`StaticAnalysisCache` — the on-disk pickle of a prior
-  ``StaticAnalysisResults``, paired with a SHA tag file (``static_analysis.sha``)
-  that records the source state the pkl reflects. The tag is a *diff base*
-  for the next run, not an exact-match gate.
+  ``StaticAnalysisResults``, paired with a tag file (``static_analysis.sha``)
+  that records the engine and language versions it was built with and the source
+  state it reflects. The warm start does not gate on the source state: it diffs
+  the per-file hashes the pkl itself records.
 * :func:`invalidate_files` / :func:`merge_results` — pure in-memory operations
   used by ``update_cfg_for_changed_files``: drop every node/edge/reference
   from a changed file, re-LSP just those files, and merge the fresh state
   back into the kept-from-cache state.
-
-``copy_cache_files`` is the wrapper-side promotion primitive: an opaque
-atomic copy of the pkl + sha pair between two artifact directories.
 """
 
 from __future__ import annotations
@@ -21,7 +19,6 @@ import copy
 import logging
 import os
 import pickle
-import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -31,8 +28,10 @@ from filelock import FileLock
 
 from infra.constants import STATIC_ANALYSIS_PKL, STATIC_ANALYSIS_SHA
 from infra.repo_utils.path_utils import to_absolute_path, to_relative_path
+from infra.tool_registry import TOOL_REGISTRY, current_tool, tool_fingerprint
 from static_analyzer.analysis_result import AnalysisData, InvalidatedAnalysis, InvalidatedEdge, StaticAnalysisResults
 from static_analyzer.cfg import CallGraph, EdgeKind, ReferenceEdge
+from static_analyzer.engine.adapters import ADAPTER_REGISTRY
 from static_analyzer.lsp_client.diagnostics import FileDiagnosticsMap
 
 logger = logging.getLogger(__name__)
@@ -42,57 +41,39 @@ logger = logging.getLogger(__name__)
 # ``analysis.json``), not under ``cache/`` — losing them costs a full LSP
 # re-index, so they're not safe to wipe with the rest of the cache.
 STATIC_ANALYSIS_LOCK = "static_analysis.lock"
-# Legacy location ``StaticAnalysisCache`` wrote to before the run-artifact
-# split. Kept for one-time read fallback so CLI users transition smoothly.
-_LEGACY_PKL_NAME = "static_analysis_results.pkl"
-_LEGACY_CACHE_SUBDIR = "cache"
-# Tag file format prefix; bump when the on-disk pickle layout changes, and when the engine
-# starts producing a materially different graph from the same source. The freshness gate is
-# the source SHA, so without a bump an unchanged tree keeps serving the graph the previous
-# engine built and an upgrade never reaches the user.
-# v2: StaticAnalysisResults switched from dict-of-dicts to LanguageResults
-# dataclass storage.
-# v3: MethodClusterPaths moved to static_analyzer.clustering, then CallGraph and the edge
-# types to static_analyzer.cfg, and reference edges became ReferenceEdge objects.
-# v4: ClusterCache records complete structural and unclustered lineage per hierarchy scope.
-# v5: every TypeScript/JavaScript graph changes. The language id follows the file, so a
-# .tsx is no longer parsed as type assertions; one engine owns the family, so the degraded
-# second bucket is gone; calls are credited to the enclosing declaration; and a call in a
-# declaration's body or initialiser counts as an edge.
-# v6: C#/Java qualified names change. For Java the Maven/Gradle source root no longer
-# prefixes a name and the file stem is gone, so a top-level type is no longer doubled and
-# its members can reach it; for C# a file declaring more than one top-level type keeps the
-# stem as a segment, so a sibling is no longer named as a member of the type the file is
-# named after.
-# v7: the pickle no longer carries cluster lineage; components come from the tree
-# specification in analysis.json, replayed over the graph.
-# v8: a C# file compiled into several projects has symbols and callers, and a
-# nested solution's files are named by its own engine only.
-# v9: a call into a project of another solution root is an edge.
-# v10: every name is spelled from the repository root; C# keeps ``src`` and Java its source root.
-# v11: every language builds its call edges from definitions at the call site.
-# v12: a large TypeScript monorepo runs one server per tsconfig project, so a graph one out-of-memory
-# server left without edges is rebuilt; bases, implementations and edge-only declarations link across engines.
-# v13: a TypeScript call into a sibling workspace package resolves to its sources without an install or build.
-# v14: handlers, runtime type tests, and variant patterns contribute dependencies without invoking their targets.
-# v15: C++ compiler identities unify declarations and definitions; nodes retain declared names and owners.
-# v16: compiler-identity metadata is explicit; other languages retain their existing name resolution.
-# v17: Dart accessors and tear-offs contribute edges; incremental package dependencies follow the live graph.
-# v18: named TypeScript and JavaScript arrows are function nodes; cached nodes preserve the resolver kind.
-# v19: a class hierarchy records a base that only a lookup resolved, so an incremental merge can rebuild
-#      its reverse links without the base's file; caches written before it may name a stale child.
-# v20: a C# call on the running object reaches only the overrides at or below its own class; a ``new``
-#      member is no override; overrides below a generic base are found.
+# The shared static-analysis version: the pickle layout and the engine every language runs on. Bump it when either
+# changes what the pkl holds for the same source, with a line saying what changed; a change in one language bumps
+# that adapter's ``VERSION`` instead. ``test_tag_version_guard`` fails until one of them moves with the code.
 # Older pickles are treated as cache misses and re-run.
-_TAG_VERSION = "v20"
+# v21: the pkl records each file's content hash and the tag each language's server and adapter version.
+STATIC_ANALYSIS_TAG = "v21"
+
+
+def static_key(config_key: str) -> str:
+    """What one language's static analysis is built with, by its ``lsp_servers`` key: ``<server>+<adapter VERSION>``.
+
+    The server is what this build installs (``tool_fingerprint``), so it is known before anything is installed;
+    a language whose server CodeBoarding does not install has an empty one. JavaScript and TypeScript share a key,
+    as they share a results bucket.
+    """
+    versions = {cls().config_key: cls.VERSION for cls in ADAPTER_REGISTRY.values()}
+    dep = next((dep for dep in TOOL_REGISTRY if dep.key == config_key), None)
+    server = tool_fingerprint(current_tool(dep)) if dep is not None else ""
+    return f"{server}+{versions.get(config_key)}"
+
+
+def static_keys(results: StaticAnalysisResults) -> dict[str, str]:
+    """The static key of every language *results* holds, by ``lsp_servers`` key."""
+    adapters = (cls() for cls in ADAPTER_REGISTRY.values())
+    return {key: static_key(key) for key in {a.config_key for a in adapters if a.results_language in results.results}}
 
 
 class StaticAnalysisCache:
     """Reader/writer for the persistent static-analysis run artifact.
 
     Owns ``static_analysis.pkl`` (the relativised ``StaticAnalysisResults``
-    pickle) and ``static_analysis.sha`` (a tag file recording the source
-    SHA the pickle reflects). The artifact dir is the same directory that
+    pickle) and ``static_analysis.sha`` (a tag file recording what the
+    pickle was built with and the source SHA it reflects). The artifact dir is the same directory that
     holds ``analysis.json``; it is *not* the wipeable ``cache/`` dir.
     """
 
@@ -142,129 +123,46 @@ class StaticAnalysisCache:
     def lock_path(self) -> Path:
         return self.artifact_dir / STATIC_ANALYSIS_LOCK
 
-    def from_another_engine(self) -> bool:
-        """Whether a pkl is on disk whose tag names a version this build does not produce."""
-        return self.pkl_path.exists() and self._tag_version_is_stale()
+    def load(self) -> tuple[StaticAnalysisResults, str, dict[str, str]] | None:
+        """The pkl with its source SHA and the static keys it was built with.
 
-    def read_tag_sha(self) -> str | None:
-        """Return the source SHA the pkl was saved at, or None if absent/unparsable.
-
-        Format on disk: ``<version>\\n<sha>\\n``. Unknown versions return
-        ``None`` so callers treat them as a cache miss without unpickling.
-
-        Role: the SHA is a **diff base**, not an exact-match gate. The
-        warm-start flow loads the pkl regardless of the tag value, then asks
-        ``git diff <tag_sha>..HEAD`` for the file list to re-LSP. Pure
-        all-or-nothing callers can still use ``get(expected_sha=...)``.
-        """
-        if not self.sha_path.exists():
-            return None
-        with FileLock(self.lock_path, timeout=30):
-            return self._read_tag_sha_unlocked()
-
-    def _read_tag_sha_unlocked(self) -> str | None:
-        try:
-            text = self.sha_path.read_text(encoding="utf-8").strip()
-        except (OSError, FileNotFoundError):
-            return None
-        lines = [line.strip() for line in text.splitlines() if line.strip()]
-        if len(lines) < 2:
-            return None
-        version, sha = lines[0], lines[-1]
-        if version != _TAG_VERSION:
-            logger.info(f"Static analysis tag has unknown version {version!r}; treating as cache miss")
-            return None
-        return sha
-
-    def _legacy_pkl_path(self) -> Path:
-        return self.artifact_dir / _LEGACY_CACHE_SUBDIR / _LEGACY_PKL_NAME
-
-    def load_with_sha(self) -> tuple[StaticAnalysisResults, str] | None:
-        """Load the pkl and its tag SHA together; returns ``None`` if either is absent.
-
-        Used by the warm-start flow: the SHA is needed as a git diff base
-        (see ``read_tag_sha``) so the caller can compute "what changed since
-        this pkl was saved" and bring the cached CFG up to date in memory.
-
-        Differs from ``get(expected_sha=...)``: this never gates on the SHA,
-        it just hands it back along with the loaded results.
+        ``None`` when either file is absent or unreadable, or the tag names another ``STATIC_ANALYSIS_TAG``. The tag
+        is ``<STATIC_ANALYSIS_TAG>\\n``, then a ``<lsp_servers key>=<static key>\\n`` line per language (see
+        ``static_keys``), then ``<sha>\\n``.
         """
         if not self.artifact_dir.exists():
             return None
         with FileLock(self.lock_path, timeout=30):
-            cached_sha = self._read_tag_sha_unlocked()
-            if cached_sha is None:
+            try:
+                lines = [
+                    line.strip() for line in self.sha_path.read_text(encoding="utf-8").splitlines() if line.strip()
+                ]
+            except OSError:
                 return None
-            results = self._get_unlocked()
-            if results is None:
+            if len(lines) < 2 or lines[0] != STATIC_ANALYSIS_TAG:
+                logger.info(f"Static analysis tag {lines[:1]} is not {STATIC_ANALYSIS_TAG}; treating as cache miss")
                 return None
-            return results, cached_sha
-
-    def get(self, expected_sha: str | None = None) -> StaticAnalysisResults | None:
-        """Load the cached results, or None if absent/invalid/SHA-mismatched.
-
-        When ``expected_sha`` is provided, the tag file is read first and
-        the pickle is only unpickled if the SHA matches — protects against
-        stale-cache hits when the source has drifted. When ``expected_sha``
-        is None, any tag (or no tag at all) is accepted; legacy pickles
-        from the previous on-disk layout are also picked up here.
-        """
-        if not self.artifact_dir.exists():
-            return None
-        with FileLock(self.lock_path, timeout=30):
-            return self._get_unlocked(expected_sha=expected_sha)
-
-    def _get_unlocked(self, expected_sha: str | None = None) -> StaticAnalysisResults | None:
-        if expected_sha is not None:
-            cached_sha = self._read_tag_sha_unlocked()
-            if cached_sha is None:
+            try:
+                with open(self.pkl_path, "rb") as f:
+                    result = self._absolutize(pickle.load(f))
+            except Exception as e:
+                logger.warning(f"Failed to load static analysis cache: {e}")
                 return None
-            if cached_sha != expected_sha:
-                logger.info(
-                    "Static analysis cache SHA mismatch (cached=%s, expected=%s); skipping",
-                    cached_sha,
-                    expected_sha,
-                )
-                return None
-        elif self._tag_version_is_stale():
-            # No SHA gate still means no stale engine: a tag that exists and disagrees rejects,
-            # while the untagged legacy artifact below is still read.
-            return None
-
-        target = self.pkl_path
-        if not target.exists():
-            legacy = self._legacy_pkl_path()
-            if expected_sha is None and legacy.exists():
-                logger.info(
-                    "Reading legacy static analysis cache from %s; "
-                    "next save will write to the new artifact location.",
-                    legacy,
-                )
-                target = legacy
-            else:
-                return None
-
-        try:
-            with open(target, "rb") as f:
-                result = pickle.load(f)
-            result = self._absolutize(result)
-            logger.info(f"Loaded static analysis from cache: {target}")
-            return result
-        except Exception as e:
-            logger.warning(f"Failed to load static analysis cache: {e}")
-            return None
+        logger.info(f"Loaded static analysis from cache: {self.pkl_path}")
+        keys = {key: value for key, _, value in (line.partition("=") for line in lines[1:-1])}
+        return result, lines[-1], keys
 
     def save(self, result: StaticAnalysisResults, source_sha: str) -> None:
-        """Save the result with repo-relative paths and a sibling SHA tag.
+        """Save the result with repo-relative paths and a sibling tag.
 
         ``source_sha`` is the canonical identifier of the source state this
-        pickle reflects (e.g. a git tree SHA over HEAD + dirty overlay).
-        Stored in the sibling ``static_analysis.sha`` tag so future loads can
-        SHA-gate before paying the unpickle cost.
+        pickle reflects (e.g. a git tree SHA over HEAD + dirty overlay). The tag
+        records it with the static keys of the languages the result holds.
         """
         if not source_sha:
             raise ValueError("source_sha must be non-empty")
         self.artifact_dir.mkdir(parents=True, exist_ok=True)
+        keys = "".join(f"{key}={value}\n" for key, value in sorted(static_keys(result).items()))
 
         with FileLock(self.lock_path, timeout=30):
             portable = self._relativize(result)
@@ -287,8 +185,8 @@ class StaticAnalysisCache:
                 return
 
             # Write the sibling tag last so a partially-written pkl never gets a
-            # SHA stamp; readers that miss the tag treat it as no-cache.
-            tag_text = f"{_TAG_VERSION}\n{source_sha}\n"
+            # stamp; readers that miss the tag treat it as no-cache.
+            tag_text = f"{STATIC_ANALYSIS_TAG}\n{keys}{source_sha}\n"
             tag_fd, tag_tmp = tempfile.mkstemp(dir=self.artifact_dir, suffix=".sha.tmp")
             try:
                 with open(tag_fd, "w", encoding="utf-8", newline="\n") as f:
@@ -299,80 +197,8 @@ class StaticAnalysisCache:
             except Exception as e:
                 Path(tag_tmp).unlink(missing_ok=True)
                 # Drop any old tag rather than pair it with the new pkl.
-                try:
-                    self.sha_path.unlink()
-                except (OSError, FileNotFoundError):
-                    pass
-                logger.warning(f"Failed to write SHA tag, dropped stale tag to avoid mismatch: {e}")
-
-    def _tag_version_is_stale(self) -> bool:
-        """Whether a tag file exists and names a version this build does not produce."""
-        try:
-            text = self.sha_path.read_text(encoding="utf-8").strip()
-        except (OSError, FileNotFoundError):
-            return False
-        lines = [line.strip() for line in text.splitlines() if line.strip()]
-        return bool(lines) and lines[0] != _TAG_VERSION
-
-
-def copy_cache_files(src_dir: Path, dest_dir: Path) -> bool:
-    """Copy the static-analysis pkl + sha pair from *src_dir* to *dest_dir*.
-
-    Treats the cache as an opaque file pair (no unpickle, no relativization).
-    Both files must exist in *src_dir*; a partial source is a no-op. Source
-    and destination locks keep readers from seeing a mixed pkl/tag generation.
-    Returns True iff both files were installed.
-    """
-    src_pkl = src_dir / STATIC_ANALYSIS_PKL
-    src_sha = src_dir / STATIC_ANALYSIS_SHA
-    if not src_dir.exists():
-        return False
-
-    dest_pkl = dest_dir / STATIC_ANALYSIS_PKL
-    dest_sha = dest_dir / STATIC_ANALYSIS_SHA
-    with FileLock(src_dir / STATIC_ANALYSIS_LOCK, timeout=30):
-        if not src_pkl.exists() or not src_sha.exists():
-            if src_pkl.exists() != src_sha.exists():
-                logger.warning(
-                    "Source dir %s has %s without its sibling; refusing to copy partial cache",
-                    src_dir,
-                    STATIC_ANALYSIS_PKL if src_pkl.exists() else STATIC_ANALYSIS_SHA,
-                )
-            return False
-
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        with FileLock(dest_dir / STATIC_ANALYSIS_LOCK, timeout=30):
-            try:
-                _atomic_copy(src_pkl, dest_pkl)
-            except OSError as e:
-                logger.warning("Failed to copy %s into %s: %s", STATIC_ANALYSIS_PKL, dest_dir, e)
-                return False
-            try:
-                _atomic_copy(src_sha, dest_sha)
-            except OSError as e:
-                logger.warning("Failed to copy %s into %s: %s", STATIC_ANALYSIS_SHA, dest_dir, e)
-                dest_pkl.unlink(missing_ok=True)
-                dest_sha.unlink(missing_ok=True)
-                return False
-            return True
-
-
-def _atomic_copy(src: Path, dest: Path) -> None:
-    """Copy *src* into place at *dest* via tmp+rename so readers see all-or-nothing."""
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", dir=dest.parent)
-    tmp_path = Path(tmp_name)
-    os.close(fd)
-    try:
-        shutil.copy2(src, tmp_path)
-        # fsync the freshly-copied bytes before the rename commits, so a crash
-        # between rename and writeback can't leave the directory entry pointing
-        # at a not-yet-durable inode.
-        with open(tmp_path, "rb") as f:
-            os.fsync(f.fileno())
-        tmp_path.replace(dest)
-    except Exception:
-        tmp_path.unlink(missing_ok=True)
-        raise
+                self.sha_path.unlink(missing_ok=True)
+                logger.warning(f"Failed to write the tag, dropped the stale one to avoid a mismatch: {e}")
 
 
 def invalidate_files(analysis_result: dict[str, Any], changed_files: set[Path]) -> InvalidatedAnalysis:

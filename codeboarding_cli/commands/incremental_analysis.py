@@ -9,19 +9,30 @@ from agents.llm_errors import LLMAuthError, LLMQuotaError
 from diagram_analysis.exceptions import ScopeSemanticsError
 from codeboarding_cli.bootstrap import bootstrap_environment, resolve_local_run_paths
 from codeboarding_cli.view_instructions import print_view_instructions
-from codeboarding_workflows.analysis import BaselineUnavailableError, EngineChangedError, run_full, run_incremental
+from codeboarding_workflows.analysis import BaselineUnavailableError, update_analysis
 from diagram_analysis import RunContext
-from diagram_analysis.run_mode import RunMode
+from diagram_analysis.run_mode import Reuse, RunMode
 from infra.utils import monitoring_enabled
 
 logger = logging.getLogger(__name__)
 
 
 def add_arguments(subparsers: argparse._SubParsersAction, parents: list[argparse.ArgumentParser]) -> None:
-    subparsers.add_parser(
+    parser = subparsers.add_parser(
         "incremental",
         parents=parents,
         help="Update an existing analysis for what changed since it was generated (no git needed).",
+    )
+    parser.add_argument(
+        "--depth-cap",
+        dest="depth_cap",
+        type=int,
+        default=None,
+        help=(
+            "Bring the analysis to this depth cap and let Core decide everything: with no analysis to update it "
+            "runs a full one, and one built by another version of CodeBoarding is regrouped. Without it the stored "
+            "depth stands and either case asks for a full analysis."
+        ),
     )
 
 
@@ -49,20 +60,10 @@ def run_from_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
 
     run_context = RunContext.resolve(project_name=run_paths.project_name)
     should_monitor = args.enable_monitoring or monitoring_enabled()
-    mode = RunMode.INCREMENTAL
 
     try:
-        analysis_path = run_incremental(run_paths, run_context, monitoring_enabled=should_monitor)
-    except EngineChangedError as exc:
-        # Why: an engine release reaches CI unasked, and nobody is there to answer a prompt.
-        logger.warning("%s Running a full analysis instead.", exc)
-        mode = RunMode.FULL
-        analysis_path = run_full(
-            run_paths,
-            run_context,
-            depth_cap=exc.depth_cap,
-            monitoring_enabled=should_monitor,
-            force_full=True,
+        reuse, analysis_path = update_analysis(
+            run_paths, run_context, depth_cap=args.depth_cap, monitoring_enabled=should_monitor
         )
     except BaselineUnavailableError as exc:
         # Expected: no baseline, or diff failed against the requested base ref.
@@ -75,13 +76,17 @@ def run_from_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         # A full run would fail the same way, so don't ask for one.
         raise
     except Exception as exc:
+        if args.depth_cap is not None:
+            # Core already chose the run, a full one included: asking for another would pay for it twice.
+            raise
         logger.exception("Incremental analysis failed")
         _emit_error(str(exc))
         return
 
     _emit(
         {
-            "mode": mode,
+            "mode": RunMode.FULL if reuse in (Reuse.FULL, Reuse.REGROUPED) else RunMode.INCREMENTAL,
+            "reuse": reuse,
             "requiresFullAnalysis": False,
             "analysis_path": str(analysis_path),
         }

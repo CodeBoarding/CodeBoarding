@@ -130,8 +130,8 @@ def _hosted_run_with_spent_quota(stack: ExitStack, requests: list[httpx.Request]
     "command,analysis",
     [
         (["full"], "full_analysis.run_analysis_pipeline"),
-        # Incremental too: its engine-change recovery is a full run, started after bootstrap.
-        (["incremental"], "incremental_analysis.run_incremental"),
+        # Incremental too: with a depth cap it may regroup or run in full, started after bootstrap.
+        (["incremental"], "incremental_analysis.update_analysis"),
         (["partial", "--component-id", "1"], "partial_analysis.run_analysis_pipeline"),
     ],
 )

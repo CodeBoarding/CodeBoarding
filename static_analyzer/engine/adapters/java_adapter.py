@@ -38,6 +38,7 @@ _SEARCH_INDEX_TIMEOUT_SECONDS = 1800
 
 
 class JavaAdapter(LanguageAdapter):
+    VERSION = 1
 
     def __init__(self) -> None:
         super().__init__()

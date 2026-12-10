@@ -222,8 +222,7 @@ is rejected; there is no compatibility alias.
 Python callers must use `run_full(..., depth_cap=...)`,
 `build_generator(..., depth_cap=...)`, and `DiagramGenerator(..., depth_cap=...)`.
 The generator attribute is `depth_cap` and the exported default is
-`diagram_analysis.DEFAULT_DEPTH_CAP` (3). The GitHub helper uses `DIAGRAM_DEPTH_CAP`
-and rejects `DIAGRAM_DEPTH_LEVEL`. Telemetry reports configured `depth_cap`, not
+`diagram_analysis.DEFAULT_DEPTH_CAP` (3). Telemetry reports configured `depth_cap`, not
 `depth_level`. Readers of analysis results must keep reading `metadata.depth_level`
 for the actual depth. Existing baseline loading behavior is unchanged: prefer
 `metadata.depth_cap`, fall back to legacy `metadata.depth_level`, then use
@@ -235,9 +234,25 @@ for the actual depth. Existing baseline loading behavior is unchanged: prefer
 > `.codeboarding/` only if you want the baseline to travel with the branch (so a teammate or a
 > fresh checkout can run incremental too). With no baseline at all — or one that predates content
 > versioning — `incremental` fails fast with "run a full analysis first" rather than silently
-> doing a full run. Static-analysis caches are versioned but not migrated: after a cache-version
-> upgrade, `incremental` logs a warning and runs one full analysis at the baseline's depth, which
-> counts against your LLM provider like any other full run.
+> doing a full run, and so does a baseline that another version of CodeBoarding or another model
+> built. With no file changed, `incremental` returns the existing analysis without starting a
+> language server or calling the LLM.
+
+> **Letting Core decide.** `incremental --depth-cap N` brings the analysis to depth `N` and reuses
+> every stage whose version still holds, as recorded in `metadata.built_with`: nothing moved returns
+> it as it is; a new writer saves it again; another depth replays it, describing only new bottom
+> components; a new static-analysis or grouping version regroups it keeping component names; a new
+> LLM version or model regroups it keeping component ids; with no analysis it runs in full. The
+> stdout JSON says which in `reuse` (`unchanged`, `resaved`, `incremental`, `depth`, `regrouped`,
+> `full`). A regroup or full run counts against your LLM provider like any other full run.
+
+> **Two kinds of full run.** `full` reuses `.codeboarding/static_analysis.pkl`, re-analysing only
+> the files whose content changed since, and in full any language whose static key moved: its
+> language server or its adapter's `VERSION` (`STATIC_ANALYSIS_TAG` in
+> `static_analyzer/analysis_cache.py` moves every language). The LLM stage always runs. `full --force`
+> ignores every cache, carries no component names, and analyses everything from scratch. The pkl is
+> saved as soon as static analysis finishes, so a run that fails later (quota, network) lets the
+> next run skip that work.
 
 ## Where to use it
 

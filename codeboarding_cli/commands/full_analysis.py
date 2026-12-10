@@ -29,7 +29,10 @@ def add_arguments(subparsers: argparse._SubParsersAction, parents: list[argparse
     parser = subparsers.add_parser(
         "full",
         parents=parents,
-        help="Run a full analysis on a local repository or one or more remote URLs.",
+        help=(
+            "Run a full analysis on a local repository or one or more remote URLs. Static analysis starts from "
+            "static_analysis.pkl and component names carry over; --force starts from nothing."
+        ),
     )
     parser.add_argument(
         "repositories",
@@ -44,7 +47,10 @@ def add_arguments(subparsers: argparse._SubParsersAction, parents: list[argparse
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Force full reanalysis, skipping cached static analysis",
+        help=(
+            "Ignore every cache and carry no component names. Without it, static_analysis.pkl is reused and only "
+            "the files, and languages whose server or adapter version moved, are re-analysed."
+        ),
     )
     parser.add_argument(
         "--depth-cap",
