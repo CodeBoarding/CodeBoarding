@@ -28,12 +28,12 @@ from diagram_analysis.diagram_generator import (
     _fully_unchanged_component_ids,
     _graft_entered_methods,
     _incremental_changed_component_ids,
-    _member_keys,
     preserve_unchanged_relations,
     _restore_unchanged_metadata,
     _restore_unchanged_subtrees,
 )
 from static_analyzer.clustering import ClusterGroup, ClusterScopeResult
+from static_analyzer.clustering.service import component_member_keys
 
 
 def method(qname: str, start: int = 1) -> MethodEntry:
@@ -61,7 +61,7 @@ def analysis(*components: Component) -> AnalysisInsights:
 class TestMemberKeys(unittest.TestCase):
     def test_member_keys_pairs_every_method_with_its_file(self):
         comp = component("1", "A", {"a.py": ["a.one", "a.two"], "b.py": ["b.one"]})
-        self.assertEqual(_member_keys(comp), {("a.py", "a.one"), ("a.py", "a.two"), ("b.py", "b.one")})
+        self.assertEqual(component_member_keys(comp), {("a.py", "a.one"), ("a.py", "a.two"), ("b.py", "b.one")})
 
     def test_baseline_member_keys_span_root_and_sub_scopes(self):
         root = analysis(component("1", "A", {"a.py": ["a.one"]}))
@@ -170,8 +170,8 @@ class TestFullyUnchangedSubtrees(unittest.TestCase):
         preserved = _restore_unchanged_subtrees(root, subs, baseline, set(), set(), set())
 
         self.assertIn("1", preserved)
-        self.assertEqual(_member_keys(subs["1"].components[0]), frozenset({("a.py", "a.one")}))
-        self.assertEqual(_member_keys(subs["1"].components[1]), frozenset({("a.py", "a.two")}))
+        self.assertEqual(component_member_keys(subs["1"].components[0]), frozenset({("a.py", "a.one")}))
+        self.assertEqual(component_member_keys(subs["1"].components[1]), frozenset({("a.py", "a.two")}))
 
 
 class TestIncrementalChangedComponentIds(unittest.TestCase):
@@ -522,7 +522,7 @@ class TestGraftEnteredMethods(unittest.TestCase):
 
         _graft_entered_methods(child_scope, {("a.py", "a.three")}, parent_methods)
 
-        self.assertIn(("a.py", "a.three"), _member_keys(child_scope.components[0]))
+        self.assertIn(("a.py", "a.three"), component_member_keys(child_scope.components[0]))
 
     def test_method_from_an_unowned_file_falls_back_to_the_largest_child(self):
         child_scope = analysis(
@@ -533,7 +533,7 @@ class TestGraftEnteredMethods(unittest.TestCase):
 
         _graft_entered_methods(child_scope, {("c.py", "c.one")}, parent_methods)
 
-        self.assertIn(("c.py", "c.one"), _member_keys(child_scope.components[0]))
+        self.assertIn(("c.py", "c.one"), component_member_keys(child_scope.components[0]))
 
     def test_grafting_is_idempotent(self):
         child_scope = analysis(component("1.1", "A1", {"a.py": ["a.one"]}))
@@ -542,7 +542,7 @@ class TestGraftEnteredMethods(unittest.TestCase):
         _graft_entered_methods(child_scope, {("a.py", "a.two")}, parent_methods)
         _graft_entered_methods(child_scope, {("a.py", "a.two")}, parent_methods)
 
-        self.assertEqual(len(_member_keys(child_scope.components[0])), 2)
+        self.assertEqual(len(component_member_keys(child_scope.components[0])), 2)
 
 
 class TestProgressSaveNeverTruncates(unittest.TestCase):
@@ -713,7 +713,7 @@ class TestChangedComponentGranularity(unittest.TestCase):
 
     def _changed(self, components, changed_members, changed_files):
         analysis = self._analysis(components)
-        baseline_keys = {c.component_id: _member_keys(c) for c in components}
+        baseline_keys = {c.component_id: component_member_keys(c) for c in components}
         return _incremental_changed_component_ids(
             analysis, {}, {c.component_id for c in components}, baseline_keys, changed_members, changed_files
         )

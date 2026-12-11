@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 from agents.agent_responses import Relation, RelationEdge, SourceCodeReference
 from agents.scope_analysis_agent import ScopeAnalysisResult, ScopeComponentSemantics, ScopeRelationSemantics
-from diagram_analysis.diagram_generator import CarryMode, DiagramGenerator, _ComponentBaseline, _MembershipBaseline
+from diagram_analysis.diagram_generator import CarryMode, DiagramGenerator, _ComponentBaseline
 from diagram_analysis.io_utils import load_full_analysis
 from diagram_analysis.run_context import RunContext, RunPaths
 from codeboarding_workflows.analysis import run_full
@@ -267,16 +267,54 @@ class TestFullRerunKeepsNames(unittest.TestCase):
         self.assertEqual(self._relations()[pair].relation, "configures")
         self.assertEqual(agent.calls, [])
 
+    def test_a_new_arrow_between_unchanged_components_takes_only_its_own_label(self):
+        """The new arrow makes both its ends label-only; the relations they already had and the scope stay put."""
+        configured = NamingAgent("first", relations=((BILLING_RUN, SHIPPING_RUN, "configures"),))
+        self._full_run(self._write(self.packages, calls=((BILLING_RUN, ORDERS_RUN),)), "first", configured)
+        billing, orders, shipping = (self._owner(package) for package in ("billing", "orders", "shipping"))
+        before = load_full_analysis(self.output)
+        assert before is not None
+        calls = ((BILLING_RUN, ORDERS_RUN), (ORDERS_RUN, SHIPPING_RUN))
+        agent, _ = self._full_run(self._write(self.packages, calls=calls), "second")
+        [(_, editable, locked)] = agent.calls
+        self.assertEqual((editable, locked), ({orders, shipping}, frozenset({orders, shipping})))
+        after = load_full_analysis(self.output)
+        assert after is not None
+        self.assertEqual(
+            ({pair: relation.relation for pair, relation in self._relations().items()}, after[0].description),
+            (
+                {
+                    (billing, orders): "calls (first)",
+                    (billing, shipping): "configures",
+                    (orders, shipping): "calls (second)",
+                },
+                before[0].description,
+            ),
+        )
+        self.assertEqual(
+            [(c.component_id, c.name, c.description) for c in after[0].components],
+            [(c.component_id, c.name, c.description) for c in before[0].components],
+        )
+
     def test_an_unreadable_previous_analysis_is_named_afresh_and_named_in_a_warning(self):
         self._full_run(self._write(self.packages), "first")
+        path = self.output / "analysis.json"
+        path.write_text(path.read_text()[:100])
+        with self.assertLogs("diagram_analysis.diagram_generator", level="WARNING") as logs:
+            _, second = self._full_run(self._write(self.packages), "second")
+        self.assertTrue(any(str(path) in line and "Not carrying" in line for line in logs.output))
+        self.assertTrue(all("second" in name for name, _ in second.values()))
+
+    def test_a_tree_specification_that_does_not_parse_keeps_the_names(self):
+        _, first = self._full_run(self._write(self.packages), "first")
         path = self.output / "analysis.json"
         document = json.loads(path.read_text())
         document["metadata"]["tree_spec"] = {"scopes": 5}
         path.write_text(json.dumps(document))
         with self.assertLogs("diagram_analysis.diagram_generator", level="WARNING") as logs:
-            _, second = self._full_run(self._write(self.packages), "second")
-        self.assertTrue(any(str(self.output / "analysis.json") in line for line in logs.output))
-        self.assertTrue(all("second" in name for name, _ in second.values()))
+            agent, second = self._full_run(self._write(self.packages), "second")
+        self.assertTrue(any(str(path) in line and "tree specification" in line for line in logs.output))
+        self.assertEqual((second, agent.calls), (first, []))
 
     def test_a_key_entity_follows_its_method_into_another_file(self):
         self._full_run(self._write(self.packages), "first", NamingAgent("first", key_entities=(BILLING_RUN,)))
@@ -311,8 +349,21 @@ class TestFullRerunKeepsNames(unittest.TestCase):
         self.assertIn("src/billing/billing_6.py", changed_files)
 
 
+def _baseline(name: str, member: str) -> _ComponentBaseline:
+    return _ComponentBaseline(
+        name=name,
+        description="",
+        key_entities=[],
+        source_cluster_ids=[],
+        member_keys=frozenset({(f"{member}.py", f"pkg.{member}")}),
+        member_qnames=frozenset({f"pkg.{member}"}),
+    )
+
+
 class TestCarriedSiblingNames(unittest.TestCase):
-    def test_two_components_carried_from_different_scopes_do_not_share_a_name(self):
+    @staticmethod
+    def _generator_and_scope(second_rule: str = "b") -> tuple[DiagramGenerator, ClusterScopeResult]:
+        """Two drafted groups, ``1`` over ``pkg.a`` and ``2`` over ``pkg.b``; the second drafted from ``second_rule``."""
         with tempfile.TemporaryDirectory() as temp:
             generator = DiagramGenerator(
                 repo_location=Path(temp),
@@ -334,22 +385,18 @@ class TestCarriedSiblingNames(unittest.TestCase):
             graphs_by_language={"python": graph},
             groups=[
                 ClusterGroup(group_id="1", name="a", cluster_ids=[1], symbol_members_by_language={"python": {"pkg.a"}}),
-                ClusterGroup(group_id="2", name="b", cluster_ids=[2], symbol_members_by_language={"python": {"pkg.b"}}),
+                ClusterGroup(
+                    group_id="2", name=second_rule, cluster_ids=[2], symbol_members_by_language={"python": {"pkg.b"}}
+                ),
             ],
         )
-        generator._previous = _MembershipBaseline(
-            meta_by_id={
-                old_id: _ComponentBaseline(
-                    name="Ledger handling",
-                    description="",
-                    key_entities=[],
-                    source_cluster_ids=[],
-                    member_keys=frozenset({(f"{member}.py", f"pkg.{member}")}),
-                    member_qnames=frozenset({f"pkg.{member}"}),
-                )
-                for old_id, member in (("1.1", "a"), ("2.1", "b"))
-            }
-        )
+        return generator, scope
+
+    def test_two_components_carried_from_different_scopes_do_not_share_a_name(self):
+        generator, scope = self._generator_and_scope()
+        generator._previous = {
+            old_id: _baseline("Ledger handling", member) for old_id, member in (("1.1", "a"), ("2.1", "b"))
+        }
         generator._carried_from = {"1": "1.1", "2": "2.1"}
         generator._enrich_scope = Mock()
         analysis = generator.scope_assembler.build(scope)
@@ -361,9 +408,20 @@ class TestCarriedSiblingNames(unittest.TestCase):
         self.assertNotEqual(names["2"], "Ledger handling")
         self.assertEqual(generator._enrich_scope.call_args.args[2:4], ({"2"}, frozenset()))
 
+    def test_a_new_sibling_drafted_under_a_carried_name_is_told_apart(self):
+        generator, scope = self._generator_and_scope("ledger_handling")
+        generator._previous = {"1": _baseline("Ledger Handling", "a")}
+        generator._carried_from = {"1": "1"}
+        generator._enrich_scope = Mock()
+        analysis = generator.scope_assembler.build(scope)
+        self.assertEqual(analysis.components[1].name, "Ledger Handling")
 
-if __name__ == "__main__":
-    unittest.main()
+        generator._enrich_drafted_scope(scope, analysis)
+
+        names = [component.name for component in analysis.components]
+        self.assertEqual(names[0], "Ledger Handling")
+        self.assertEqual(len(set(names)), 2, names)
+        self.assertEqual(generator._enrich_scope.call_args.args[2:4], ({"2"}, frozenset()))
 
 
 class TestRunFullCarry(unittest.TestCase):
@@ -379,3 +437,7 @@ class TestRunFullCarry(unittest.TestCase):
             )
         [generator] = generate.call_args.args
         self.assertEqual((generator.carry, generator.force_full_analysis), ("ids", False))
+
+
+if __name__ == "__main__":
+    unittest.main()
