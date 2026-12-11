@@ -6,7 +6,7 @@ import re
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
@@ -539,29 +539,51 @@ def _incremental_changed_component_ids(
     return changed
 
 
-def carrier(endpoint: str, carried: Mapping[str, str]) -> str:
-    """The component that continues *endpoint*, of *carried* (live id to the old id it continues), or ``""``.
+def carrier_of(carried: Mapping[str, str]) -> Callable[[str], str]:
+    """Who continues an endpoint, of *carried* (live id to the old id it continues): ``""`` for none.
 
-    An endpoint belongs to the component carried from its nearest ancestor-or-self.
+    An endpoint belongs to the component carried from its nearest ancestor-or-self. Why a lookup built once: it is
+    asked for every end of every relation, and walking the ancestors keeps each answer to the endpoint's depth.
     """
-    owners = [(len(old), new) for new, old in carried.items() if is_self_or_descendant(endpoint, old)]
-    return max(owners)[1] if owners else ""
+    continues: dict[str, str] = {}
+    for new, old in carried.items():
+        continues[old] = max(continues.get(old, new), new)
+
+    def carrier(endpoint: str) -> str:
+        ancestor = endpoint
+        while ancestor not in continues:
+            if "." not in ancestor:
+                return ""
+            ancestor = ancestor.rpartition(".")[0]
+        return continues[ancestor]
+
+    return carrier
+
+
+def drawn_by_calls(relation: Relation) -> bool:
+    """Whether call edges draw *relation*. Why it matters: the model may draw one without any between parents."""
+    return bool(relation.all_edges or relation.key_edges)
 
 
 def lift_relations(relations: Iterable[Relation], leaves: Mapping[str, Component]) -> dict[tuple[str, str], Relation]:
-    """*relations* keyed by the *leaves* they land on: each end goes to the leaf that is it or its ancestor.
+    """*relations* keyed by the *leaves* they land on: each end of one calls draw goes to the leaf that is it or its
+    ancestor; one without calls stays where the model drew it.
 
     Why: a tree that lost levels below a component folds them into it, and a relation keyed by a component that
     since gained children holds no leaf's edges. Relations landing on one pair merge, combining their call edges
     under the label of the one with the most; one inside a single leaf, or with an end no leaf holds, goes.
     """
-    identity = {leaf: leaf for leaf in leaves}
+    carrier = carrier_of({leaf: leaf for leaf in leaves})
     landed: dict[tuple[str, str], list[Relation]] = {}
+    unlifted: dict[tuple[str, str], Relation] = {}
     for relation in relations:
-        pair = (carrier(relation.src_id, identity), carrier(relation.dst_id, identity))
+        if not drawn_by_calls(relation):
+            unlifted[(relation.src_id, relation.dst_id)] = relation
+            continue
+        pair = (carrier(relation.src_id), carrier(relation.dst_id))
         if pair[0] and pair[1] and pair[0] != pair[1]:
             landed.setdefault(pair, []).append(relation)
-    return {
+    lifted = {
         (source, target): max(group, key=lambda relation: len(relation.all_edges)).model_copy(
             deep=True,
             update={
@@ -575,6 +597,7 @@ def lift_relations(relations: Iterable[Relation], leaves: Mapping[str, Component
         )
         for (source, target), group in landed.items()
     }
+    return {**unlifted, **lifted}
 
 
 def distinguish_expanded_component_names(
@@ -1097,9 +1120,10 @@ class DiagramGenerator:
             analysis.description = previous_scope.description
 
         # Each carried pair keeps the label the previous analysis gave it, or gave its descendants.
+        carrier = carrier_of(carried)
         labels: dict[tuple[str, str], Relation] = {}
         for relation in self._previous_relations:
-            pair = (carrier(relation.src_id, carried), carrier(relation.dst_id, carried))
+            pair = (carrier(relation.src_id), carrier(relation.dst_id))
             if pair[0] and pair[1] and pair[0] != pair[1]:
                 labels.setdefault(pair, relation)
         components = {component.component_id: component for component in analysis.components}
@@ -1532,6 +1556,15 @@ class DiagramGenerator:
             logger.info("Force full analysis: skipping static analysis cache")
         if disable_reuse:
             logger.info("CODEBOARDING_DISABLE_CACHE_REUSE set; skipping static analysis cache")
+        unchanged = not skip_cache and self.changes is not None and not self.changes.files
+        warm_start = StaticAnalysisCache(self.output_dir, self.repo_location).load() if unchanged else None
+        if warm_start is not None:
+            cached, _sha, recorded = warm_start
+            moved = {key for key, value in static_keys(held_languages(cached)).items() if recorded.get(key) != value}
+            # Why: an analyzer prepares every project (installs, restores) before it finds nothing to do.
+            if cached.source_file_hashes == self._source_tree_fingerprint_map() and not moved:
+                logger.info("No file and no language server moved since the static analysis; reading it as it is.")
+                return cached
         return get_static_analysis(
             self.repo_location,
             skip_cache=skip_cache,
@@ -1766,14 +1799,15 @@ class DiagramGenerator:
             leaves = {
                 component_id: component for component_id, component in live.items() if component_id not in parents
             }
-            # The baseline's relations join its leaves, which a change of depth moves. A component that gained or
-            # lost children since is no untouched endpoint.
-            identity = {leaf: leaf for leaf in leaves}
+            # The relations calls draw join the baseline's leaves, which a change of depth moves. A component that
+            # gained or lost children since is no untouched end of one.
+            carrier = carrier_of({leaf: leaf for leaf in leaves})
             changed_ids |= {
                 lifted or endpoint
-                for pair in self._baseline_global_relations
-                for endpoint in pair
-                if (lifted := carrier(endpoint, identity)) != endpoint
+                for relation in self._baseline_global_relations.values()
+                if drawn_by_calls(relation)
+                for endpoint in (relation.src_id, relation.dst_id)
+                if (lifted := carrier(endpoint)) != endpoint
             } & live_ids
             live_qnames = {
                 qualified_name

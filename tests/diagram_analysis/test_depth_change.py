@@ -9,6 +9,7 @@ import copy
 import json
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -18,7 +19,7 @@ from agents.scope_ids import ROOT_SCOPE_ID
 from codeboarding_workflows.analysis import update_analysis
 from codeboarding_workflows.fingerprint_diff import detect_changes_from_fingerprint
 from diagram_analysis.analysis_json import OUTPUT_VERSION
-from diagram_analysis.diagram_generator import DiagramGenerator, lift_relations
+from diagram_analysis.diagram_generator import DiagramGenerator, carrier_of, lift_relations
 from diagram_analysis.io_utils import load_analysis_metadata, load_full_analysis
 from diagram_analysis.run_context import RunContext, RunPaths
 from diagram_analysis.run_mode import Reuse
@@ -49,6 +50,7 @@ class TreeOnDisk(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.repo = Path(self.temp.name) / "repo"
         self.output = self.repo / ".codeboarding"
+        self.layout = copy.deepcopy(LAYOUT)
 
     def tearDown(self):
         self.temp.cleanup()
@@ -56,7 +58,7 @@ class TreeOnDisk(unittest.TestCase):
     def _static_analysis(self) -> StaticAnalysisResults:
         graph = CallGraph(language="python")
         files: list[str] = []
-        for package, subpackages in LAYOUT.items():
+        for package, subpackages in self.layout.items():
             for subpackage, count in subpackages.items():
                 for index in range(count):
                     path = self.repo / "src" / package / subpackage / f"{subpackage}_{index}.py"
@@ -68,7 +70,8 @@ class TreeOnDisk(unittest.TestCase):
                     graph.add_node(Node(f"{module}.run_{index}", NodeType.FUNCTION, str(path), 1, 2))
                     graph.add_node(Node(f"{module}.stop_{index}", NodeType.FUNCTION, str(path), 5, 6))
         for caller, callee in CALLS:
-            graph.add_edge(f"src.{caller}", f"src.{callee}")
+            if f"src.{caller}" in graph.nodes and f"src.{callee}" in graph.nodes:
+                graph.add_edge(f"src.{caller}", f"src.{callee}")
         results = StaticAnalysisResults()
         results.add_cfg(Language.PYTHON, graph)
         results.add_references(Language.PYTHON, list(graph.nodes.values()))
@@ -256,6 +259,48 @@ class TestAnotherDepth(TreeOnDisk):
         self._new_writer(pkl=False)
 
 
+@patch("diagram_analysis.diagram_generator.ProjectScanner.scan", return_value=[])
+class TestAnArrowNoCallDraws(TreeOnDisk):
+    """The model may draw an arrow no call backs between two expanded components; no leaf holds it."""
+
+    def _drawn(self) -> None:
+        generator, _ = self._generator(2, "first")
+        generator.generate_analysis()
+        document = json.loads((self.output / "analysis.json").read_text())
+        document["components_relations"].append(
+            {
+                "relation": "notifies",
+                "src_name": "",
+                "dst_name": "",
+                "src_id": "3",
+                "dst_id": "1",
+                "is_static": False,
+                "key_edges": [],
+                "evidence": "webhook",
+            }
+        )
+        (self.output / "analysis.json").write_text(json.dumps(document))
+
+    def test_it_stays_through_an_edit_elsewhere(self, _scan):
+        self._drawn()
+        path = self.repo / "src" / "orders" / "db" / "db_0.py"
+        path.write_text(path.read_text().replace("return 1", "return 2"))
+
+        self.assertEqual(self._update(2)[0], Reuse.INCREMENTAL)
+
+        self.assertEqual(self._arrows()[("3", "1")], ("notifies", frozenset()))
+
+    def test_it_goes_with_one_of_its_ends(self, _scan):
+        self._drawn()
+        del self.layout["shipping"]
+        shutil.rmtree(self.repo / "src" / "shipping")
+
+        self.assertEqual(self._update(2)[0], Reuse.INCREMENTAL)
+
+        self.assertNotIn("3", self._tree()[0])
+        self.assertFalse([pair for pair in self._arrows() if "3" in pair])
+
+
 class TestLiftRelations(unittest.TestCase):
     """Relations keyed by the leaves of a tree that lost or gained levels since."""
 
@@ -293,3 +338,43 @@ class TestLiftRelations(unittest.TestCase):
             {("1.1.caller_0", "2.1.callee_0"), ("1.2.caller_0", "2.1.callee_0"), ("1.2.caller_1", "2.1.callee_1")},
         )
         self.assertEqual(lifted[("2", "3.1")].relation, "kept")
+
+    def test_lifting_takes_each_end_its_depth_not_the_tree_size(self):
+        """Why: it runs on every save; 4k leaves and 30k relations took about a minute when each end scanned them."""
+        leaves = {
+            f"{top}.{child}": Component(name=f"C{top}.{child}", description="", key_entities=[])
+            for top in range(1, 201)
+            for child in range(1, 21)
+        }
+        relations = [
+            self._relation(
+                f"{index % 200 + 1}.{index % 20 + 1}.{index % 7}", f"{index % 199 + 1}.{index % 19 + 1}", "", 1
+            )
+            for index in range(30_000)
+        ]
+
+        started = time.monotonic()
+        lift_relations(relations, leaves)
+
+        self.assertLess(time.monotonic() - started, 5)
+
+
+class TestCarrier(unittest.TestCase):
+    def test_an_endpoint_goes_to_the_component_carried_from_its_nearest_ancestor_or_self(self):
+        carried = {"10": "1", "11": "1", "20": "1.2", "30": "3.1.4", "40": "", "50": "12"}
+        carrier = carrier_of(carried)
+
+        for endpoint, expected in {
+            "1": "11",
+            "1.3.2": "11",
+            "1.2": "20",
+            "1.2.7": "20",
+            "1.20": "11",
+            "12.1": "50",
+            "3.1": "",
+            "3.1.4.1": "30",
+            "": "40",
+            "2": "",
+        }.items():
+            with self.subTest(endpoint=endpoint):
+                self.assertEqual(carrier(endpoint), expected)

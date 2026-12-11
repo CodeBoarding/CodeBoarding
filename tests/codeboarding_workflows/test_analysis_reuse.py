@@ -19,6 +19,7 @@ from agents.llm_errors import LLMQuotaError
 from codeboarding_cli.main import main
 from agents.llm_config import get_current_agent_model_ref
 from codeboarding_workflows.analysis import BaselineUnavailableError, run_full, run_incremental, update_analysis
+from codeboarding_workflows.fingerprint_diff import detect_changes_from_fingerprint
 from diagram_analysis.analysis_json import OUTPUT_VERSION, BuiltWith, FileCoverageSummary
 from diagram_analysis.diagram_generator import DiagramGenerator
 from diagram_analysis.io_utils import save_analysis, write_fingerprint
@@ -526,6 +527,39 @@ class TestUpdateAnalysisReusesWhatStillHolds:
         reuse, _, build = self._update(repo, analysed, depth_cap=None)
 
         assert (reuse, build.call_args.kwargs["depth_cap"]) == (Reuse.INCREMENTAL, 2)
+
+
+class TestARunWithNoChangedFileReadsTheStaticCacheAsItIs:
+    """Why: an analyzer prepares every project (installs, restores, a retry of a server that failed) first."""
+
+    def _static_analysis(self, repo: Path, output_dir: Path) -> tuple[StaticAnalysisResults, MagicMock]:
+        generator = DiagramGenerator(
+            repo_location=repo,
+            temp_folder=repo.parent,
+            repo_name="repo",
+            output_dir=output_dir,
+            depth_cap=2,
+            run_id="rid",
+            log_path="logs/run.log",
+            changes=detect_changes_from_fingerprint(repo, output_dir),
+        )
+        with patch("diagram_analysis.diagram_generator.get_static_analysis") as analyse:
+            return generator._get_static_with_new_analyzer(), analyse
+
+    def test_it_builds_no_analyzer(self, repo: Path, analysed: Path) -> None:
+        results, analyse = self._static_analysis(repo, analysed)
+
+        analyse.assert_not_called()
+        assert set(results.get_cfg(Language.PYTHON).nodes) == {"a.a"}
+
+    def test_a_moved_server_or_a_changed_file_still_runs_it(self, repo: Path, analysed: Path) -> None:
+        with patch("diagram_analysis.diagram_generator.static_keys", return_value={"python": "moved"}):
+            _results, analyse = self._static_analysis(repo, analysed)
+        analyse.assert_called_once()
+
+        (repo / "a.py").write_text("def a():\n    return 1\n")
+        _results, analyse = self._static_analysis(repo, analysed)
+        analyse.assert_called_once()
 
 
 def _with_hashes(results: StaticAnalysisResults, repo: Path) -> StaticAnalysisResults:
