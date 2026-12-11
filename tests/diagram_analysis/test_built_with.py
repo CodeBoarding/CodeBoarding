@@ -9,14 +9,16 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
 
 from codeboarding_workflows.analysis import run_partial
 from diagram_analysis.diagram_generator import DiagramGenerator
 from diagram_analysis.io_utils import load_analysis_metadata, load_full_analysis
 from diagram_analysis.run_context import RunContext, RunPaths
-from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
+from static_analyzer.analysis_result import StaticAnalysisResults
+from static_analyzer.cfg import CallGraph
+from static_analyzer.config import Language
 from tests.diagram_analysis.test_depth_change import TreeOnDisk
+from tests.diagram_analysis.test_full_rerun_names import NamingAgent
 
 OLDER = {
     "static_tag": "v20",
@@ -96,16 +98,35 @@ class TestBuiltWith(TreeOnDisk):
         self.assertEqual([built_with for built_with, _depth in records], [None] * 3)
         self.assertIsNotNone((load_analysis_metadata(self.output) or {})["built_with"])
 
-    def test_an_update_whose_static_key_moved_ends_after_the_static_analysis(self, _scan):
-        """Why: the graph moved under unchanged files; the pkl it saved lets the regroup skip that work."""
+    def _update_after_a_rebuild(self, base_calls: bool) -> tuple[DiagramGenerator, NamingAgent, dict]:
+        """An update whose static analysis rebuilt Python over a cache that held its calls, or none of them."""
         generator, _ = self._generator(1, "first")
         generator.generate_analysis()
         stored = (load_analysis_metadata(self.output) or {})["built_with"]
-        self._record({**stored, "static_keys": {"python": "older+1", "go": "absent now+1"}})
+        self._record({**stored, "static_keys": {"python": "older+1"}})
         root, subs = load_full_analysis(self.output) or (None, {})
         update, agent = self._generator(1, "second", incremental=True)
+        live = update._static_analyzer.analyze.return_value
+        if not base_calls:
+            graph = CallGraph(language="python")
+            for node in live.get_cfg(Language.PYTHON).nodes.values():
+                graph.add_node(node)
+            live.incremental_base_results = StaticAnalysisResults()
+            live.incremental_base_results.add_cfg(Language.PYTHON, graph)
+        live.rebuilt_languages = frozenset({Language.PYTHON})
+        update.generate_analysis_incremental(root, subs)
+        return update, agent, stored
 
-        with pytest.raises(IncrementalCacheMissingError, match=r"\['python'\]"):
-            update.generate_analysis_incremental(root, subs)
-        self.assertEqual(agent.calls, [])
-        self.assertTrue((self.output / "static_analysis.pkl").exists())
+    def test_a_rebuilt_language_that_finds_the_same_calls_asks_nothing(self, _scan):
+        """Why: a server or adapter upgrade that changes no call leaves every description standing."""
+        update, agent, stored = self._update_after_a_rebuild(base_calls=True)
+
+        self.assertEqual((update.members_with_moved_calls, agent.calls), (set(), []))
+        self.assertEqual((load_analysis_metadata(self.output) or {})["built_with"], stored)
+
+    def test_a_rebuilt_language_that_finds_other_calls_asks_about_their_callers(self, _scan):
+        update, agent, _ = self._update_after_a_rebuild(base_calls=False)
+
+        live = update._static_analyzer.analyze.return_value.get_cfg(Language.PYTHON)
+        self.assertEqual(update.members_with_moved_calls, {edge.get_source() for edge in live.edges})
+        self.assertNotEqual(agent.calls, [])

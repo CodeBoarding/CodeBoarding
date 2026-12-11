@@ -1058,6 +1058,7 @@ class StaticAnalyzer:
                 collected.setdefault(path, diagnostics)
         self._absorb_and_link(results, rebuilt + [(adapters[language], bucket) for language, bucket in carried.items()])
         results.incremental_base_results = cached_results
+        results.rebuilt_languages = frozenset(rebuilding)
         return results
 
     def _extract_language_dict(self, cached_results: StaticAnalysisResults, language: Language) -> dict:

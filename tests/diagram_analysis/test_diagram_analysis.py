@@ -1717,6 +1717,7 @@ class TestDiagramGenerator(unittest.TestCase):
         gen.static_analysis.get_languages.return_value = []
         base_static_analysis = Mock()
         gen.static_analysis.incremental_base_results = base_static_analysis
+        gen.static_analysis.rebuilt_languages = frozenset()
         gen.static_analysis.available_cfgs.return_value = {}
         gen._generate_subcomponents = Mock()
         gen._persist_static_analysis_artifact = Mock()
@@ -1794,6 +1795,7 @@ class TestDiagramGenerator(unittest.TestCase):
         gen.tree_spec = _root_spec()
         gen.static_analysis.get_languages.return_value = []
         gen.static_analysis.incremental_base_results = StaticAnalysisResults()
+        gen.static_analysis.rebuilt_languages = frozenset()
         gen.static_analysis.available_cfgs.return_value = {}
         gen._generate_subcomponents = Mock()
         gen._persist_static_analysis_artifact = Mock()
@@ -1840,6 +1842,7 @@ class TestDiagramGenerator(unittest.TestCase):
         gen.tree_spec = _root_spec()
         gen.static_analysis.get_languages.return_value = []
         gen.static_analysis.incremental_base_results = StaticAnalysisResults()
+        gen.static_analysis.rebuilt_languages = frozenset()
         gen.static_analysis.available_cfgs.return_value = {}
 
         existing = Component(name="Existing", description="", key_entities=[], component_id="1")
@@ -1901,6 +1904,7 @@ class TestDiagramGenerator(unittest.TestCase):
         gen.tree_spec = _root_spec()
         gen.static_analysis.get_languages.return_value = []
         gen.static_analysis.incremental_base_results = StaticAnalysisResults()
+        gen.static_analysis.rebuilt_languages = frozenset()
         gen.static_analysis.available_cfgs.return_value = {}
         gen._persist_static_analysis_artifact = Mock()
 

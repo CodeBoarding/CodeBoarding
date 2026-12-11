@@ -60,7 +60,7 @@ from diagram_analysis.exceptions import (
 from diagram_analysis.file_coverage import FileCoverage
 from diagram_analysis.file_index import build_files_index, refresh_method_spans_from_cfg
 from diagram_analysis.io_utils import load_analysis_metadata, load_full_analysis, save_analysis, write_fingerprint
-from diagram_analysis.incremental_changes import compute_changed_members
+from diagram_analysis.incremental_changes import compute_changed_members, members_with_changed_calls
 from diagram_analysis.scope_assembly import ScopeAssembler
 from infra.repo_utils.path_utils import normalize_repo_path
 from infra.utils import ANALYSIS_FILENAME, sanitize
@@ -679,6 +679,9 @@ class DiagramGenerator:
         # A component owning one of these counts as changed even with no body-hash or membership
         # change, so its metadata and global relations are re-derived, not carried over stale.
         self._changed_unattributed_files: set[str] = set()
+        # The members a language analysed again in full now calls differently, though their files did not change;
+        # the update reads it to tell a resave from an incremental run.
+        self.members_with_moved_calls: set[str] = set()
         # Incremental-only baseline captured at the top of ``generate_analysis_incremental``,
         # so the save-time global relation rebuild can carry an edge between two unchanged
         # components over verbatim instead of re-deriving (and re-labelling) it.
@@ -795,17 +798,6 @@ class DiagramGenerator:
             self.built_with = current
         depth = hierarchy_depth if hierarchy_depth is not None else self.depth_cap
         if incremental:
-            moved = {
-                key
-                for key, value in (recorded.static_keys if recorded else {}).items()
-                if current.static_keys.get(key, value) != value
-            }
-            if moved:
-                # Why: the graph moved under unchanged files, which a diff over the changed ones cannot follow.
-                raise IncrementalCacheMissingError(
-                    Path(self.output_dir),
-                    f"the static analysis of {sorted(moved)} changed since the analysis was built",
-                )
             root_analysis = persisted_scopes.get(ROOT_SCOPE_ID)
             if root_analysis is None:
                 raise ValueError("Incremental clustering requires the persisted root analysis")
@@ -1364,7 +1356,20 @@ class DiagramGenerator:
             if self.changes is not None
             else None
         )
-        self._changed_members = changed_members.members if changed_members is not None else set()
+        # A language analysed again in full (its server or adapter moved, or a change altered how imports resolve)
+        # can find other calls in files that did not change, which the content diff above cannot see.
+        moved_calls = members_with_changed_calls(
+            self.static_analysis.incremental_base_results,
+            self.static_analysis,
+            self.static_analysis.rebuilt_languages,
+        )
+        self.members_with_moved_calls = moved_calls.members
+        if moved_calls.members:
+            rebuilt = sorted(language.value for language in self.static_analysis.rebuilt_languages)
+            logger.info(f"{len(moved_calls.members)} member(s) of {rebuilt} call differently after the rebuild.")
+        self._changed_members = moved_calls.members | (
+            changed_members.members if changed_members is not None else set()
+        )
         self._changed_unattributed_files = changed_members.unattributed_files if changed_members is not None else set()
 
         baseline_membership = _capture_membership_baseline(root_analysis, sub_analyses)
@@ -1385,7 +1390,8 @@ class DiagramGenerator:
         return _IncrementalPreparation(
             structure_changed=hierarchy_differs(self.clustering_hierarchy, persisted),
             baseline_membership=baseline_membership,
-            has_membership_changes=changed_members.has_membership_changes if changed_members is not None else False,
+            has_membership_changes=moved_calls.has_membership_changes
+            or (changed_members.has_membership_changes if changed_members is not None else False),
             has_source_changes=bool(self._changed_members or self._changed_unattributed_files),
         )
 

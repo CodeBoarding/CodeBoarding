@@ -342,15 +342,27 @@ def _built_with(output_dir: Path, **moved) -> None:
     (output_dir / "analysis.json").write_text(json.dumps(document))
 
 
+def _python_built_with(output_dir: Path, key: str) -> None:
+    """The stored analysis and its static cache were built with *key* for Python, as before a server upgrade."""
+    _built_with(output_dir, static_keys={"python": key})
+    tag = output_dir / "static_analysis.sha"
+    lines = tag.read_text().splitlines()
+    tag.write_text("\n".join(f"python={key}" if line.startswith("python=") else line for line in lines) + "\n")
+
+
 class TestUpdateAnalysisReusesWhatStillHolds:
     """``update_analysis`` by what moved since the stored analysis was built: the decision table."""
 
-    def _update(self, repo: Path, output_dir: Path, depth_cap: int | None = 2) -> tuple[Reuse, MagicMock, MagicMock]:
+    def _update(
+        self, repo: Path, output_dir: Path, depth_cap: int | None = 2, moved_calls: frozenset[str] = frozenset()
+    ) -> tuple[Reuse, MagicMock, MagicMock]:
+        """*moved_calls*: the members the generator finds calling differently after rebuilding a language."""
         with (
             patch("codeboarding_workflows.analysis.run_full", return_value=output_dir / "full.json") as full,
             patch("codeboarding_workflows.analysis.build_generator") as build,
         ):
             build.return_value.generate_analysis_incremental.return_value = output_dir / "analysis.json"
+            build.return_value.members_with_moved_calls = set(moved_calls)
             reuse, _ = update_analysis(
                 RunPaths(repo_path=repo, output_dir=output_dir, project_name="repo"), RUN_CONTEXT, depth_cap=depth_cap
             )
@@ -469,17 +481,59 @@ class TestUpdateAnalysisReusesWhatStillHolds:
         assert full.call_args.kwargs["carry"] == carry
         build.assert_not_called()
 
-    def test_a_moved_server_is_not_looked_for_while_nothing_else_moved(self, repo: Path, analysed: Path) -> None:
-        """Why: finding it takes a language server; the next run that changes files does (see below)."""
+    def test_a_moved_server_is_found_before_anything_starts(self, repo: Path, analysed: Path) -> None:
+        """Why: the key comes from the pin, so no file needs to change for the upgrade to be analysed."""
+        _python_built_with(analysed, "pyright@0+1")
+
+        reuse, full, build = self._update(repo, analysed)
+
+        assert reuse == Reuse.RESAVED
+        build.assert_called_once()
+        full.assert_not_called()
+
+    def test_a_moved_server_that_finds_other_calls_is_an_incremental_update(self, repo: Path, analysed: Path) -> None:
+        _python_built_with(analysed, "pyright@0+1")
+
+        reuse, full, _ = self._update(repo, analysed, moved_calls=frozenset({"a.a"}))
+
+        assert reuse == Reuse.INCREMENTAL
+        full.assert_not_called()
+
+    def test_kotlin_lsp_not_installed_yet_is_left_to_the_static_analysis(self, repo: Path, analysed: Path) -> None:
+        """Why: its pin is on main, which deciding does not read; the analysis compares it once it installed it."""
+        _built_with(analysed, static_keys={"kotlin": "kotlin@3+1"})
+
+        with patch("codeboarding_workflows.analysis.static_keys", return_value={"kotlin": "+1"}):
+            assert self._update(repo, analysed)[0] == Reuse.UNCHANGED
+        with patch("codeboarding_workflows.analysis.static_keys", return_value={"kotlin": "+2"}):
+            assert self._update(repo, analysed)[0] == Reuse.REGROUPED  # its adapter moved; the cache holds none
+
+    def test_a_moved_server_with_no_static_cache_regroups_keeping_names(self, repo: Path, analysed: Path) -> None:
+        """Why: without the graph the analysis was built over there are no calls to diff against."""
+        _python_built_with(analysed, "pyright@0+1")
+        (analysed / "static_analysis.pkl").unlink()
+
+        reuse, full, build = self._update(repo, analysed)
+
+        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, "names")
+        build.assert_not_called()
+
+    def test_a_moved_server_whose_cache_a_failed_run_rebuilt_regroups_keeping_names(
+        self, repo: Path, analysed: Path
+    ) -> None:
+        """Why: that cache holds the new server's calls already, so a diff against it would find none moved."""
         _built_with(analysed, static_keys={"python": "pyright@0+1"})
 
-        assert self._update(repo, analysed)[0] == Reuse.UNCHANGED
+        reuse, full, build = self._update(repo, analysed)
 
-    def test_an_update_the_static_analysis_ends_regroups_keeping_names(self, repo: Path, analysed: Path) -> None:
-        """Why: the generator ends an incremental run whose static keys moved; the tree it began is put back."""
+        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, "names")
+        build.assert_not_called()
+
+    def test_an_update_the_generator_ends_regroups_keeping_names(self, repo: Path, analysed: Path) -> None:
+        """Why: the generator ends an incremental run it cannot diff (no tree spec); the tree it began is put back."""
         (repo / "a.py").write_text("def a():\n    return 1\n")
         before = (analysed / "analysis.json").read_bytes()
-        moved = IncrementalCacheMissingError(analysed, "the static analysis of ['python'] changed")
+        moved = IncrementalCacheMissingError(analysed, "no tree specification")
 
         def fail(*_args):
             (analysed / "analysis.json").write_text("partial")

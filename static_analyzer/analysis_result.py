@@ -186,6 +186,9 @@ class StaticAnalysisResults:
     source_file_hashes: dict[str, str] | None = None
     # Runtime-only warm-start base; never persisted into the static-analysis cache.
     incremental_base_results: "StaticAnalysisResults | None" = None
+    # Runtime-only: the languages the warm start analysed again in full rather than per changed file, so the
+    # base holds no per-file diff for them. A plain default, so a pkl from before this field reads as none.
+    rebuilt_languages: frozenset[Language] = frozenset()
 
     def _bucket(self, language: Language) -> LanguageResults:
         return self.results.setdefault(FAMILY_OWNER.get(language, language), LanguageResults())

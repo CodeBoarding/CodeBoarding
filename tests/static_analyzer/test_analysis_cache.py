@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from infra.tool_registry import TOOL_REGISTRY, tool_fingerprint
+from infra.utils import CODEBOARDING_DIR_NAME
 from static_analyzer.analysis_cache import (
     STATIC_ANALYSIS_PKL,
     STATIC_ANALYSIS_SHA,
@@ -15,7 +17,6 @@ from static_analyzer.analysis_cache import (
 )
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.config import Language
-from infra.utils import CODEBOARDING_DIR_NAME
 
 
 def _realpaths(paths: list[str]) -> list[str]:
@@ -109,6 +110,10 @@ class TestStaticAnalysisCache(unittest.TestCase):
         )
 
 
+def _pin(key: str) -> str:
+    return tool_fingerprint(next(dep for dep in TOOL_REGISTRY if dep.key == key))
+
+
 class TestStaticKeys(unittest.TestCase):
     """A language's static key names the server that runs, read without the network."""
 
@@ -125,7 +130,7 @@ class TestStaticKeys(unittest.TestCase):
             patch("static_analyzer.analysis_cache.get_servers_dir", return_value=self.servers),
             patch(
                 "static_analyzer.analysis_cache.read_manifest",
-                return_value=manifest or {"tools": {"go": "gopls@1", "java": "jdtls@2"}},
+                return_value=manifest or {"tools": {"go": "gopls@0", "java": "jdtls@0", "kotlin": "kotlin@3"}},
             ),
             # Why: deciding must not wait on GitHub; kotlin-lsp's install may, the key may not.
             patch("infra.tool_registry.installers._latest_kotlin_lsp_pin", side_effect=AssertionError("network")),
@@ -133,7 +138,8 @@ class TestStaticKeys(unittest.TestCase):
         ):
             return static_keys(set(entries) | {"kotlin"})
 
-    def test_an_installed_server_by_its_installed_version_any_other_by_its_path(self):
+    def test_a_managed_server_by_its_pin_kotlin_lsp_by_its_installed_build_any_other_by_its_path(self):
+        """Why the pin, not what is installed: the run installs the pin first, and a runner may have nothing yet."""
         keys = self._keys(
             {
                 "go": {"command": [str(self.servers / "bin" / "gopls"), "serve"]},
@@ -145,17 +151,17 @@ class TestStaticKeys(unittest.TestCase):
         self.assertEqual(
             keys,
             {
-                "go": "gopls@1+1",
-                "java": "jdtls@2+1",
+                "go": f"{_pin('go')}+1",
+                "java": f"{_pin('java')}+1",
                 "python": f"external:{Path('/opt/tools/pyright-langserver').resolve()}+1",
-                "kotlin": "+1",
+                "kotlin": "kotlin@3+1",
             },
         )
 
-    def test_a_manifest_from_before_per_tool_entries_records_no_server(self):
+    def test_kotlin_lsp_is_unknown_until_installed(self):
         keys = self._keys(
             {"go": {"command": [str(self.servers / "bin" / "gopls"), "serve"]}},
             {"version": "0.9.0", "tools": "fingerprint"},
         )
 
-        self.assertEqual(keys, {"go": "+1", "kotlin": "+1"})
+        self.assertEqual(keys, {"go": f"{_pin('go')}+1", "kotlin": "+1"})

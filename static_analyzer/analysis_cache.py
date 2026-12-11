@@ -28,7 +28,7 @@ from filelock import FileLock
 
 from infra.constants import STATIC_ANALYSIS_PKL, STATIC_ANALYSIS_SHA
 from infra.repo_utils.path_utils import to_absolute_path, to_relative_path
-from infra.tool_registry import get_servers_dir, read_manifest
+from infra.tool_registry import TOOL_REGISTRY, get_servers_dir, read_manifest, tool_fingerprint
 from infra.tool_registry.manifest import _recorded_tools
 from infra.utils import get_config
 from static_analyzer.analysis_result import AnalysisData, InvalidatedAnalysis, InvalidatedEdge, StaticAnalysisResults
@@ -54,27 +54,39 @@ STATIC_ANALYSIS_TAG = "v21"
 def static_keys(config_keys: Collection[str]) -> dict[str, str]:
     """What each language's static analysis is built with, by ``lsp_servers`` key: ``<server>+<adapter VERSION>``.
 
-    The server is the one this machine resolves for the language, read without the network: one CodeBoarding
-    installed by the version ``installed.json`` records for it, any other (on PATH or under ``--binary-location``)
-    as ``external:<path>``. An in-place upgrade of an external server keeps its path, so it goes unnoticed;
-    ``fresh_analysis`` or ``--force`` covers that. JavaScript and TypeScript share a key, as they share a bucket.
+    Known before any server installs or starts, and without the network, so an update tells from it alone which
+    languages moved. The server is the one the run uses: CodeBoarding's by the pin it installs before analysing (as
+    ``installed.json`` records it once installed; a runner that keeps no servers has none installed when the update
+    decides), any other (on PATH or under ``--binary-location``) as ``external:<path>``. kotlin-lsp's pin moves on
+    main, so it goes by the build ``installed.json`` records, and is empty until one is installed. An in-place
+    upgrade of an external server keeps its path, so it goes unnoticed; ``fresh_analysis`` or ``--force`` covers
+    that. JavaScript and TypeScript share a key, as they share a bucket.
     """
     versions = {cls().config_key: cls.VERSION for cls in ADAPTER_REGISTRY.values()}
     servers, installed = get_config("lsp_servers"), _recorded_tools(read_manifest())
+    pinned = {dep.key: dep for dep in TOOL_REGISTRY if dep.key != "kotlin"}
     managed = get_servers_dir().resolve()
     keys = {}
     for key in config_keys:
         entry = servers.get(key, {})
         parts = [*entry.get("command", []), entry.get("jdtls_root", "")]
         paths = [Path(part).resolve() for part in parts if part and Path(part).is_absolute()]
-        external = paths and not any(path.is_relative_to(managed) for path in paths)
-        keys[key] = f"{f'external:{paths[0]}' if external else installed.get(key, '')}+{versions.get(key)}"
+        if paths and not any(path.is_relative_to(managed) for path in paths):
+            server = f"external:{paths[0]}"
+        else:
+            server = tool_fingerprint(pinned[key]) if key in pinned else installed.get(key, "")
+        keys[key] = f"{server}+{versions.get(key)}"
     return keys
 
 
 def held_languages(results: StaticAnalysisResults) -> set[str]:
     """The ``lsp_servers`` keys of the languages *results* holds."""
     return {cls().config_key for cls in ADAPTER_REGISTRY.values() if cls().results_language in results.results}
+
+
+def _tag_keys(lines: list[str]) -> dict[str, str]:
+    """The ``<lsp_servers key>=<static key>`` lines between a tag's first line and its SHA."""
+    return {key: value for key, _, value in (line.partition("=") for line in lines[1:-1])}
 
 
 class StaticAnalysisCache:
@@ -101,6 +113,7 @@ class StaticAnalysisCache:
         portable = copy.copy(result)
         # Drop runtime-only warm-start context before deep-copying/pickling the cache artifact.
         portable.incremental_base_results = None
+        portable.rebuilt_languages = frozenset()
         portable = copy.deepcopy(portable)
         for lang_data in portable.results.values():
             lang_data.visit_paths(self._to_relative)
@@ -142,14 +155,8 @@ class StaticAnalysisCache:
         if not self.artifact_dir.exists():
             return None
         with FileLock(self.lock_path, timeout=30):
-            try:
-                lines = [
-                    line.strip() for line in self.sha_path.read_text(encoding="utf-8").splitlines() if line.strip()
-                ]
-            except OSError:
-                return None
-            if len(lines) < 2 or lines[0] != STATIC_ANALYSIS_TAG:
-                logger.info(f"Static analysis tag {lines[:1]} is not {STATIC_ANALYSIS_TAG}; treating as cache miss")
+            lines = self._tag()
+            if lines is None:
                 return None
             try:
                 with open(self.pkl_path, "rb") as f:
@@ -158,8 +165,25 @@ class StaticAnalysisCache:
                 logger.warning(f"Failed to load static analysis cache: {e}")
                 return None
         logger.info(f"Loaded static analysis from cache: {self.pkl_path}")
-        keys = {key: value for key, _, value in (line.partition("=") for line in lines[1:-1])}
-        return result, lines[-1], keys
+        return result, lines[-1], _tag_keys(lines)
+
+    def keys(self) -> dict[str, str] | None:
+        """The static keys the pkl was built with, from its tag alone; ``None`` when there is no pkl of this tag."""
+        if not self.pkl_path.exists():
+            return None
+        lines = self._tag()
+        return None if lines is None else _tag_keys(lines)
+
+    def _tag(self) -> list[str] | None:
+        """The tag's lines; ``None`` when it is absent, unreadable or names another ``STATIC_ANALYSIS_TAG``."""
+        try:
+            lines = [line.strip() for line in self.sha_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        except OSError:
+            return None
+        if len(lines) < 2 or lines[0] != STATIC_ANALYSIS_TAG:
+            logger.info(f"Static analysis tag {lines[:1]} is not {STATIC_ANALYSIS_TAG}; treating as cache miss")
+            return None
+        return lines
 
     def save(self, result: StaticAnalysisResults, source_sha: str) -> None:
         """Save the result with repo-relative paths and a sibling tag.

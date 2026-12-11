@@ -30,7 +30,7 @@ from diagram_analysis.run_context import DEFAULT_DEPTH_CAP, RunContext, RunPaths
 from diagram_analysis.run_mode import Reuse
 from infra.constants import ANALYSIS_FILENAME
 from infra.repo_utils.change_detector import ChangeSet
-from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache
+from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache, static_keys
 from static_analyzer.clustering import GROUPING_VERSION
 from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
 
@@ -205,13 +205,11 @@ def update_analysis(
     - the LLM version or the model moved: regroup, keeping ids and describing every component again;
     - the static-analysis tag or the grouping version moved: regroup, keeping the names that still hold;
     - nothing moved: return it as it is;
-    - files, the depth or only the writer: update it over the static cache, which asks the model only about what
-      changed or opened, and nothing when no file changed and the depth is not deeper. Files changed with no such
-      cache, or no fingerprint, leave nothing to diff against: regroup, keeping names.
-
-    A language whose server or adapter moved is found by the static analysis, which every case but the returned one
-    runs: it ends the update, and the analysis is regrouped keeping names. Returning starts no language server, so a
-    server upgrade alone waits for the next run that changes something.
+    - files, a language, the depth or only the writer: update it over the static cache, which asks the model only
+      about what changed or opened. A language whose server or adapter moved (``static_keys``, known before any
+      server starts) is analysed again in full, alone; the members it now calls differently count as changed, so
+      when it finds the same calls the analysis is only resaved. Files or a language changed with no such cache,
+      or no fingerprint, leave nothing to diff against: regroup, keeping names.
 
     With ``depth_cap`` Core decides everything, and a missing or unreadable analysis is a full run that reuses
     whatever static cache the directory holds (the GitHub Action). Without it the stored depth stands, and every
@@ -267,16 +265,23 @@ def update_analysis(
 
     if changes is None:
         return regroup("names", "it has no fingerprint of the tree it was built from")
-    if not changes.files and depth == stored_depth and built_with["output_version"] == OUTPUT_VERSION:
+    recorded_keys = built_with["static_keys"]
+    moved = sorted(key for key, now in static_keys(recorded_keys).items() if _key_moved(recorded_keys[key], now))
+    if not changes.files and not moved and depth == stored_depth and built_with["output_version"] == OUTPUT_VERSION:
         logger.info(f"Nothing changed since the analysis of '{run_paths.project_name}'; it stands as it is.")
         return Reuse.UNCHANGED, (output_dir / ANALYSIS_FILENAME).resolve()
     # Why the static cache: the update diffs the graph against the one the analysis was built over.
-    if changes.files and not StaticAnalysisCache(output_dir, run_paths.repo_path).pkl_path.exists():
+    cache = StaticAnalysisCache(output_dir, run_paths.repo_path)
+    if changes.files and not cache.pkl_path.exists():
         return regroup("names", "the static analysis it was built over is gone")
+    # A moved language's calls are diffed against the cache, which a failed run may have rebuilt already.
+    built_over = (cache.keys() or {}) if moved else {}
+    if any(built_over.get(key) != recorded_keys[key] for key in moved):
+        return regroup("names", f"the static analysis of {moved} it was built over is gone")
     reuse = Reuse.DEPTH if depth != stored_depth else Reuse.INCREMENTAL if changes.files else Reuse.RESAVED
     logger.info(
-        f"Updating the analysis of '{run_paths.project_name}' ({reuse}, {len(changes.files)} changed file(s), "
-        f"depth {stored_depth} -> {depth})."
+        f"Updating the analysis of '{run_paths.project_name}' ({len(changes.files)} changed file(s), "
+        f"server or adapter moved for {moved or 'no language'}, depth {stored_depth} -> {depth})."
     )
     generator = build_generator(
         run_paths,
@@ -292,7 +297,7 @@ def update_analysis(
         if not root_analysis.components:
             logger.info("Baseline analysis has no components; running full analysis.")
             return Reuse.FULL, generator.generate_analysis()
-        return reuse, generator.generate_analysis_incremental(root_analysis, sub_analyses)
+        path = generator.generate_analysis_incremental(root_analysis, sub_analyses)
     except IncrementalCacheMissingError as error:
         restore_analysis(output_dir, before)
         if depth_cap is None:
@@ -301,6 +306,18 @@ def update_analysis(
     except BaseException:
         restore_analysis(output_dir, before)
         raise
+    if reuse is Reuse.RESAVED and generator.members_with_moved_calls:
+        reuse = Reuse.INCREMENTAL
+    return reuse, path
+
+
+def _key_moved(recorded: str, now: str) -> bool:
+    """Whether a language's static key moved; a server not known before install is left to the static analysis.
+
+    Why: kotlin-lsp's pin is read from main only when it installs, so before that only its adapter can be compared.
+    """
+    server, _, version = now.rpartition("+")
+    return now != recorded if server else version != recorded.rpartition("+")[2]
 
 
 def _baseline_metadata(output_dir: Path) -> dict:
