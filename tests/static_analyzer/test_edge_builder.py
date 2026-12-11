@@ -1073,6 +1073,383 @@ class TestDispatchReadFromSource:
 
         assert self._overrides(tmp_path, source, symbols, "Entity.Validate()") == {"Invoice.Validate()"}
 
+    def test_an_override_that_substitutes_the_bases_type_parameters_is_found(self, tmp_path: Path):
+        """A visitor's override is written with the subclass's arguments, not the base's parameters."""
+        source = (
+            "class Visitor<TState, TResult>\n"
+            "{\n"
+            "    protected abstract void VisitScalar(TState state, Value value);\n"
+            "}\n"
+            "class Rewriter<TState> : Visitor<TState, Value>\n"
+            "{\n"
+            "    protected override void VisitScalar(TState state, Value value) { }\n"
+            "}\n"
+            "class JsonFormatter : Visitor<TextWriter, bool>\n"
+            "{\n"
+            "    protected override void VisitScalar(TextWriter state, Value value) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("Visitor<TState, TResult>", "Visitor<TState, TResult>", NodeType.CLASS),
+            (
+                "VisitScalar(TState state, Value value)",
+                "Visitor<TState, TResult>.VisitScalar(TState state, Value value)",
+                NodeType.METHOD,
+            ),
+            ("Rewriter<TState>", "Rewriter<TState>", NodeType.CLASS),
+            (
+                "VisitScalar(TState state, Value value)",
+                "Rewriter<TState>.VisitScalar(TState state, Value value)",
+                NodeType.METHOD,
+            ),
+            ("JsonFormatter", "JsonFormatter", NodeType.CLASS),
+            (
+                "VisitScalar(TextWriter state, Value value)",
+                "JsonFormatter.VisitScalar(TextWriter state, Value value)",
+                NodeType.METHOD,
+            ),
+        ]
+
+        assert self._overrides(
+            tmp_path, source, symbols, "Visitor<TState, TResult>.VisitScalar(TState state, Value value)"
+        ) == {
+            "Rewriter<TState>.VisitScalar(TState state, Value value)",
+            "JsonFormatter.VisitScalar(TextWriter state, Value value)",
+        }
+
+    def test_an_override_that_only_renames_a_parameter_is_found(self, tmp_path: Path):
+        """Parameter names take no part in C# overriding, so a rename must not hide the override."""
+        source = (
+            "class Base { public virtual void Visit(string state) { } }\n"
+            "class Derived : Base { public override void Visit(string s) { } }\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("Visit(string state)", "Base.Visit(string state)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("Visit(string s)", "Derived.Visit(string s)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base.Visit(string state)") == {"Derived.Visit(string s)"}
+
+    def test_each_override_of_a_generic_argument_overload_is_found(self, tmp_path: Path):
+        """``Dictionary<string, int>`` and ``Dictionary<string, bool>`` are different signatures."""
+        source = (
+            "class Base\n"
+            "{\n"
+            "    public virtual void M(Dictionary<string, int> x) { }\n"
+            "    public virtual void M(Dictionary<string, bool> x) { }\n"
+            "}\n"
+            "class Derived : Base\n"
+            "{\n"
+            "    public override void M(Dictionary<string, int> x) { }\n"
+            "    public override void M(Dictionary<string, bool> x) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("M(Dictionary<string, int> x)", "Base.M(Dictionary<string, int> x)", NodeType.METHOD),
+            ("M(Dictionary<string, bool> x)", "Base.M(Dictionary<string, bool> x)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("M(Dictionary<string, int> x)", "Derived.M(Dictionary<string, int> x)", NodeType.METHOD),
+            ("M(Dictionary<string, bool> x)", "Derived.M(Dictionary<string, bool> x)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base.M(Dictionary<string, int> x)") == {
+            "Derived.M(Dictionary<string, int> x)"
+        }
+        assert self._overrides(tmp_path, source, symbols, "Base.M(Dictionary<string, bool> x)") == {
+            "Derived.M(Dictionary<string, bool> x)"
+        }
+
+    def test_a_by_reference_override_is_not_the_by_value_one(self, tmp_path: Path):
+        """C# overloads on ``ref``, and neither override stands in for the other."""
+        source = (
+            "class Base\n"
+            "{\n"
+            "    public virtual void M(int x) { }\n"
+            "    public virtual void M(ref int x) { }\n"
+            "}\n"
+            "class Derived : Base\n"
+            "{\n"
+            "    public override void M(int x) { }\n"
+            "    public override void M(ref int x) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("M(int x)", "Base.M(int x)", NodeType.METHOD),
+            ("M(ref int x)", "Base.M(ref int x)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("M(int x)", "Derived.M(int x)", NodeType.METHOD),
+            ("M(ref int x)", "Derived.M(ref int x)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base.M(int x)") == {"Derived.M(int x)"}
+        assert self._overrides(tmp_path, source, symbols, "Base.M(ref int x)") == {"Derived.M(ref int x)"}
+
+    def test_a_qualified_parameter_type_keeps_the_owner_and_the_override(self, tmp_path: Path):
+        """``M(System.String x)`` carries a dot that is not the owner separator."""
+        source = (
+            "class Base<T> { public virtual void M(T x) { } }\n"
+            "class Derived : Base<System.String> { public override void M(System.String x) { } }\n"
+        )
+        symbols = [
+            ("Base<T>", "Base<T>", NodeType.CLASS),
+            ("M(T x)", "Base<T>.M(T x)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("M(System.String x)", "Derived.M(System.String x)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base<T>.M(T x)") == {"Derived.M(System.String x)"}
+
+    def test_a_delimiter_inside_a_default_value_is_no_separator(self, tmp_path: Path):
+        """A default value's literal may spell ``(`` or ``,`` without changing the signature."""
+        source = (
+            "class Base\n"
+            "{\n"
+            '    public virtual void M(string s = "(", int n = 0) { }\n'
+            '    public virtual void M(string s = "(", bool b = false) { }\n'
+            "}\n"
+            "class Derived : Base\n"
+            "{\n"
+            '    public override void M(string s = "(", int n = 0) { }\n'
+            '    public override void M(string s = "(", bool b = false) { }\n'
+            "}\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ('M(string s = "(", int n = 0)', 'Base.M(string s = "(", int n = 0)', NodeType.METHOD),
+            ('M(string s = "(", bool b = false)', 'Base.M(string s = "(", bool b = false)', NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ('M(string s = "(", int n = 0)', 'Derived.M(string s = "(", int n = 0)', NodeType.METHOD),
+            ('M(string s = "(", bool b = false)', 'Derived.M(string s = "(", bool b = false)', NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, 'Base.M(string s = "(", int n = 0)') == {
+            'Derived.M(string s = "(", int n = 0)'
+        }
+        assert self._overrides(tmp_path, source, symbols, 'Base.M(string s = "(", bool b = false)') == {
+            'Derived.M(string s = "(", bool b = false)'
+        }
+
+    def test_a_method_type_parameter_shadows_the_class_one(self, tmp_path: Path):
+        """``Base<T>.M<T>(T x)`` declares its own ``T``, so the class argument does not apply to it."""
+        source = (
+            "class Base<T> { public virtual void M<T>(T x) { } }\n"
+            "class Derived : Base<int> { public override void M<T>(T x) { } }\n"
+        )
+        symbols = [
+            ("Base<T>", "Base<T>", NodeType.CLASS),
+            ("M<T>(T x)", "Base<T>.M<T>(T x)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("M<T>(T x)", "Derived.M<T>(T x)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base<T>.M<T>(T x)") == {"Derived.M<T>(T x)"}
+
+    def test_a_property_does_not_stand_in_for_a_parameterless_method(self, tmp_path: Path):
+        """A property named like the method is read, not called, so it is no override."""
+        source = (
+            "class Base { public virtual void M() { } }\n"
+            "class Derived : Base { public int M { get; } public override void M() { } }\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("M()", "Base.M()", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("M", "Derived.M", NodeType.PROPERTY),
+            ("M()", "Derived.M()", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base.M()") == {"Derived.M()"}
+
+    def test_an_override_below_an_intermediate_generic_base_is_found(self, tmp_path: Path):
+        """``Leaf : Mid<int>`` answers for ``Mid : Base<U>``: the arguments compose through the chain."""
+        source = (
+            "class Base<T> { public virtual void M(T x) { } }\n"
+            "class Mid<U> : Base<U> { public override void M(U x) { } }\n"
+            "class Leaf : Mid<int> { public override void M(int x) { } }\n"
+        )
+        symbols = [
+            ("Base<T>", "Base<T>", NodeType.CLASS),
+            ("M(T x)", "Base<T>.M(T x)", NodeType.METHOD),
+            ("Mid<U>", "Mid<U>", NodeType.CLASS),
+            ("M(U x)", "Mid<U>.M(U x)", NodeType.METHOD),
+            ("Leaf", "Leaf", NodeType.CLASS),
+            ("M(int x)", "Leaf.M(int x)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base<T>.M(T x)") == {
+            "Mid<U>.M(U x)",
+            "Leaf.M(int x)",
+        }
+
+    def test_an_override_that_renames_a_method_type_parameter_is_found(self, tmp_path: Path):
+        """An override may rename a method's type parameter; position, not spelling, identifies it."""
+        source = (
+            "class Base<T> { public virtual void M<U>(T x, U y) { } }\n"
+            "class Derived : Base<int> { public override void M<V>(int x, V y) { } }\n"
+        )
+        symbols = [
+            ("Base<T>", "Base<T>", NodeType.CLASS),
+            ("M<U>(T x, U y)", "Base<T>.M<U>(T x, U y)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("M<V>(int x, V y)", "Derived.M<V>(int x, V y)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base<T>.M<U>(T x, U y)") == {"Derived.M<V>(int x, V y)"}
+
+    def test_an_override_of_the_wrong_overload_is_not_its_sibling(self, tmp_path: Path):
+        """``M<T>(T x)`` does not override ``M<U>(T x)``: its ``T`` is its own, not the class's."""
+        source = (
+            "class Base<T>\n"
+            "{\n"
+            "    public virtual void M<U>(T x) { }\n"
+            "    public virtual void M<U>(U x) { }\n"
+            "}\n"
+            "class Derived<T> : Base<T>\n"
+            "{\n"
+            "    public override void M<U>(T x) { }\n"
+            "    public override void M<T>(T x) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("Base<T>", "Base<T>", NodeType.CLASS),
+            ("M<U>(T x)", "Base<T>.M<U>(T x)", NodeType.METHOD),
+            ("M<U>(U x)", "Base<T>.M<U>(U x)", NodeType.METHOD),
+            ("Derived<T>", "Derived<T>", NodeType.CLASS),
+            ("M<U>(T x)", "Derived<T>.M<U>(T x)", NodeType.METHOD),
+            ("M<T>(T x)", "Derived<T>.M<T>(T x)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base<T>.M<U>(T x)") == {"Derived<T>.M<U>(T x)"}
+        assert self._overrides(tmp_path, source, symbols, "Base<T>.M<U>(U x)") == {"Derived<T>.M<T>(T x)"}
+
+    def test_a_generic_argument_with_spaces_still_substitutes(self, tmp_path: Path):
+        """A base argument spelled with spaces matches a parameter type written without them."""
+        source = (
+            "class Visitor<TState>\n"
+            "{\n"
+            "    public abstract void Visit(TState x);\n"
+            "}\n"
+            "class Derived : Visitor<Dictionary<string, int>>\n"
+            "{\n"
+            "    public override void Visit(Dictionary<string, int> x) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("Visitor<TState>", "Visitor<TState>", NodeType.CLASS),
+            ("Visit(TState x)", "Visitor<TState>.Visit(TState x)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("Visit(Dictionary<string, int> x)", "Derived.Visit(Dictionary<string, int> x)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Visitor<TState>.Visit(TState x)") == {
+            "Derived.Visit(Dictionary<string, int> x)"
+        }
+
+    def test_tuple_element_names_keep_their_types_apart(self, tmp_path: Path):
+        """``(Status CodeValue, ...)`` and ``(StatusCode Value, ...)`` stay different signatures."""
+        source = (
+            "class Base\n"
+            "{\n"
+            "    public virtual void M((Status CodeValue, int Count) value) { }\n"
+            "    public virtual void M((StatusCode Value, int Count) value) { }\n"
+            "}\n"
+            "class Derived : Base\n"
+            "{\n"
+            "    public override void M((Status CodeValue, int Count) value) { }\n"
+            "    public override void M((StatusCode Value, int Count) value) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("M((Status CodeValue, int Count) value)", "Base.M((Status CodeValue, int Count) value)", NodeType.METHOD),
+            ("M((StatusCode Value, int Count) value)", "Base.M((StatusCode Value, int Count) value)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            (
+                "M((Status CodeValue, int Count) value)",
+                "Derived.M((Status CodeValue, int Count) value)",
+                NodeType.METHOD,
+            ),
+            (
+                "M((StatusCode Value, int Count) value)",
+                "Derived.M((StatusCode Value, int Count) value)",
+                NodeType.METHOD,
+            ),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base.M((Status CodeValue, int Count) value)") == {
+            "Derived.M((Status CodeValue, int Count) value)"
+        }
+        assert self._overrides(tmp_path, source, symbols, "Base.M((StatusCode Value, int Count) value)") == {
+            "Derived.M((StatusCode Value, int Count) value)"
+        }
+
+    def test_a_function_pointer_type_keeps_its_full_signature(self, tmp_path: Path):
+        """``delegate* unmanaged[Cdecl]<int, void>`` keeps its argument apart from the bool one."""
+        source = (
+            "public unsafe class Base\n"
+            "{\n"
+            "    public virtual void M(delegate* unmanaged[Cdecl]<int, void> p) { }\n"
+            "    public virtual void M(delegate* unmanaged[Cdecl]<bool, void> p) { }\n"
+            "}\n"
+            "public unsafe class Derived : Base\n"
+            "{\n"
+            "    public override void M(delegate* unmanaged[Cdecl]<int, void> p) { }\n"
+            "    public override void M(delegate* unmanaged[Cdecl]<bool, void> p) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            (
+                "M(delegate* unmanaged[Cdecl]<int, void> p)",
+                "Base.M(delegate* unmanaged[Cdecl]<int, void> p)",
+                NodeType.METHOD,
+            ),
+            (
+                "M(delegate* unmanaged[Cdecl]<bool, void> p)",
+                "Base.M(delegate* unmanaged[Cdecl]<bool, void> p)",
+                NodeType.METHOD,
+            ),
+            ("Derived", "Derived", NodeType.CLASS),
+            (
+                "M(delegate* unmanaged[Cdecl]<int, void> p)",
+                "Derived.M(delegate* unmanaged[Cdecl]<int, void> p)",
+                NodeType.METHOD,
+            ),
+            (
+                "M(delegate* unmanaged[Cdecl]<bool, void> p)",
+                "Derived.M(delegate* unmanaged[Cdecl]<bool, void> p)",
+                NodeType.METHOD,
+            ),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base.M(delegate* unmanaged[Cdecl]<int, void> p)") == {
+            "Derived.M(delegate* unmanaged[Cdecl]<int, void> p)"
+        }
+        assert self._overrides(tmp_path, source, symbols, "Base.M(delegate* unmanaged[Cdecl]<bool, void> p)") == {
+            "Derived.M(delegate* unmanaged[Cdecl]<bool, void> p)"
+        }
+
+    def test_an_alias_qualified_type_is_no_type_parameter(self, tmp_path: Path):
+        """``global::T`` names a namespace type, so the class's ``T`` argument never rewrites it."""
+        source = (
+            "class T { }\n"
+            "class Base<T> { public virtual void M(global::T x) { } }\n"
+            "class Derived : Base<int> { public override void M(global::T x) { } }\n"
+        )
+        symbols = [
+            ("T", "T", NodeType.CLASS),
+            ("Base<T>", "Base<T>", NodeType.CLASS),
+            ("M(global::T x)", "Base<T>.M(global::T x)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("M(global::T x)", "Derived.M(global::T x)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base<T>.M(global::T x)") == {"Derived.M(global::T x)"}
+
     def test_same_named_nested_types_in_one_file_decide_nothing(self, tmp_path: Path):
         source = (
             "class Base { public virtual void M() { } }\n"
