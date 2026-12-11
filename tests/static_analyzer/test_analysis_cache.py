@@ -11,10 +11,14 @@ from static_analyzer.analysis_cache import (
     STATIC_ANALYSIS_PKL,
     STATIC_ANALYSIS_SHA,
     STATIC_ANALYSIS_TAG,
+    FAILED,
     StaticAnalysisCache,
+    built_keys,
+    moved_languages,
     static_keys,
 )
 from static_analyzer.analysis_result import StaticAnalysisResults
+from static_analyzer.cfg import CallGraph
 from static_analyzer.config import Language
 from static_analyzer.engine.adapters import ADAPTER_REGISTRY
 
@@ -110,21 +114,69 @@ class TestStaticAnalysisCache(unittest.TestCase):
         )
 
 
+def _installed(build: str | None):
+    """kotlin-lsp's *build* as ``installed.json`` records it; none installed for ``None``."""
+    return patch(
+        "static_analyzer.analysis_cache.read_manifest", return_value={"tools": {"kotlin": build}} if build else {}
+    )
+
+
 class TestStaticKeys(unittest.TestCase):
     """A language's static key is its adapter's VERSION: a server bump that changes no call moves nothing."""
 
+    def setUp(self):
+        self.adapters = {cls().config_key: cls for cls in ADAPTER_REGISTRY.values()}
+        self.kotlin = str(self.adapters["kotlin"].VERSION)
+
     def test_each_language_by_its_adapter_version(self):
-        adapters = {cls().config_key: cls for cls in ADAPTER_REGISTRY.values()}
-        with patch.object(adapters["python"], "VERSION", 7):
+        with patch.object(self.adapters["python"], "VERSION", 7):
             keys = static_keys({"python", "go"})
 
-        self.assertEqual(keys, {"python": "7", "go": str(adapters["go"].VERSION)})
+        self.assertEqual(keys, {"python": "7", "go": str(self.adapters["go"].VERSION)})
 
-    def test_no_server_or_network_is_read(self):
+    def test_kotlin_adds_the_build_it_installed(self):
+        """Why: a released Core installs main's nightly kotlin-lsp pin at run time, with no VERSION bump."""
+        with _installed("262.1"):
+            self.assertEqual(static_keys({"kotlin"}), {"kotlin": f"{self.kotlin}+262.1"})
+        with _installed(None):
+            self.assertEqual(static_keys({"kotlin"}), {"kotlin": self.kotlin})
+
+    def test_no_network_is_read(self):
         """Why: an update decides before any server installs, on a runner that keeps none."""
         with (
             patch("infra.tool_registry.installers._latest_kotlin_lsp_pin", side_effect=AssertionError("network")),
             patch("urllib.request.urlopen", side_effect=AssertionError("network")),
-            patch("infra.tool_registry.manifest.read_manifest", side_effect=AssertionError("installed.json")),
+            _installed(None),
         ):
             self.assertEqual(set(static_keys({"kotlin", "java"})), {"kotlin", "java"})
+
+
+class TestMovedLanguages(unittest.TestCase):
+    """The one comparison every reuse decision makes."""
+
+    def setUp(self):
+        adapters = {cls().config_key: cls for cls in ADAPTER_REGISTRY.values()}
+        self.python, self.kotlin = str(adapters["python"].VERSION), str(adapters["kotlin"].VERSION)
+
+    def test_a_language_a_run_left_out_or_never_recorded_moved(self):
+        """Why: a server that failed in the stored run is tried again by every run until it is held."""
+        self.assertEqual(moved_languages({"python": FAILED}), {"python"})
+        self.assertEqual(moved_languages({"python": self.python}, {"python", "go"}), {"go"})
+        self.assertEqual(moved_languages({"python": self.python}), set())
+
+    def test_kotlin_compares_its_version_alone_before_a_build_is_installed(self):
+        """Why: a runner that keeps no servers has installed nothing when the update decides."""
+        recorded = {"kotlin": f"{self.kotlin}+262.1"}
+        with _installed(None):
+            self.assertEqual(moved_languages(recorded), set())
+        with _installed("262.1"):
+            self.assertEqual(moved_languages(recorded), set())
+        with _installed("262.2"):
+            self.assertEqual(moved_languages(recorded), {"kotlin"})
+
+    def test_a_cache_records_a_language_its_run_left_out_as_failed(self):
+        results = StaticAnalysisResults()
+        results.add_cfg(Language.PYTHON, CallGraph(language="python"))
+        results.failed_languages = frozenset({"go", "python"})
+
+        self.assertEqual(built_keys(results), {"python": FAILED, "go": FAILED})

@@ -19,7 +19,7 @@ from agents.scope_ids import ROOT_SCOPE_ID
 from codeboarding_workflows.analysis import update_analysis
 from codeboarding_workflows.fingerprint_diff import detect_changes_from_fingerprint
 from diagram_analysis.analysis_json import OUTPUT_VERSION
-from diagram_analysis.diagram_generator import DiagramGenerator, carrier_of, lift_relations
+from diagram_analysis.diagram_generator import NAME_LOCK_OVERLAP, DiagramGenerator, carrier_of, lift_relations
 from diagram_analysis.io_utils import load_analysis_metadata, load_full_analysis
 from diagram_analysis.run_context import RunContext, RunPaths
 from diagram_analysis.run_mode import Reuse
@@ -382,14 +382,20 @@ class TestCarrier(unittest.TestCase):
 
 @patch("diagram_analysis.diagram_generator.ProjectScanner.scan", return_value=[])
 class TestADeletedFile(TreeOnDisk):
-    def test_the_components_that_held_it_are_described_again_keeping_their_names(self, _scan):
-        """Why: a description may be about the code a component lost; nothing else it holds changed."""
+    def test_the_components_that_held_it_are_described_again_named_by_what_stays(self, _scan):
+        """Why: a description may be about the code a component lost; a name stays only while most of its code does."""
         generator, _ = self._generator(2, "first")
         generator.generate_analysis()
-        root, subs = load_full_analysis(self.output) or (None, {})
+        loaded = load_full_analysis(self.output)
+        assert loaded is not None
+        root, subs = loaded
         deleted = "src/billing/core/core_3.py"
         held = {
-            component.component_id: component.name
+            component.component_id: (
+                component.name,
+                sum(len(group.methods) for group in component.file_methods if not group.file_path.endswith(deleted))
+                / sum(len(group.methods) for group in component.file_methods),
+            )
             for analysis in [root, *subs.values()]
             for component in analysis.components
             if any(group.file_path.endswith(deleted) for group in component.file_methods)
@@ -401,6 +407,10 @@ class TestADeletedFile(TreeOnDisk):
         update.generate_analysis_incremental(root, subs)
 
         self.assertEqual({group for _scope, editable, _locked in agent.calls for group in editable}, set(held))
-        after, after_subs = load_full_analysis(self.output) or (None, {})
+        loaded = load_full_analysis(self.output)
+        assert loaded is not None
+        after, after_subs = loaded
         names = {c.component_id: c.name for analysis in [after, *after_subs.values()] for c in analysis.components}
-        self.assertEqual({key: names[key] for key in held}, held)
+        kept = {key: names[key] == name for key, (name, _stays) in held.items()}
+        self.assertEqual(kept, {key: stays >= NAME_LOCK_OVERLAP for key, (_name, stays) in held.items()})
+        self.assertEqual(set(kept.values()), {True, False})  # one of each, so the rule is what decides

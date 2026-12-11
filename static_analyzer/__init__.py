@@ -10,7 +10,7 @@ from pathlib import Path
 
 from infra.install import ensure_language_servers
 from infra.repo_utils.ignore import RepoIgnoreManager
-from static_analyzer.analysis_cache import StaticAnalysisCache, invalidate_files, static_keys
+from static_analyzer.analysis_cache import StaticAnalysisCache, held_languages, invalidate_files, moved_languages
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
 from static_analyzer.config import AdapterName, Language
@@ -777,8 +777,7 @@ class StaticAnalyzer:
                 results = self._run_full_lsp_pass()
             else:
                 cached_results, cached_sha, built_with = warm_start
-                current = static_keys({config.adapter.config_key for config in self._engine_configs})
-                moved = {key for key, value in current.items() if built_with.get(key) != value}
+                moved = moved_languages(built_with, {config.adapter.config_key for config in self._engine_configs})
                 if moved:
                     logger.info(f"Static analysis changed since the pkl for {sorted(moved)}; rebuilding them")
                 recorded = cached_results.source_file_hashes
@@ -803,6 +802,9 @@ class StaticAnalyzer:
                 results = self._update_cached_results(cached_results, changed_files, moved)
 
         results.source_file_hashes = source_file_hashes if reflects_tree else None
+        # Why every language with files and none held, too: a server that failed to start never reached a pass.
+        detected = {config.adapter.config_key for config in self._engine_configs if config.source_files}
+        results.failed_languages |= detected - held_languages(results)
         self._validate_analysis_results(results)
         results.diagnostics = self.collected_diagnostics
         self._cached_results = results
@@ -816,6 +818,7 @@ class StaticAnalyzer:
         explicitly requested ``skip_cache=True``.
         """
         results = StaticAnalysisResults()
+        left_out: set[str] = set()  # the ``lsp_servers`` keys of the configs left out
 
         def analyse_or_leave_out(
             engine_config: EngineConfig, client: LSPClient | None
@@ -829,6 +832,7 @@ class StaticAnalyzer:
             except Exception:
                 adapter = engine_config.adapter
                 logger.exception(f"Error during engine analysis for {adapter.language} in {engine_config.project_path}")
+                left_out.add(adapter.config_key)
                 track_lsp_result(
                     repo_path=self.repository_path,
                     language=adapter.language_enum.value,
@@ -880,6 +884,7 @@ class StaticAnalyzer:
                 f"{node_count} nodes, {edge_count} edges"
             )
         logger.info("Static analysis complete: %s", "; ".join(summaries) or "no languages")
+        results.failed_languages = frozenset(left_out)
         return results
 
     def _analyse_config(
@@ -978,8 +983,8 @@ class StaticAnalyzer:
         # Why the whole language: its configs share one cached bucket, so a rebuilt config's old nodes left in it
         # would come back on the merge, and cutting them out would drop its siblings' cached calls into it.
         rebuilding = {config.adapter.results_language for config, _, changes in planned if changes is None}
-        for language in rebuilding:
-            del carried[language]
+        # Why kept aside: a rebuild whose server fails keeps what the cache held, marked failed to be tried again.
+        before_rebuild = {language: carried.pop(language) for language in rebuilding}
         for language, bucket in carried.items():
             configs = [config for config, _, _ in planned if config.adapter.results_language == language]
             # Why: a full pass analyses no project whose config is gone, deleted files and all.
@@ -993,13 +998,22 @@ class StaticAnalyzer:
 
         rebuilt: list[tuple[LanguageAdapter, dict]] = []
         answered: set[Language] = set()  # the languages with a config not left out
+        failed_rebuilds: set[Language] = set()
+        left_out: set[str] = set()  # the ``lsp_servers`` keys of the configs left out
         for engine_config, resident_client, config_changes in planned:
             adapter, project_path = engine_config.adapter, engine_config.project_path
             language = adapter.results_language
             # A full re-analysis is the full pass's, so a split config runs as its parts. Changed files stay on the
             # config's own server: tsserver loads only the projects of the files it opens.
             if language in rebuilding:
-                rebuilt += self._analyse_config(engine_config, resident_client)
+                try:
+                    rebuilt += self._analyse_config(engine_config, resident_client)
+                except StaticAnalysisFatalError:
+                    raise
+                except Exception:
+                    logger.exception(f"Could not analyse {adapter.language} again in {project_path}; keeping its cache")
+                    left_out.add(adapter.config_key)
+                    failed_rebuilds.add(language)
                 continue
             if not config_changes:
                 answered.add(language)  # nothing for a server to answer, so none is started: the cached state stands
@@ -1017,6 +1031,7 @@ class StaticAnalyzer:
                 # goes too: kept, it would pass for current under the hashes recorded for the whole tree, while
                 # without it the next warm start finds the config uncovered and analyses it.
                 logger.exception(f"Could not start the {adapter.language} server for {project_path}; skipping it")
+                left_out.add(adapter.config_key)
                 bucket = carried[language]
                 owned = {Path(path) for path in bucket.get("source_files", []) if engine_config.owns(Path(path))}
                 carried[language] = invalidate_files(bucket, owned).analysis.to_dict()
@@ -1051,6 +1066,14 @@ class StaticAnalyzer:
         adapters = {config.adapter.results_language: config.adapter for config, _, _ in planned}
         # A language whose every config was left out is left out, as in the full pass.
         carried = {language: bucket for language, bucket in carried.items() if language in answered}
+        # A failed rebuild: the language's other configs' fresh nodes would merge into its stale bucket, so it is
+        # the cache's alone.
+        rebuilt = [(adapter, data) for adapter, data in rebuilt if adapter.results_language not in failed_rebuilds]
+        carried |= {
+            language: before_rebuild[language]
+            for language in failed_rebuilds
+            if before_rebuild[language].get("source_files")
+        }
         for language, bucket in carried.items():
             # The cached diagnostics of files no server answered for this time, under any a server did answer for.
             collected = self.collected_diagnostics.setdefault(language, {})
@@ -1058,7 +1081,8 @@ class StaticAnalyzer:
                 collected.setdefault(path, diagnostics)
         self._absorb_and_link(results, rebuilt + [(adapters[language], bucket) for language, bucket in carried.items()])
         results.incremental_base_results = cached_results
-        results.rebuilt_languages = frozenset(rebuilding)
+        results.rebuilt_languages = frozenset(rebuilding - failed_rebuilds)
+        results.failed_languages = frozenset(left_out)
         return results
 
     def _extract_language_dict(self, cached_results: StaticAnalysisResults, language: Language) -> dict:

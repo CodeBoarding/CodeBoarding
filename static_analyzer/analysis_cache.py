@@ -28,6 +28,8 @@ from filelock import FileLock
 
 from infra.constants import STATIC_ANALYSIS_PKL, STATIC_ANALYSIS_SHA
 from infra.repo_utils.path_utils import to_absolute_path, to_relative_path
+from infra.tool_registry import read_manifest
+from infra.tool_registry.manifest import _recorded_tools
 from infra.utils import get_config
 from static_analyzer.analysis_result import AnalysisData, InvalidatedAnalysis, InvalidatedEdge, StaticAnalysisResults
 from static_analyzer.cfg import CallGraph, EdgeKind, ReferenceEdge
@@ -49,17 +51,48 @@ STATIC_ANALYSIS_LOCK = "static_analysis.lock"
 STATIC_ANALYSIS_TAG = "v21"
 
 
+# The key a cache or analysis records for a language its run left out (its server failed): never today's, so every
+# run analyses it again until it is held.
+FAILED = "failed"
+
+
 def static_keys(config_keys: Collection[str]) -> dict[str, str]:
     """What each language's static analysis is built with, by ``lsp_servers`` key: its adapter's ``VERSION``.
 
     The version moves by hand with any change that can alter what the language's analysis makes of the same tree,
     its server's pin included (``test_tag_version_guard`` fails until it is bumped or the change is confirmed to
-    alter nothing), so a server bump that changes no call rebuilds nothing. A server CodeBoarding does not install
-    (on PATH or under ``--binary-location``) is not recorded: ``fresh_analysis`` or ``--force`` covers its
-    upgrade. JavaScript and TypeScript share a key, as they share a bucket.
+    alter nothing), so a server bump that changes no call rebuilds nothing. kotlin-lsp is the exception: a released
+    Core installs main's nightly pin at run time, so Kotlin's key is ``<VERSION>+<build>`` with the build
+    ``installed.json`` records, and the bare ``VERSION`` before one is installed (``moved_languages`` then compares
+    the version alone). A server CodeBoarding does not install (on PATH or under ``--binary-location``) is not
+    recorded: ``fresh_analysis`` or ``--force`` covers its upgrade. JavaScript and TypeScript share a key, as they
+    share a bucket. Reads no network.
     """
     versions = {cls().config_key: cls.VERSION for cls in ADAPTER_REGISTRY.values()}
-    return {key: str(versions.get(key)) for key in config_keys}
+    kotlin_build = _recorded_tools(read_manifest()).get("kotlin", "") if "kotlin" in config_keys else ""
+    return {
+        key: f"{versions.get(key)}+{kotlin_build}" if key == "kotlin" and kotlin_build else str(versions.get(key))
+        for key in config_keys
+    }
+
+
+def moved_languages(recorded: dict[str, str], languages: Collection[str] | None = None) -> set[str]:
+    """Of *languages* (default: those *recorded*), the ones today's build would analyse otherwise than *recorded*
+    says: another key, ``FAILED``, or none recorded. The one comparison every reuse decision makes."""
+    keys = recorded.keys() if languages is None else languages
+    now = static_keys(keys)
+    return {key for key in keys if not _same_key(recorded.get(key), now[key])}
+
+
+def _same_key(recorded: str | None, now: str) -> bool:
+    # Why the version alone without a build: a runner that keeps no servers has not installed kotlin-lsp yet.
+    return recorded is not None and (recorded == now or ("+" not in now and recorded.partition("+")[0] == now))
+
+
+def built_keys(results: StaticAnalysisResults) -> dict[str, str]:
+    """What a cache or analysis built from *results* records: each held language's key, ``FAILED`` for one its run
+    left out in whole or in part."""
+    return {**static_keys(held_languages(results)), **{key: FAILED for key in results.failed_languages}}
 
 
 def held_languages(results: StaticAnalysisResults) -> set[str]:
@@ -97,6 +130,7 @@ class StaticAnalysisCache:
         # Drop runtime-only warm-start context before deep-copying/pickling the cache artifact.
         portable.incremental_base_results = None
         portable.rebuilt_languages = frozenset()
+        portable.failed_languages = frozenset()
         portable = copy.deepcopy(portable)
         for lang_data in portable.results.values():
             lang_data.visit_paths(self._to_relative)
@@ -183,7 +217,7 @@ class StaticAnalysisCache:
         if not source_sha:
             raise ValueError("source_sha must be non-empty")
         self.artifact_dir.mkdir(parents=True, exist_ok=True)
-        keys = "".join(f"{key}={value}\n" for key, value in sorted(static_keys(held_languages(result)).items()))
+        keys = "".join(f"{key}={value}\n" for key, value in sorted(built_keys(result).items()))
 
         with FileLock(self.lock_path, timeout=30):
             portable = self._relativize(result)

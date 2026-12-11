@@ -249,7 +249,9 @@ for the actual depth. Existing baseline loading behavior is unchanged: prefer
 > it keeping component ids; with no analysis it runs in full. The stdout JSON says which in `reuse`
 > (`unchanged`, `resaved`, `incremental`, `depth`, `regrouped`, `full`). A language moves when its
 > adapter's `VERSION` is bumped; a language-server upgrade that changes no call bumps nothing, so it
-> rebuilds nothing. A regroup or full run counts against your LLM provider like any other full run;
+> rebuilds nothing. Kotlin also moves with the kotlin-lsp build it installs, since a released Core
+> installs JetBrains' current build. A language whose server failed in the stored run is analysed
+> again by every run until it succeeds. A regroup or full run counts against your LLM provider like any other full run;
 > over a tree the pkl was built from, it reads the pkl as it is and starts no language server.
 
 > **Two kinds of full run.** `full` reuses `.codeboarding/static_analysis.pkl`, re-analysing only

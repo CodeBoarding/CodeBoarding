@@ -17,10 +17,6 @@ from enum import Enum
 from agents.change_status import ChangeStatus
 
 
-class ChangeDetectionError(RuntimeError):
-    """Raised when git-based change detection cannot produce a trustworthy diff."""
-
-
 class ChangeType(Enum):
     """Git diff status codes."""
 
@@ -61,10 +57,6 @@ class FileChange:
         """True if file content was modified (not just metadata/rename)."""
         return self.change_type in (ChangeType.MODIFIED, ChangeType.ADDED)
 
-    def is_structural(self) -> bool:
-        """True if this affects file existence (add/delete)."""
-        return self.change_type in (ChangeType.ADDED, ChangeType.DELETED)
-
 
 @dataclass
 class ChangeSet:
@@ -103,9 +95,6 @@ class ChangeSet:
     def renames(self) -> dict[str, str]:
         """old_path -> new_path for rename entries."""
         return {f.old_path: f.file_path for f in self.files if f.is_rename() and f.old_path}
-
-    def has_renames_or_copies(self) -> bool:
-        return any(f.change_type in (ChangeType.RENAMED, ChangeType.COPIED) for f in self.files)
 
     def file_status(self, file_path: str) -> ChangeStatus:
         """Return the ``ChangeStatus`` for *file_path*, or UNCHANGED if unknown.

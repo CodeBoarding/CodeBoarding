@@ -293,7 +293,7 @@ class TestStartClientsGracefulDegradation:
             ) as full,
             patch("static_analyzer.StaticAnalysisCache.load", return_value=(baseline, "baseline", {})),
             # No language's static key has moved since the pkl.
-            patch("static_analyzer.static_keys", return_value={}),
+            patch("static_analyzer.moved_languages", return_value=set()),
             patch("static_analyzer.update_cfg_for_changed_files", side_effect=lambda cached, *_: cached) as update,
         ):
             results = analyzer.analyze(cache_dir=tmp_path, skip_cache=not warm_start)

@@ -8,6 +8,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from static_analyzer.analysis_result import StaticAnalysisResults
+
 from static_analyzer import MAX_CONCURRENT_ENGINES_ENV_VAR, EngineConfig, StaticAnalyzer, get_static_analysis
 from static_analyzer.cfg import CallGraph
 from static_analyzer.config import Language
@@ -139,7 +141,8 @@ def test_a_warm_start_where_no_server_starts_raises_instead_of_returning_an_empt
         analyzer._validate_analysis_results(results)
 
 
-def test_a_warm_start_full_re_analysis_that_fails_raises_instead_of_leaving_the_language_out(tmp_path: Path):
+def test_a_warm_start_full_re_analysis_that_fails_leaves_the_language_out_and_stops_its_server(tmp_path: Path):
+    """Why not raise: every run would fail until the server works again; left out, the next run tries it again."""
     analyzer, servers = _analyzer(tmp_path, resident_servers=False)
 
     def analyse(config: EngineConfig, _client: MagicMock) -> dict:
@@ -149,10 +152,12 @@ def test_a_warm_start_full_re_analysis_that_fails_raises_instead_of_leaving_the_
 
     with _patched(analyzer, servers, analyse):
         analyzer.start_clients()
-        with pytest.raises(RuntimeError, match="tsserver crashed"):
-            analyzer._update_cached_results(MagicMock(), None)
+        results = analyzer._update_cached_results(StaticAnalysisResults(), None)
 
-    assert servers.running == []
+    typescript = {
+        c.adapter.config_key for c in analyzer._engine_configs if c.adapter.language_enum is Language.TYPESCRIPT
+    }
+    assert (results.failed_languages, servers.running) == (typescript, [])
 
 
 class _Servers:

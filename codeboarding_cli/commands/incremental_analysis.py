@@ -7,7 +7,7 @@ from typing import Any
 from agents.llm_config import LLMConfigError
 from agents.llm_errors import LLMAuthError, LLMQuotaError
 from diagram_analysis.exceptions import ScopeSemanticsError
-from codeboarding_cli.bootstrap import bootstrap_environment, resolve_local_run_paths
+from codeboarding_cli.bootstrap import bootstrap_environment, depth_cap, resolve_local_run_paths
 from codeboarding_cli.view_instructions import print_view_instructions
 from codeboarding_workflows.analysis import BaselineUnavailableError, update_analysis
 from diagram_analysis import RunContext
@@ -26,7 +26,7 @@ def add_arguments(subparsers: argparse._SubParsersAction, parents: list[argparse
     parser.add_argument(
         "--depth-cap",
         dest="depth_cap",
-        type=int,
+        type=depth_cap,
         default=None,
         help=(
             "Bring the analysis to this depth cap and let Core decide everything: with no analysis to update it "

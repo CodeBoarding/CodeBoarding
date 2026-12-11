@@ -34,7 +34,7 @@ from diagram_analysis.diagram_generator import (
     _ComponentBaseline,
     _IncrementalPreparation,
     _MembershipBaseline,
-    _component_depth,
+    component_depth,
     _component_expansion_seeds,
 )
 from diagram_analysis.exceptions import ClusteringScopeUnavailableError, ScopeSemanticsError
@@ -1577,11 +1577,11 @@ class TestDiagramGenerator(unittest.TestCase):
         self.assertIn(str(self.output_dir), str(ctx.exception))
 
     def test_component_depth_uses_absolute_hierarchical_depth(self):
-        self.assertEqual(_component_depth("1"), 1)
-        self.assertEqual(_component_depth("1.1"), 2)
-        self.assertEqual(_component_depth("1.1.3"), 3)
-        self.assertEqual(_component_depth(None), 1)
-        self.assertEqual(_component_depth(""), 1)
+        self.assertEqual(component_depth("1"), 1)
+        self.assertEqual(component_depth("1.1"), 2)
+        self.assertEqual(component_depth("1.1.3"), 3)
+        self.assertEqual(component_depth(None), 1)
+        self.assertEqual(component_depth(""), 1)
 
     def test_component_expansion_seeds_skip_components_at_max_depth(self):
         root = Component(name="Root", description="", key_entities=[], component_id="1")

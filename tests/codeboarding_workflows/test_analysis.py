@@ -249,6 +249,7 @@ def saving_generator(**kwargs) -> DiagramGenerator:
     generator.static_analysis = None
     generator.built_with = None
     generator._progress_record = (None, kwargs["depth_cap"])
+    generator._static_analysis_unsaved = False
     generator.clustering_hierarchy = None
     generator._baseline_global_relations = None
     generator._scopes_unnamed = generator._scopes_enriched = 0

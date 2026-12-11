@@ -17,7 +17,7 @@ from agents.scope_ids import ROOT_SCOPE_ID
 from codeboarding_workflows.fingerprint_diff import BaselineUnavailableError, detect_changes_from_fingerprint
 from diagram_analysis import DiagramGenerator
 from diagram_analysis.analysis_json import OUTPUT_VERSION, require_format_version
-from diagram_analysis.diagram_generator import CarryMode
+from diagram_analysis.diagram_generator import CarryMode, component_depth
 from diagram_analysis.exceptions import UnreadableAnalysisError
 from diagram_analysis.io_utils import (
     load_analysis_metadata,
@@ -30,7 +30,7 @@ from diagram_analysis.run_context import DEFAULT_DEPTH_CAP, RunContext, RunPaths
 from diagram_analysis.run_mode import Reuse
 from infra.constants import ANALYSIS_FILENAME
 from infra.repo_utils.change_detector import ChangeSet
-from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache, static_keys
+from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache, moved_languages
 from static_analyzer.clustering import GROUPING_VERSION
 from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
 
@@ -261,12 +261,12 @@ def update_analysis(
             raise
         changes = None
     # A sub-analysis holds the level below its component, so one at the new depth or deeper goes.
-    sub_analyses = {scope_id: sub for scope_id, sub in sub_analyses.items() if scope_id.count(".") + 1 < depth}
+    sub_analyses = {scope_id: sub for scope_id, sub in sub_analyses.items() if component_depth(scope_id) < depth}
 
     if changes is None:
         return regroup("names", "it has no fingerprint of the tree it was built from")
     recorded_keys = built_with["static_keys"]
-    moved = sorted(key for key, now in static_keys(recorded_keys).items() if now != recorded_keys[key])
+    moved = sorted(moved_languages(recorded_keys))
     if not changes.files and not moved and depth == stored_depth and built_with["output_version"] == OUTPUT_VERSION:
         logger.info(f"Nothing changed since the analysis of '{run_paths.project_name}'; it stands as it is.")
         return Reuse.UNCHANGED, (output_dir / ANALYSIS_FILENAME).resolve()

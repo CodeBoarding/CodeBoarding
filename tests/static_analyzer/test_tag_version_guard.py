@@ -8,10 +8,11 @@ confirmed) for:
 - the shared static analysis (``STATIC_ANALYSIS_TAG``): the engine every language runs on, and the helpers that
   decide which files it reads and how it names them;
 - each language (its adapter's ``VERSION``): the adapter, its language's scanners, its server's command line and
-  settings, and the server's pin in ``infra/tool_registry/`` (kotlin-lsp's nightly pin file too). A server bump whose
-  language tests show the same calls updates the digest alone, and no analysis is rebuilt;
-- the grouping (``GROUPING_VERSION``): ``static_analyzer/clustering/``, the component ids and the packages
-  ``uv.lock`` pins;
+  settings, and the server's pin in ``infra/tool_registry/``. A server bump whose language tests show the same calls
+  updates the digest alone, and no analysis is rebuilt. Not kotlin-lsp's nightly pin: its installed build is in
+  Kotlin's static key, so a nightly bump PR passes here and rebuilds Kotlin alone where the new build is installed;
+- the grouping (``GROUPING_VERSION``): ``static_analyzer/clustering/``, the component ids, how the arrows between
+  components are drawn from the call graph, and the packages ``uv.lock`` pins;
 - the writer (``OUTPUT_VERSION``): the analysis.json model, reader and writer, ``health/`` and ``output_generators/``.
 
 Every file git tracks under those paths counts, Python by what it runs and any other file whole.
@@ -76,7 +77,14 @@ NOT_ENGINE = (
 )
 # The helpers outside ``static_analyzer/`` that decide which files the engine reads and how it names their paths.
 ENGINE_HELPERS = ("infra/repo_utils/ignore.py", "infra/repo_utils/path_utils.py")
-GROUPING_FILES = ("static_analyzer/clustering/", "infra/clustering_ids.py", "uv.lock")
+# The arrows are drawn from the call graph between groups, so how they are built is the grouping's too.
+GROUPING_FILES = (
+    "static_analyzer/clustering/",
+    "infra/clustering_ids.py",
+    "diagram_analysis/cluster_relations.py",
+    "diagram_analysis/reference_resolver.py",
+    "uv.lock",
+)
 OUTPUT_FILES = (
     "diagram_analysis/analysis_json.py",
     "diagram_analysis/io_utils.py",
@@ -87,21 +95,21 @@ OUTPUT_FILES = (
 )
 
 # The version, and the digest of its sources it was last bumped (or confirmed) for.
-SHARED = ("v21", "83b9ff2cef4e0e012b5100c7a4aa0aab1848ee93fef2c3f6b8a603b16f4334f3")
+SHARED = ("v21", "a65db76e913e51a9dbdeb64f1376494fba0cdfc9abbc42e3b74688022abf9b14")
 LANGUAGES = {
     "cpp": (1, "fc73f91fb1fd532c65ad4946bc88d83f9b7fb286522d8ca8a7a9c4f84df69eeb"),
     "csharp": (1, "4c57a4fabea9cb44900e8383850956967bf9bd12d3f065af42d2e8c11c1a78a9"),
     "dart": (1, "0274fec3aa1400122685107da66506bc2b59b1797a0df2ee8c8820d78ee14f78"),
     "go": (1, "b52e300d02e1975983cbebd0ebe3ab317074b5a79794526f8c25082781c478b2"),
     "java": (1, "2284a1a1ca25cd2e72aaf7e23e2339d397e63f4160bccad9137046729f746557"),
-    "kotlin": (1, "65dcb8175d0da98b051a5e3b30546b31b0b49374639c960b64626869ad4ff86f"),
+    "kotlin": (1, "05290c4edb0d10bd9126a35c08e10c2c42af9aaa3ef4bd00bd6eb2cb2a5ca13e"),
     "php": (1, "a726caae2efe064cc8a0fc43cad5652903545581b8645b4e196e5da0bad7a2f5"),
     "python": (1, "315523bd03ed6072c12207301578a62c528adffb05965705fb3b7d99afa408d4"),
     "rust": (1, "efac0ef5482aa5e44693cebf2c9d77988950dc11c2e36fb144c56622c93dee5c"),
     "typescript": (1, "583d6a6776b2222d2a2dd1127d0eeaccff8c22757624f119ebea2bdd08c18d26"),
 }
-GROUPING = (1, "7e13b3f00cbc420e9036f2f12a2b6f192f189a4b3c478d7ba1c52a1e56246181")
-OUTPUT = (1, "80cbe4740eb58abc37bbf94a3c29bdee6cd06977ab28bf65a20a3f73272024d3")
+GROUPING = (1, "c3977d27ea322c8174ded83588c5b0e00ec3e4589188de7c9db2bd593e9a3b1a")
+OUTPUT = (1, "7ab45f3fb7b86201c89006d75651a87bdd63fa1a9785cf94876dcd984b41501b")
 
 BUMP = (
     "{what} changed. If the change can alter what that stage makes of the same input, bump {version} (with a line "
@@ -181,9 +189,10 @@ def _shared_digest(repository: Path) -> str:
 
 
 def _server_pin(key: str) -> bytes:
-    """What CodeBoarding installs a language's server from, kotlin-lsp's pin file included; none for a server it
-    does not install (Dart's comes with the SDK)."""
-    return "".join(tool_fingerprint(dep) for dep in TOOL_REGISTRY if dep.key == key).encode()
+    """What CodeBoarding installs a language's server from; none for a server it does not install (Dart's comes with
+    the SDK). Not kotlin-lsp's: its pin moves nightly on main and a released Core installs it at run time, so the
+    installed build is part of Kotlin's static key instead (``static_keys``)."""
+    return "".join(tool_fingerprint(dep) for dep in TOOL_REGISTRY if dep.key == key and key != "kotlin").encode()
 
 
 def _language_digest(repository: Path, key: str) -> str:

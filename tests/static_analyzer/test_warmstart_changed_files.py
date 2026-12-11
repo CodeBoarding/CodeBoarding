@@ -71,7 +71,7 @@ class TestAnalyzeScopesTheWarmStart(unittest.TestCase):
         updated = StaticAnalysisResults()
         with (
             patch("static_analyzer.StaticAnalysisCache", return_value=cache),
-            patch("static_analyzer.static_keys", side_effect=lambda keys: dict.fromkeys(keys, "now")),
+            patch("static_analyzer.analysis_cache.static_keys", side_effect=lambda keys: dict.fromkeys(keys, "now")),
             patch.object(analyzer, "_update_cached_results", return_value=updated) as update,
             patch.object(analyzer, "_validate_analysis_results"),
         ):
@@ -215,6 +215,23 @@ class TestWarmStartChangedFiles(unittest.TestCase):
         ):
             analyzer._update_cached_results(self.cached, set(), moved={"go"})
         rebuild.assert_called_once_with(go, client)
+
+    def test_a_rebuild_whose_server_fails_keeps_the_cache_and_is_left_out(self) -> None:
+        """Why: raising here failed every run until the server worked again; left out, the next run tries again."""
+        analyzer = _analyzer_with_one_engine(self.project, changed_files=set())
+        ((_, client),) = analyzer._engine_clients
+        go_adapter = MagicMock(language="Go", config_key="go")
+        go_adapter.rebuilds_for.return_value = False
+        analyzer._engine_clients.append((EngineConfig(adapter=go_adapter, project_path=self.project), client))
+        cached = {"source_files": [self.project / "main.go"]}
+        with (
+            patch.object(analyzer, "_extract_language_dict", return_value=cached),
+            patch.object(analyzer, "_analyse_config", side_effect=RuntimeError("gopls failed")),
+            patch.object(analyzer, "_absorb_into_results") as absorb,
+        ):
+            results = analyzer._update_cached_results(self.cached, set(), moved={"go"})
+        self.assertEqual((results.failed_languages, results.rebuilt_languages), ({"go"}, frozenset()))
+        self.assertIn(cached, [call.args[2] for call in absorb.call_args_list])
 
     @patch("static_analyzer.update_cfg_for_changed_files")
     def test_a_language_with_no_changes_keeps_its_cache_without_a_server(self, mock_update) -> None:

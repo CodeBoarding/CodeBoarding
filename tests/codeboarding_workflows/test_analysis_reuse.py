@@ -27,7 +27,7 @@ from diagram_analysis.run_context import RunContext, RunPaths
 from diagram_analysis.run_mode import Reuse
 from infra.repo_utils.ignore import RepoIgnoreManager
 from static_analyzer import EngineConfig, StaticAnalyzer
-from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache, held_languages, static_keys
+from static_analyzer.analysis_cache import FAILED, STATIC_ANALYSIS_TAG, StaticAnalysisCache, held_languages, static_keys
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
 from static_analyzer.clustering import GROUPING_VERSION
@@ -297,7 +297,7 @@ class TestAStaticKeyChangeRebuildsItsLanguage:
         """The full re-analyses of a warm start over an unchanged tree, with *key* the static key now."""
         analyzer = analyzer_over(repo)
         with (
-            patch("static_analyzer.static_keys", side_effect=lambda keys: dict.fromkeys(keys, key)),
+            patch("static_analyzer.analysis_cache.static_keys", side_effect=lambda keys: dict.fromkeys(keys, key)),
             patch.object(analyzer, "_spawn_engine_client"),
             patch.object(
                 analyzer,
@@ -491,6 +491,16 @@ class TestUpdateAnalysisReusesWhatStillHolds:
         build.assert_called_once()
         full.assert_not_called()
 
+    def test_a_language_the_stored_run_left_out_is_tried_again(self, repo: Path, analysed: Path) -> None:
+        """Why: a server that failed once would otherwise stay missing, ``unchanged``, until a file changed."""
+        _python_built_with(analysed, FAILED)
+
+        reuse, full, build = self._update(repo, analysed)
+
+        assert reuse == Reuse.RESAVED
+        build.assert_called_once()
+        full.assert_not_called()
+
     def test_a_moved_adapter_that_finds_other_calls_is_an_incremental_update(self, repo: Path, analysed: Path) -> None:
         _python_built_with(analysed, "0")
 
@@ -620,8 +630,15 @@ class TestARunWithNoChangedFileReadsTheStaticCacheAsItIs:
 
         analyse.assert_not_called()
 
+    def test_a_language_its_run_left_out_still_runs_it(self, repo: Path, analysed: Path) -> None:
+        """Why: read as it is, a cache missing a language whose server failed would never try it again."""
+        _python_built_with(analysed, FAILED)
+        for regroup in (False, True):
+            _results, analyse = self._static_analysis(repo, analysed, regroup)
+            analyse.assert_called_once()
+
     def test_a_moved_adapter_or_a_changed_file_still_runs_it(self, repo: Path, analysed: Path) -> None:
-        with patch("diagram_analysis.diagram_generator.static_keys", return_value={"python": "moved"}):
+        with patch("static_analyzer.analysis_cache.static_keys", return_value={"python": "moved"}):
             _results, analyse = self._static_analysis(repo, analysed)
         analyse.assert_called_once()
 

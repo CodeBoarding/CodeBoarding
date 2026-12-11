@@ -4,10 +4,9 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-from agents.llm_config import LLMConfigError
 from agents.llm_errors import LLMAuthError, LLMQuotaError
 from diagram_analysis.exceptions import ScopeSemanticsError
-from codeboarding_cli.bootstrap import bootstrap_environment, resolve_local_run_paths
+from codeboarding_cli.bootstrap import bootstrap_environment, depth_cap, resolve_local_run_paths
 from codeboarding_cli.view_instructions import print_view_instructions
 from codeboarding_workflows.analysis import run_full
 from codeboarding_workflows.orchestration import run_analysis_pipeline
@@ -55,7 +54,7 @@ def add_arguments(subparsers: argparse._SubParsersAction, parents: list[argparse
     parser.add_argument(
         "--depth-cap",
         dest="depth_cap",
-        type=int,
+        type=depth_cap,
         default=DEFAULT_DEPTH_CAP,
         help=(
             "Maximum allowed hierarchy depth for automatic expansion (default: "
@@ -99,11 +98,7 @@ def run_from_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
 def _run_local(args: argparse.Namespace) -> None:
     run_paths = resolve_local_run_paths(args)
 
-    try:
-        bootstrap_environment(run_paths.output_dir, args.binary_location)
-    except LLMConfigError as exc:
-        logger.error("LLM provider not configured: %s", exc)
-        raise SystemExit(1) from exc
+    bootstrap_environment(run_paths.output_dir, args.binary_location)
     logger.info("Starting CodeBoarding documentation generation...")
 
     should_monitor = args.enable_monitoring or monitoring_enabled()
@@ -137,11 +132,7 @@ def _run_remote(args: argparse.Namespace) -> None:
     output_dir = Path.cwd() / CODEBOARDING_DIR_NAME
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    try:
-        bootstrap_environment(output_dir, args.binary_location)
-    except LLMConfigError as exc:
-        logger.error("LLM provider not configured: %s", exc)
-        raise SystemExit(1) from exc
+    bootstrap_environment(output_dir, args.binary_location)
     logger.info("Starting CodeBoarding documentation generation...")
 
     if not args.repositories:

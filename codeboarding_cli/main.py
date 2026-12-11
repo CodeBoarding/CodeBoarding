@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from agents.llm_config import CODEBOARDING_KEY_TAIL
+from agents.llm_config import CODEBOARDING_KEY_TAIL, LLMConfigError
 from agents.llm_errors import EXIT_AUTH_ERROR, EXIT_QUOTA_EXHAUSTED, LLMAuthError, LLMQuotaError
 from codeboarding_cli.bootstrap import resolve_local_run_paths
 from codeboarding_cli.commands import full_analysis, incremental_analysis, partial_analysis
@@ -109,6 +109,9 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None
                     repo_name=run_paths.project_name,
                     output_dir=run_paths.output_dir,
                 )
+    except LLMConfigError as exc:
+        logger.error("%sLLM provider not configured: %s", _ERROR_PREFIX, exc)
+        raise SystemExit(1) from exc
     except LLMAuthError as exc:
         logger.error("%s%s", _ERROR_PREFIX, exc)
         if exc.key_tail != CODEBOARDING_KEY_TAIL:

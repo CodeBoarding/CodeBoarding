@@ -15,6 +15,14 @@ from infra.vscode_constants import update_config
 logger = logging.getLogger(__name__)
 
 
+def depth_cap(value: str) -> int:
+    """``--depth-cap``: a number of levels, so 1 or more."""
+    depth = int(value)
+    if depth < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more, not {value}")
+    return depth
+
+
 def resolve_local_run_paths(args: argparse.Namespace) -> RunPaths:
     """Derive the paths + project name shared by all local-mode commands.
 
