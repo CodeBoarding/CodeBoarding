@@ -14,7 +14,7 @@ import pytest
 
 from agents import LLM_VERSION
 from agents.agent_responses import AnalysisInsights, Component
-from agents.content_hash import hash_repo_source_files
+from agents.content_hash import hash_repo_source_files, tree_hash_from_file_hashes
 from agents.llm_errors import LLMQuotaError
 from codeboarding_cli.main import main
 from agents.llm_config import get_current_agent_model_ref
@@ -577,7 +577,9 @@ class TestUpdateAnalysisReusesWhatStillHolds:
 class TestARunWithNoChangedFileReadsTheStaticCacheAsItIs:
     """Why: an analyzer prepares every project (installs, restores, a retry of a server that failed) first."""
 
-    def _static_analysis(self, repo: Path, output_dir: Path) -> tuple[StaticAnalysisResults, MagicMock]:
+    def _static_analysis(
+        self, repo: Path, output_dir: Path, regroup: bool = False
+    ) -> tuple[StaticAnalysisResults, MagicMock]:
         generator = DiagramGenerator(
             repo_location=repo,
             temp_folder=repo.parent,
@@ -586,7 +588,7 @@ class TestARunWithNoChangedFileReadsTheStaticCacheAsItIs:
             depth_cap=2,
             run_id="rid",
             log_path="logs/run.log",
-            changes=detect_changes_from_fingerprint(repo, output_dir),
+            changes=None if regroup else detect_changes_from_fingerprint(repo, output_dir),
         )
         with patch("diagram_analysis.diagram_generator.get_static_analysis") as analyse:
             return generator._get_static_with_new_analyzer(), analyse
@@ -597,14 +599,36 @@ class TestARunWithNoChangedFileReadsTheStaticCacheAsItIs:
         analyse.assert_not_called()
         assert set(results.get_cfg(Language.PYTHON).nodes) == {"a.a"}
 
+    def test_a_regroup_or_full_run_over_the_same_tree_builds_no_analyzer(self, repo: Path, analysed: Path) -> None:
+        """Why: a new model or grouping, or a lost analysis.json, changes nothing the static analysis made."""
+        _results, analyse = self._static_analysis(repo, analysed, regroup=True)
+
+        analyse.assert_not_called()
+
+    def test_the_run_after_one_that_saved_the_cache_and_stopped_builds_no_analyzer(
+        self, repo: Path, analysed: Path
+    ) -> None:
+        """Why: a cancelled update saved the cache at today's tree; its edit is still new to ``analysis.json``."""
+        (repo / "a.py").write_text("def a():\n    return 1\n")
+        hashes = hash_repo_source_files(repo)
+        results = StaticAnalysisResults()
+        results.add_cfg(Language.PYTHON, CallGraph(language="python"))
+        results.source_file_hashes = hashes
+        StaticAnalysisCache(analysed, repo).save(results, source_sha=tree_hash_from_file_hashes(hashes))
+
+        _results, analyse = self._static_analysis(repo, analysed)
+
+        analyse.assert_not_called()
+
     def test_a_moved_adapter_or_a_changed_file_still_runs_it(self, repo: Path, analysed: Path) -> None:
         with patch("diagram_analysis.diagram_generator.static_keys", return_value={"python": "moved"}):
             _results, analyse = self._static_analysis(repo, analysed)
         analyse.assert_called_once()
 
         (repo / "a.py").write_text("def a():\n    return 1\n")
-        _results, analyse = self._static_analysis(repo, analysed)
-        analyse.assert_called_once()
+        for regroup in (False, True):
+            _results, analyse = self._static_analysis(repo, analysed, regroup)
+            analyse.assert_called_once()
 
 
 def _with_hashes(results: StaticAnalysisResults, repo: Path) -> StaticAnalysisResults:

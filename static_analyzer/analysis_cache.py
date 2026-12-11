@@ -150,6 +150,11 @@ class StaticAnalysisCache:
         logger.info(f"Loaded static analysis from cache: {self.pkl_path}")
         return result, lines[-1], _tag_keys(lines)
 
+    def source_sha(self) -> str | None:
+        """The source SHA the tag records, without loading the pkl; ``None`` when there is no pkl of this tag."""
+        lines = self._tag() if self.pkl_path.exists() else None
+        return None if lines is None else lines[-1]
+
     def keys(self) -> dict[str, str] | None:
         """The static keys the pkl was built with, from its tag alone; ``None`` when there is no pkl of this tag."""
         if not self.pkl_path.exists():

@@ -241,14 +241,16 @@ for the actual depth. Existing baseline loading behavior is unchanged: prefer
 > **Letting Core decide.** `incremental --depth-cap N` brings the analysis to depth `N` and reuses
 > every stage whose version still holds, as recorded in `metadata.built_with`: nothing moved returns
 > it as it is; a new writer, or a shallower depth, saves it again; changed files or a deeper depth
-> update it from `static_analysis.pkl`, describing only what is new; a language whose server or
+> update it from `static_analysis.pkl`, describing only what is new (a component that lost a deleted
+> or moved file is described again, keeping its name while most of its code stays); a language whose
 > adapter moved is analysed again alone, and only the components whose calls changed are described
 > again (none when it finds the same calls); a new static-analysis or grouping version, or a missing
 > pkl or `fingerprint.json`, regroups it keeping component names; a new LLM version or model regroups
 > it keeping component ids; with no analysis it runs in full. The stdout JSON says which in `reuse`
 > (`unchanged`, `resaved`, `incremental`, `depth`, `regrouped`, `full`). A language moves when its
 > adapter's `VERSION` is bumped; a language-server upgrade that changes no call bumps nothing, so it
-> rebuilds nothing. A regroup or full run counts against your LLM provider like any other full run.
+> rebuilds nothing. A regroup or full run counts against your LLM provider like any other full run;
+> over a tree the pkl was built from, it reads the pkl as it is and starts no language server.
 
 > **Two kinds of full run.** `full` reuses `.codeboarding/static_analysis.pkl`, re-analysing only
 > the files whose content changed since, and in full any language whose adapter's `VERSION` moved

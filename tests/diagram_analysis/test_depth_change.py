@@ -378,3 +378,29 @@ class TestCarrier(unittest.TestCase):
         }.items():
             with self.subTest(endpoint=endpoint):
                 self.assertEqual(carrier(endpoint), expected)
+
+
+@patch("diagram_analysis.diagram_generator.ProjectScanner.scan", return_value=[])
+class TestADeletedFile(TreeOnDisk):
+    def test_the_components_that_held_it_are_described_again_keeping_their_names(self, _scan):
+        """Why: a description may be about the code a component lost; nothing else it holds changed."""
+        generator, _ = self._generator(2, "first")
+        generator.generate_analysis()
+        root, subs = load_full_analysis(self.output) or (None, {})
+        deleted = "src/billing/core/core_3.py"
+        held = {
+            component.component_id: component.name
+            for analysis in [root, *subs.values()]
+            for component in analysis.components
+            if any(group.file_path.endswith(deleted) for group in component.file_methods)
+        }
+        self.layout["billing"]["core"] = 3
+        (self.repo / deleted).unlink()
+
+        update, agent = self._generator(2, "second", incremental=True)
+        update.generate_analysis_incremental(root, subs)
+
+        self.assertEqual({group for _scope, editable, _locked in agent.calls for group in editable}, set(held))
+        after, after_subs = load_full_analysis(self.output) or (None, {})
+        names = {c.component_id: c.name for analysis in [after, *after_subs.values()] for c in analysis.components}
+        self.assertEqual({key: names[key] for key in held}, held)

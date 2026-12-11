@@ -682,6 +682,9 @@ class DiagramGenerator:
         # The members a language analysed again in full now calls differently, though their files did not change;
         # the update reads it to tell a resave from an incremental run.
         self.members_with_moved_calls: set[str] = set()
+        # The components an update found holding less code than before (deleted or moved files): described again,
+        # their names kept by the usual overlap rule.
+        self._components_that_lost_code: set[str] = set()
         # Incremental-only baseline captured at the top of ``generate_analysis_incremental``,
         # so the save-time global relation rebuild can carry an edge between two unchanged
         # components over verbatim instead of re-deriving (and re-labelling) it.
@@ -1345,6 +1348,14 @@ class DiagramGenerator:
             if node.file_path
         }
         remove_deleted_files(root_analysis, sub_analyses, live_files)
+        # Why: what a component's description says may be about the code it lost (a deleted or moved file).
+        self._components_that_lost_code = {
+            component.component_id
+            for _scope_id, analysis in _iter_incremental_scopes(root_analysis, sub_analyses)
+            for component in analysis.components
+            if component.component_id
+            and self._baseline_member_keys.get(component.component_id, frozenset()) - _member_keys(component)
+        }
 
         changed_members = (
             compute_changed_members(
@@ -1391,6 +1402,7 @@ class DiagramGenerator:
             structure_changed=hierarchy_differs(self.clustering_hierarchy, persisted),
             baseline_membership=baseline_membership,
             has_membership_changes=moved_calls.has_membership_changes
+            or bool(self._components_that_lost_code)
             or (changed_members.has_membership_changes if changed_members is not None else False),
             has_source_changes=bool(self._changed_members or self._changed_unattributed_files),
         )
@@ -1562,15 +1574,9 @@ class DiagramGenerator:
             logger.info("Force full analysis: skipping static analysis cache")
         if disable_reuse:
             logger.info("CODEBOARDING_DISABLE_CACHE_REUSE set; skipping static analysis cache")
-        unchanged = not skip_cache and self.changes is not None and not self.changes.files
-        warm_start = StaticAnalysisCache(self.output_dir, self.repo_location).load() if unchanged else None
-        if warm_start is not None:
-            cached, _sha, recorded = warm_start
-            moved = {key for key, value in static_keys(held_languages(cached)).items() if recorded.get(key) != value}
-            # Why: an analyzer prepares every project (installs, restores) before it finds nothing to do.
-            if cached.source_file_hashes == self._source_tree_fingerprint_map() and not moved:
-                logger.info("No file and no adapter moved since the static analysis; reading it as it is.")
-                return cached
+        current = None if skip_cache else self._static_cache_of_this_tree()
+        if current is not None:
+            return current
         return get_static_analysis(
             self.repo_location,
             skip_cache=skip_cache,
@@ -1579,6 +1585,29 @@ class DiagramGenerator:
             changed_files=self._changed_files_for_static_analysis(),
             source_file_hashes=self._source_tree_fingerprint_map(),
         )
+
+    def _static_cache_of_this_tree(self) -> StaticAnalysisResults | None:
+        """The static cache when it was built over today's tree by today's adapters: read as it is, no analyzer.
+
+        Why: an analyzer prepares every project (installs, restores, starts servers) before it finds nothing to do.
+        That holds for a regroup or a full run over an unchanged tree, and for the run after one that failed past
+        saving the cache. Loaded when no file is known to have changed, or when the tag's tree hash is today's, so
+        an update whose files did change does not load the pkl here and again in the analyzer.
+        """
+        cache = StaticAnalysisCache(self.output_dir, self.repo_location)
+        if self.changes is not None and self.changes.files and cache.source_sha() != self._source_tree_hash():
+            return None
+        loaded = cache.load()
+        if loaded is None:
+            return None
+        cached, _sha, recorded = loaded
+        moved = {key for key, value in static_keys(held_languages(cached)).items() if recorded.get(key) != value}
+        if cached.source_file_hashes != self._source_tree_fingerprint_map() or moved:
+            return None
+        logger.info("No file and no adapter moved since the static analysis; reading it as it is.")
+        # The graph an update diffs against is the cache's, as when the analyzer finds nothing to re-analyse.
+        cached.incremental_base_results = copy.copy(cached)
+        return cached
 
     def _persist_static_analysis_artifact(self) -> None:
         """Save the static analysis as ``static_analysis.pkl`` with its source-state tag."""
@@ -2106,7 +2135,7 @@ class DiagramGenerator:
                 hierarchy,
                 root_analysis,
                 sub_analyses,
-                apply_result.refresh_ids | apply_result.new_component_ids,
+                apply_result.refresh_ids | apply_result.new_component_ids | self._components_that_lost_code,
                 baseline_membership,
                 generated_scope_ids,
             )
