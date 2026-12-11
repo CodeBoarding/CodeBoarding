@@ -64,13 +64,13 @@ def link_external_call_sites(
     edges: list[tuple[str, str]] = []
     unresolved: list[ExternalCallSite] = []
     reached: set[tuple[str, str, int, int]] = set()
-    dispatched: dict[str, list[tuple[Node, CallSite]]] = {}
+    dispatched: dict[str, list[tuple[Node, CallSite, str]]] = {}
     for site in sorted(sites, key=lambda site: site.kind == RECEIVER):
         caller = index.node(site.caller)
         if caller is None:
             continue
         if site.kind == OVERRIDE:
-            dispatched.setdefault(site.member, []).append((caller, site.call_site))
+            dispatched.setdefault(site.member, []).append((caller, site.call_site, site.receiver))
             continue
         written = (site.caller, site.call_site.file, site.call_site.line, site.call_site.column)
         if site.kind == RECEIVER and written in reached:
@@ -87,8 +87,11 @@ def link_external_call_sites(
         dispatched_from = call_graph.nodes.get(qualified_name)
         overrides = override_nodes(index, dispatched_from) if dispatched_from is not None else []
         elsewhere = [node for node in overrides if node.file_path not in analysed_files]
-        for caller, call_site in calls if elsewhere else []:
-            edges.extend(_add_edges(call_graph, caller, elsewhere, call_site))
+        if dispatched_from is None or not elsewhere:
+            continue
+        owner = parent_qualified_name(dispatched_from.fully_qualified_name)
+        for caller, call_site, receiver in calls:
+            edges.extend(_add_edges(call_graph, caller, _run_by(index, owner, receiver, elsewhere), call_site))
 
     logger.info(
         "External call sites: %d kept, %d new edges, %d point outside this graph",
@@ -140,6 +143,26 @@ def _implementations(index: GraphIndex, targets: CallTargets) -> list[Node]:
             if implementation is not None:
                 found.append(implementation)
             frontier.extend(index.derived.get(subtype, []))
+    return found
+
+
+def _run_by(index: GraphIndex, owner: str, receiver: str, overrides: list[Node]) -> list[Node]:
+    """The *overrides* a call on a *receiver* deriving from *owner* can run: those at or below *receiver*."""
+    if not receiver or receiver not in _types_at_or_below(index, owner):
+        return overrides
+    reachable = _types_at_or_below(index, receiver)
+    return [node for node in overrides if parent_qualified_name(node.fully_qualified_name) in reachable]
+
+
+def _types_at_or_below(index: GraphIndex, type_name: str) -> set[str]:
+    """*type_name* and every type the merged INHERITS edges derive from it."""
+    found = {type_name}
+    frontier = [type_name]
+    while frontier:
+        for derived in index.derived.get(frontier.pop(), []):
+            if derived.fully_qualified_name not in found:
+                found.add(derived.fully_qualified_name)
+                frontier.append(derived.fully_qualified_name)
     return found
 
 

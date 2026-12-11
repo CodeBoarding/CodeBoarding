@@ -132,6 +132,8 @@ _MEMBER_ACCESS_NODE_TYPES = frozenset(
 )
 # Receivers naming the enclosing class's base: a member named on one is not dispatched.
 _BASE_RECEIVER_NODE_TYPES = frozenset({"super", "base", "super_expression"})
+# C# callees with no receiver, so the running object is it: ``M()``, ``M<T>()``.
+_CSHARP_SELF_CALLEE_NODE_TYPES = frozenset({"identifier", "generic_name"})
 # A member is written, not read, as the ``left`` of one of these.
 _ASSIGNMENT_NODE_TYPES = frozenset(
     {"assignment", "assignment_expression", "augmented_assignment", "augmented_assignment_expression"}
@@ -376,6 +378,8 @@ _BASE_GROUP_NODE_TYPES = frozenset({"type_list"})
 _MEMBER_DECLARATION_NODE_TYPES = frozenset(
     {"method_declaration", "property_declaration", "indexer_declaration", "event_declaration"}
 )
+_GENERIC_PARAMETER_LIST_NODE_TYPES = frozenset({"type_parameter_list", "type_argument_list"})
+_QUALIFIED_NAME_NODE_TYPES = frozenset({"qualified_name", "alias_qualified_name"})
 # Conditional-compilation lines, blanked (not removed) so byte offsets survive.
 # Restricted to languages where ``#`` opens a directive rather than a comment.
 _DIRECTIVE_LINE = re.compile(rb"(?m)^[ \t]*#[^\n]*")
@@ -386,6 +390,14 @@ _PREPROCESSOR_SUFFIXES = frozenset({".cs"})
 # which is cached separately and outlives the tree. Measured: going from
 # unbounded to 500k costs no wall-clock, because nothing re-reads a tree.
 TREE_NODE_BUDGET = 500_000
+
+
+def dispatch_type_name(name: str, arity: int) -> str:
+    """A type as virtual dispatch keys it: ``Pool`2`` for ``Pool<T, U>``.
+
+    Why: ``Base`` and ``Base<T>`` are distinct types, and source names a base without its parameters.
+    """
+    return f"{name}`{arity}" if arity else name
 
 
 def _error_node_count(tree: Tree) -> int:
@@ -488,6 +500,7 @@ class SourceUsageIndex:
     function_values: dict[tuple[int, int], tuple[int, int]]
     arrow_bindings: set[tuple[int, int]]
     base_member_positions: set[tuple[int, int]]
+    self_member_positions: set[tuple[int, int]]
     setter_positions: set[tuple[int, int]]
     # Each overload signature's name, to the name of the implementation it overloads.
     overload_implementations: dict[tuple[int, int], tuple[int, int]]
@@ -517,6 +530,7 @@ class SourceInspector:
             + len(index.function_values)
             + len(index.arrow_bindings)
             + len(index.base_member_positions)
+            + len(index.self_member_positions)
             + len(index.setter_positions)
             + len(index.overload_implementations)
             for index in self._usage_index_cache.values()
@@ -589,6 +603,11 @@ class SourceInspector:
         """Whether *site* names its member on the base class -- ``super.m()``, ``super.m.apply(...)`` -- so no override runs."""
         usage_index = self._usage_index(Path(site.file))
         return usage_index is not None and (site.lsp_line, site.lsp_column) in usage_index.base_member_positions
+
+    def names_self_member(self, site: CallSite) -> bool:
+        """Whether *site* calls a member on the running object -- C# ``M()``, ``this.M()`` -- so only its own type's overrides run."""
+        usage_index = self._usage_index(Path(site.file))
+        return usage_index is not None and (site.lsp_line, site.lsp_column) in usage_index.self_member_positions
 
     def find_call_sites(self, file_path: Path) -> list[CallSite]:
         """Find definition-query positions for identifiers used at call sites."""
@@ -1200,10 +1219,12 @@ class SourceInspector:
         function_values: dict[tuple[int, int], tuple[int, int]] = {}
         arrow_bindings: set[tuple[int, int]] = set()
         base_member_positions: set[tuple[int, int]] = set()
+        self_member_positions: set[tuple[int, int]] = set()
         setter_positions: set[tuple[int, int]] = set()
         overload_implementations: dict[tuple[int, int], tuple[int, int]] = {}
         language = SOURCE_EXTENSION_TO_LANGUAGE.get(file_path.suffix.lower())
         is_js_family = language in (Language.TYPESCRIPT, Language.JAVASCRIPT)
+        is_csharp = language == Language.CSHARP
         for node in self._walk(parsed.tree.root_node):
             binding = self._function_value_binding(node, file_path, unwrap_value_groups=not is_js_family)
             if binding is not None:
@@ -1238,12 +1259,15 @@ class SourceInspector:
                 member = target
             if member is not None and self._names_base_receiver(node):
                 base_member_positions.add(parsed.lsp_position(member.start_point))
+            if is_csharp and target is not None and self._names_csharp_self_receiver(node):
+                self_member_positions.add(parsed.lsp_position(target.start_point))
 
         usage_index = SourceUsageIndex(
             construction_start_positions=construction_start_positions,
             function_values=function_values,
             arrow_bindings=arrow_bindings,
             base_member_positions=base_member_positions,
+            self_member_positions=self_member_positions,
             setter_positions=setter_positions,
             overload_implementations=overload_implementations,
         )
@@ -1336,6 +1360,19 @@ class SourceInspector:
             if definition is not None and any(d.text is not None and d.text.endswith(b".setter") for d in decorators):
                 return definition.child_by_field_name("name")
         return None
+
+    @staticmethod
+    def _names_csharp_self_receiver(node: TreeSitterNode) -> bool:
+        """Whether C# *node* invokes a member on the running object: ``M()``, ``M<T>()``, ``this.M()``."""
+        if node.type != "invocation_expression":
+            return False
+        function = node.child_by_field_name("function")
+        if function is None:
+            return False
+        if function.type in _CSHARP_SELF_CALLEE_NODE_TYPES:
+            return True
+        receiver = function.child_by_field_name("expression") if function.type == "member_access_expression" else None
+        return receiver is not None and receiver.type == "this"
 
     @staticmethod
     def _names_base_receiver(node: TreeSitterNode) -> bool:
@@ -1513,9 +1550,12 @@ class SourceInspector:
             name_node = self._declared_name(node)
             if name_node is None:
                 continue
-            bases = [text(self._select_query_node(base) or base) for base in self._base_type_nodes(node)]
+            bases = [
+                dispatch_type_name(text(self._select_query_node(base) or base), self._generic_arity(base))
+                for base in self._base_type_nodes(node)
+            ]
             if bases:
-                declarations.append((text(name_node), bases))
+                declarations.append((dispatch_type_name(text(name_node), self._generic_arity(node)), bases))
         return declarations
 
     def find_derived_type_names(self, file_path: Path) -> set[str]:
@@ -1582,6 +1622,16 @@ class SourceInspector:
         return declarations
 
     @staticmethod
+    def _generic_arity(node: TreeSitterNode) -> int:
+        """How many type parameters a C# type declares, or type arguments a base type names."""
+        while node.type in _QUALIFIED_NAME_NODE_TYPES and (name := node.child_by_field_name("name")) is not None:
+            node = name
+        found = next((child for child in node.children if child.type in _GENERIC_PARAMETER_LIST_NODE_TYPES), None)
+        if found is None:
+            return 0
+        return sum(1 for child in found.named_children if child.type != "attribute_list" and not child.is_extra)
+
+    @staticmethod
     def _base_type_nodes(declaration: TreeSitterNode) -> list[TreeSitterNode]:
         """The individual base types a type declaration names, past the wrappers grammars add."""
         nodes: list[TreeSitterNode] = []
@@ -1638,12 +1688,14 @@ class SourceInspector:
             queue.extend(current.named_children)
         return None
 
-    def find_member_modifiers(self, file_path: Path) -> dict[tuple[str, str], frozenset[str]]:
-        """C# modifiers on each ``(declaring type, member)`` the file declares.
+    def find_member_modifiers(self, file_path: Path) -> dict[tuple[int, int], frozenset[str]]:
+        """C# modifiers on each member the file declares, keyed by the LSP position of the member's name.
 
         Why: whether a call can dispatch to a same-named member of a derived type
         is a modifier question — ``new``, ``static`` and plain redeclarations bind
         to the base — and no LSP request this engine makes carries modifiers.
+        The name's position is where the server puts the member's symbol, so overloads,
+        partial types and same-named types never share a key.
         """
         parsed = self._parse(file_path)
         if parsed is None:
@@ -1652,25 +1704,17 @@ class SourceInspector:
         def text(node: TreeSitterNode) -> str:
             return parsed.content[node.start_byte : node.end_byte].decode("utf8", "replace")
 
-        modifiers: dict[tuple[str, str], frozenset[str]] = {}
-        for node in self._walk(parsed.tree.root_node):
-            if node.type not in _TYPE_DECLARATION_NODE_TYPES:
+        modifiers: dict[tuple[int, int], frozenset[str]] = {}
+        for member in self._walk(parsed.tree.root_node):
+            if member.type not in _MEMBER_DECLARATION_NODE_TYPES:
                 continue
-            type_name_node = node.child_by_field_name("name")
-            body = node.child_by_field_name("body")
-            if type_name_node is None or body is None:
+            name_node = member.child_by_field_name("name")
+            if name_node is None:
                 continue
-            type_name = text(type_name_node)
-            for member in body.named_children:
-                if member.type not in _MEMBER_DECLARATION_NODE_TYPES:
-                    continue
-                member_name_node = member.child_by_field_name("name")
-                if member_name_node is None:
-                    continue
-                found = {text(child) for child in member.children if child.type == "modifier"}
-                if any(child.type == "explicit_interface_specifier" for child in member.children):
-                    found.add("explicit")
-                modifiers[(type_name, text(member_name_node))] = frozenset(found)
+            found = {text(child) for child in member.children if child.type == "modifier"}
+            if any(child.type == "explicit_interface_specifier" for child in member.children):
+                found.add("explicit")
+            modifiers[parsed.lsp_position(name_node.start_point)] = frozenset(found)
         return modifiers
 
     def kotlin_declarations(self, file_path: Path) -> KotlinDeclarations:

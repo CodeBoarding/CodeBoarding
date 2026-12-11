@@ -1,6 +1,9 @@
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, PropertyMock, patch
+
+import pytest
 
 from static_analyzer.cfg import CallGraph, EdgeKind, ReferenceEdge
 from static_analyzer.config import NodeType
@@ -264,6 +267,28 @@ def test_an_override_in_a_file_the_engine_never_read_is_an_edge():
 
     assert _destinations(graph) == {"Framework.Loud.UseAuditing(App app)"}
     assert linked.unresolved == []
+
+
+@pytest.mark.parametrize(
+    "receiver, reached",
+    [
+        ("Framework.Quiet", set()),
+        ("Framework.Loud", {"Framework.Loud.UseAuditing(App app)"}),
+        ("Framework.Builder", {"Framework.Loud.UseAuditing(App app)"}),
+        ("Modules.Host", {"Framework.Loud.UseAuditing(App app)"}),
+    ],
+    ids=["sibling-class", "the-overriding-class", "the-owner", "unrelated"],
+)
+def test_a_call_on_the_running_object_reaches_only_overrides_at_or_below_its_class(receiver: str, reached: set[str]):
+    """``Quiet`` derives ``Builder`` beside ``Loud``: its own ``UseAuditing()`` can never run ``Loud``'s."""
+    graph = _graph()
+    graph.add_node(_node("Framework.Quiet", NodeType.CLASS, BUILDER, 70, 0, 90))
+    graph.add_reference_edge(ReferenceEdge("Framework.Quiet", "Framework.Builder", EdgeKind.INHERITS))
+    site = replace(_site(BUILDER, 19, 4, OVERRIDE, member="Framework.Builder.UseAuditing(App app)"), receiver=receiver)
+
+    _link(graph, [site], analysed=frozenset({HOST, BUILDER}))
+
+    assert _destinations(graph) == reached
 
 
 def test_an_override_in_a_file_the_engine_read_is_left_to_the_engine():
