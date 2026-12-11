@@ -51,9 +51,10 @@ STATIC_ANALYSIS_LOCK = "static_analysis.lock"
 STATIC_ANALYSIS_TAG = "v21"
 
 
-# The key a cache or analysis records for a language its run left out (its server failed): never today's, so every
-# run analyses it again until it is held.
-FAILED = "failed"
+# Put before the key a cache or analysis records for a language its run left out in whole or in part (a server that
+# failed). Why a prefix: the result is never today's key, so every reuse decision sends the run to the analyzer, while
+# the analyzer reads the key behind it and retries only the projects it lacks when that key has not moved.
+FAILED = "failed:"
 
 
 def static_keys(config_keys: Collection[str]) -> dict[str, str]:
@@ -78,7 +79,7 @@ def static_keys(config_keys: Collection[str]) -> dict[str, str]:
 
 def moved_languages(recorded: dict[str, str], languages: Collection[str] | None = None) -> set[str]:
     """Of *languages* (default: those *recorded*), the ones today's build would analyse otherwise than *recorded*
-    says: another key, ``FAILED``, or none recorded. The one comparison every reuse decision makes."""
+    says: another key, one marked ``FAILED``, or none recorded. The one comparison every reuse decision makes."""
     keys = recorded.keys() if languages is None else languages
     now = static_keys(keys)
     return {key for key in keys if not _same_key(recorded.get(key), now[key])}
@@ -90,9 +91,10 @@ def _same_key(recorded: str | None, now: str) -> bool:
 
 
 def built_keys(results: StaticAnalysisResults) -> dict[str, str]:
-    """What a cache or analysis built from *results* records: each held language's key, ``FAILED`` for one its run
-    left out in whole or in part."""
-    return {**static_keys(held_languages(results)), **{key: FAILED for key in results.failed_languages}}
+    """What a cache or analysis built from *results* records: each held language's key, marked ``FAILED`` for one its
+    run left out in whole or in part."""
+    built = static_keys(held_languages(results) | results.failed_languages)
+    return {key: FAILED + value if key in results.failed_languages else value for key, value in built.items()}
 
 
 def held_languages(results: StaticAnalysisResults) -> set[str]:

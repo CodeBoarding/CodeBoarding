@@ -1380,8 +1380,9 @@ class DiagramGenerator:
             if self.changes is not None
             else None
         )
-        # A language analysed again in full (its adapter VERSION moved, or a change altered how imports resolve)
-        # can find other calls in files that did not change, which the content diff above cannot see.
+        # A language analysed again in full (its adapter VERSION moved, or a change altered how imports resolve), or
+        # with a project the cache lacked, can find other calls in files that did not change, which the content diff
+        # above cannot see.
         moved_calls = members_with_changed_calls(
             self.static_analysis.incremental_base_results,
             self.static_analysis,

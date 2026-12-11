@@ -160,7 +160,8 @@ class TestMovedLanguages(unittest.TestCase):
 
     def test_a_language_a_run_left_out_or_never_recorded_moved(self):
         """Why: a server that failed in the stored run is tried again by every run until it is held."""
-        self.assertEqual(moved_languages({"python": FAILED}), {"python"})
+        # Why moved under today's key too: a reuse decision must send the run to the analyzer to retry it.
+        self.assertEqual(moved_languages({"python": FAILED + self.python}), {"python"})
         self.assertEqual(moved_languages({"python": self.python}, {"python", "go"}), {"go"})
         self.assertEqual(moved_languages({"python": self.python}), set())
 
@@ -179,4 +180,5 @@ class TestMovedLanguages(unittest.TestCase):
         results.add_cfg(Language.PYTHON, CallGraph(language="python"))
         results.failed_languages = frozenset({"go", "python"})
 
-        self.assertEqual(built_keys(results), {"python": FAILED, "go": FAILED})
+        keys = static_keys(["python", "go"])
+        self.assertEqual(built_keys(results), {key: FAILED + value for key, value in keys.items()})

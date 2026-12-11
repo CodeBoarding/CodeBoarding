@@ -13,6 +13,7 @@ from typing import cast
 from unittest.mock import MagicMock, patch
 
 from static_analyzer import EngineConfig, StaticAnalyzer
+from static_analyzer.analysis_cache import FAILED
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
 from static_analyzer.engine.lsp_client import LSPClient
@@ -78,7 +79,6 @@ class TestAnalyzeScopesTheWarmStart(unittest.TestCase):
         return update, results
 
     def test_a_full_run_re_analyses_the_files_whose_hash_differs(self) -> None:
-        changes = None
         analyzer = _analyzer_with_one_engine(self.project)
         update, results = self._analyze(analyzer, recorded={"a.py": "1", "b.py": "old", "gone.py": "4"})
 
@@ -87,16 +87,26 @@ class TestAnalyzeScopesTheWarmStart(unittest.TestCase):
         self.assertEqual(results.source_file_hashes, self.live)
 
     def test_a_language_whose_static_key_moved_is_rebuilt(self) -> None:
-        changes = None
         analyzer = _analyzer_with_one_engine(self.project)
         update, _ = self._analyze(analyzer, recorded=self.live, built_with="then")
+
+        self.assertEqual(update.call_args.args[2], {analyzer._engine_configs[0].adapter.config_key})
+
+    def test_a_language_marked_failed_under_todays_key_is_not_rebuilt_whole(self) -> None:
+        analyzer = _analyzer_with_one_engine(self.project)
+        update, _ = self._analyze(analyzer, recorded=self.live, built_with=FAILED + "now")
+
+        self.assertEqual(update.call_args.args[2], set())
+
+    def test_a_language_marked_failed_under_another_key_is_rebuilt(self) -> None:
+        analyzer = _analyzer_with_one_engine(self.project)
+        update, _ = self._analyze(analyzer, recorded=self.live, built_with=FAILED + "then")
 
         self.assertEqual(update.call_args.args[2], {analyzer._engine_configs[0].adapter.config_key})
 
     def test_with_recorded_hashes_a_supplied_set_re_analyses_nothing_they_show_current(self) -> None:
         """Why: after a run that failed past saving the pkl, the incremental diff names files the pkl already
         holds as they are now; a partial run supplies none, and the pkl it saves must still match the tree."""
-        changes = {self.project / "a.py"}
         analyzer = _analyzer_with_one_engine(self.project)
         update, results = self._analyze(analyzer, recorded={"a.py": "1", "b.py": "old", "new.py": "3"})
 
@@ -104,7 +114,6 @@ class TestAnalyzeScopesTheWarmStart(unittest.TestCase):
         self.assertEqual(results.source_file_hashes, self.live)
 
     def test_a_pkl_without_recorded_hashes_rebuilds_every_language(self) -> None:
-        changes = None
         analyzer = _analyzer_with_one_engine(self.project)
         update, results = self._analyze(analyzer, recorded=None)
 
@@ -186,7 +195,6 @@ class TestWarmStartChangedFiles(unittest.TestCase):
 
     @patch("static_analyzer.update_cfg_for_changed_files", return_value={})
     def test_unknown_changes_re_analyse_the_language_in_full(self, mock_update) -> None:
-        changes = None
         analyzer = _analyzer_with_one_engine(self.project)
         with (
             patch.object(analyzer, "_extract_language_dict", return_value={}),
@@ -200,7 +208,6 @@ class TestWarmStartChangedFiles(unittest.TestCase):
         mock_update.assert_not_called()
 
     def test_a_moved_static_key_rebuilds_its_language_alone(self) -> None:
-        changes = set()
         analyzer = _analyzer_with_one_engine(self.project)
         ((_, client),) = analyzer._engine_clients
         go_adapter = MagicMock(language="Go", config_key="go")
@@ -215,32 +222,64 @@ class TestWarmStartChangedFiles(unittest.TestCase):
             analyzer._update_cached_results(self.cached, set(), moved={"go"})
         rebuild.assert_called_once_with(go, client)
 
-    def _rebuild_go_that_fails(self, cached: dict) -> StaticAnalysisResults:
+    def _java_in_two_projects(self, cached: dict, broken: str) -> tuple[StaticAnalyzer, MagicMock, MagicMock]:
+        """Java analysed as two projects, ``first`` and ``second``; the server of *broken* fails."""
         analyzer = _analyzer_with_one_engine(self.project)
         ((_, client),) = analyzer._engine_clients
-        go_adapter = MagicMock(language="Go", config_key="go")
-        go_adapter.rebuilds_for.return_value = False
-        analyzer._engine_clients.append((EngineConfig(adapter=go_adapter, project_path=self.project), client))
-        with (
+        adapter = MagicMock(language="Java", config_key="java", results_language="java")
+        adapter.rebuilds_for.return_value = False
+        configs = [
+            EngineConfig(adapter, self.project / name, source_files=[self.project / name / "A.java"])
+            for name in ("first", "second")
+        ]
+        analyzer._engine_clients = [(config, client) for config in configs]
+        fresh = MagicMock(name="fresh first")
+
+        def analyse(config: EngineConfig, _client: object) -> list:
+            if config.project_path.name == broken:
+                raise RuntimeError(f"{broken}: jdtls failed")
+            return [(adapter, fresh)]
+
+        for patcher in (
             patch.object(analyzer, "_extract_language_dict", return_value=cached),
-            patch.object(analyzer, "_analyse_config", side_effect=RuntimeError("gopls failed")),
-            patch.object(analyzer, "_absorb_into_results"),
+            patch.object(analyzer, "_collect_diagnostics_for"),
+            patch("static_analyzer.track_lsp_result"),
         ):
-            return analyzer._update_cached_results(self.cached, set(), moved={"go"})
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        rebuild = patch.object(analyzer, "_analyse_config", side_effect=analyse)
+        self.addCleanup(rebuild.stop)
+        return analyzer, rebuild.start(), fresh
 
-    def test_a_rebuild_that_fails_over_a_cached_language_stops_the_run(self) -> None:
-        """Why: the cached part predates the change, so going on would show a diff that is not there."""
-        with self.assertRaisesRegex(RuntimeError, "gopls failed"):
-            self._rebuild_go_that_fails({"source_files": [self.project / "main.go"]})
+    def test_a_rebuild_that_fails_over_a_project_the_cache_held_stops_the_run(self) -> None:
+        """Why: its cached part predates the change, so going on would show a diff that is not there."""
+        analyzer, _, _ = self._java_in_two_projects(_bucket(self.project / "first" / "A.java"), broken="first")
+        with patch.object(analyzer, "_absorb_into_results"), self.assertRaisesRegex(RuntimeError, "jdtls failed"):
+            analyzer._update_cached_results(self.cached, set(), moved={"java"})
 
-    def test_a_rebuild_that_fails_over_a_language_left_out_before_leaves_it_out_again(self) -> None:
-        """Why: as in a full run, a server that never works does not fail every update; the next run tries again."""
-        results = self._rebuild_go_that_fails({})
-        self.assertEqual((results.failed_languages, results.rebuilt_languages), ({"go"}, frozenset()))
+    def test_a_rebuild_keeps_the_fresh_projects_when_one_the_cache_lacked_fails_again(self) -> None:
+        """Why: as in a full run, a project whose server never works does not fail every update or cost its
+        siblings their fresh results."""
+        analyzer, _, fresh = self._java_in_two_projects(_bucket(self.project / "first" / "A.java"), broken="second")
+        with patch.object(analyzer, "_absorb_and_link") as absorb:
+            results = analyzer._update_cached_results(self.cached, set(), moved={"java"})
+        self.assertEqual([data for _, data in absorb.call_args.args[1]], [fresh])
+        self.assertEqual((results.failed_languages, results.rebuilt_languages), ({"java"}, {"java"}))
+
+    @patch("static_analyzer.update_cfg_for_changed_files", side_effect=lambda cached, *_: cached)
+    def test_a_project_the_cache_lacked_is_retried_alone(self, update) -> None:
+        """Why: rebuilding its whole language would re-analyse every healthy project on every run until it works."""
+        cached = _bucket(self.project / "first" / "A.java")
+        analyzer, rebuild, _ = self._java_in_two_projects(cached, broken="second")
+        with patch.object(analyzer, "_absorb_and_link") as absorb:
+            results = analyzer._update_cached_results(self.cached, {self.project / "first" / "A.java"})
+        self.assertEqual([call.args[0].project_path.name for call in rebuild.call_args_list], ["second"])
+        update.assert_called_once()
+        self.assertEqual([data for _, data in absorb.call_args.args[1]], [cached])
+        self.assertEqual((results.failed_languages, results.rebuilt_languages), ({"java"}, frozenset()))
 
     @patch("static_analyzer.update_cfg_for_changed_files")
     def test_a_language_with_no_changes_keeps_its_cache_without_a_server(self, mock_update) -> None:
-        changes = set()
         analyzer = _analyzer_with_one_engine(self.project)
         analyzer._server_slots = 1
         ((config, _),) = analyzer._engine_clients
@@ -285,7 +324,6 @@ class TestWarmStartChangedFiles(unittest.TestCase):
     @patch("static_analyzer.update_cfg_for_changed_files")
     def test_a_config_the_pkl_holds_nothing_of_is_rebuilt_even_without_changes(self, mock_update) -> None:
         """Why: its server failed last run, so no change to its files would ever bring it back."""
-        changes = set()
         analyzer = _analyzer_with_one_engine(self.project)
         ((config, client),) = analyzer._engine_clients
         config.source_files = [self.project / "a.py"]
@@ -336,7 +374,7 @@ class TestWarmStartOverSeveralConfigsOfOneLanguage(unittest.TestCase):
         sibling = EngineConfig(config.adapter, self.project / "second", source_files=[self.second])
         self.analyzer._engine_clients.append((sibling, client))
 
-    def _absorbed(self, cached: dict, changed_files: set[Path]) -> list[tuple]:
+    def _absorbed(self, cached: dict, changed_files: set[Path], moved: set[str] = set()) -> list[tuple]:
         """Every (adapter, analysis) the warm start hands the final merge."""
         with (
             patch.object(self.analyzer, "_extract_language_dict", return_value=cached),
@@ -344,7 +382,7 @@ class TestWarmStartOverSeveralConfigsOfOneLanguage(unittest.TestCase):
             patch.object(self.analyzer, "_collect_diagnostics_for"),
             patch("static_analyzer.track_lsp_result"),
         ):
-            self.analyzer._update_cached_results(StaticAnalysisResults(), changed_files)
+            self.analyzer._update_cached_results(StaticAnalysisResults(), changed_files, moved)
         return absorb.call_args.args[1]
 
     @patch("static_analyzer.update_cfg_for_changed_files")
@@ -353,7 +391,8 @@ class TestWarmStartOverSeveralConfigsOfOneLanguage(unittest.TestCase):
         renamed = self.project / "first" / "Old.java"
         fresh = {"source_files": [self.first]}
         with patch.object(self.analyzer, "_run_full_analysis", return_value=fresh) as full:
-            absorbed = self._absorbed(_bucket(renamed, self.second), {renamed, self.first})
+            key = self.analyzer._engine_configs[0].adapter.config_key
+            absorbed = self._absorbed(_bucket(renamed, self.second), {renamed, self.first}, moved={key})
         update.assert_not_called()
         self.assertEqual(full.call_count, 2)
         self.assertEqual([analysis for _adapter, analysis in absorbed], [fresh, fresh])

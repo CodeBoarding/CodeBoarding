@@ -190,7 +190,7 @@ class StaticAnalysisResults:
     # base holds no per-file diff for them. A plain default, so a pkl from before this field reads as none.
     rebuilt_languages: frozenset[Language] = frozenset()
     # Runtime-only: the ``lsp_servers`` keys of the languages the run left out in whole or in part (a server that
-    # failed); the tag records them as ``FAILED`` so the next run analyses them again.
+    # failed); the tag marks their keys ``FAILED`` so the next run analyses them again.
     failed_languages: frozenset[str] = frozenset()
 
     def _bucket(self, language: Language) -> LanguageResults:
