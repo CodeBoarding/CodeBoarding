@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import threading
 import time
 from collections import Counter, defaultdict
@@ -11,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.language_models import BaseChatModel
 
@@ -51,14 +52,15 @@ from diagram_analysis.exceptions import (
     ClusteringScopeUnavailableError,
     ScopeContainmentError,
     ScopeSemanticsError,
+    UnreadableAnalysisError,
 )
 from diagram_analysis.file_coverage import FileCoverage
 from diagram_analysis.file_index import build_files_index, refresh_method_spans_from_cfg
-from diagram_analysis.io_utils import load_analysis_metadata, save_analysis, write_fingerprint
+from diagram_analysis.io_utils import load_analysis_metadata, load_full_analysis, save_analysis, write_fingerprint
 from diagram_analysis.incremental_changes import compute_changed_members
 from diagram_analysis.scope_assembly import ScopeAssembler
 from infra.repo_utils.path_utils import normalize_repo_path
-from infra.utils import sanitize
+from infra.utils import ANALYSIS_FILENAME, sanitize
 from diagram_analysis.scope_plan import plan_scope_result_update
 from diagram_analysis.tree_shape import absorb_single_child_components
 from health.config import initialize_health_dir, load_health_config
@@ -83,8 +85,13 @@ from static_analyzer.clustering import (
 )
 from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
 from static_analyzer.clustering.names.spec import SPEC_VERSION, TreeSpec
-from static_analyzer.clustering.names.tokens import is_natural_name
-from static_analyzer.clustering.service import ClusteringService, hierarchy_differs
+from static_analyzer.clustering.names.tokens import humanize, is_natural_name
+from static_analyzer.clustering.service import (
+    ClusteringService,
+    component_member_keys,
+    hierarchy_differs,
+    membership_overlap,
+)
 from static_analyzer.config import AdapterName
 from static_analyzer.programming_language import ProgrammingLanguage
 from static_analyzer.scanner import ProjectScanner
@@ -93,6 +100,14 @@ from infra.monitoring.telemetry.events import track_analysis
 logger = logging.getLogger(__name__)
 
 _EMPTY_PERSISTED_SCOPES: Mapping[str, AnalysisInsights] = MappingProxyType({})
+
+
+NAME_LOCK_OVERLAP = 0.8
+"""A component that still holds this much of what its predecessor held keeps that predecessor's name."""
+
+CarryMode = Literal["names", "ids", "none"]
+"""What a full run keeps from the analysis it replaces: ids and the names, descriptions and relation labels of the
+components it continues; ids only, with every component described again; or nothing."""
 
 
 def _empty_analysis_message(repo_name: str, scanned: list[ProgrammingLanguage]) -> str:
@@ -128,16 +143,9 @@ def _component_expansion_seeds(components: list[Component], max_depth: int) -> l
     ]
 
 
-def _member_keys(component: Component) -> frozenset[tuple[str, str]]:
-    """The ``(file_path, qualified_name)`` set a component owns — its membership identity."""
-    return frozenset(
-        (group.file_path, method.qualified_name) for group in component.file_methods for method in group.methods
-    )
-
-
 def _owned_method_keys(components: Iterable[Component]) -> set[tuple[str, str]]:
     """The ``(file_path, qualified_name)`` set the given components collectively own."""
-    return {key for component in components for key in _member_keys(component)}
+    return {key for component in components for key in component_member_keys(component)}
 
 
 def _key_entity_is_owned(
@@ -176,7 +184,7 @@ def _reconcile_child_scope(
             for group in child.file_methods:
                 group.methods = [m for m in group.methods if (group.file_path, m.qualified_name) not in departed]
             child.file_methods = [group for group in child.file_methods if group.methods]
-            remaining = set(_member_keys(child))
+            remaining = set(component_member_keys(child))
             child.key_entities = [
                 entity for entity in child.key_entities if _key_entity_is_owned(entity, remaining, repo_dir)
             ]
@@ -306,7 +314,7 @@ def _capture_baseline_member_keys(
         for component in analysis.components:
             if not component.component_id:
                 continue
-            keys[component.component_id] = _member_keys(component)
+            keys[component.component_id] = component_member_keys(component)
     return keys
 
 
@@ -319,29 +327,29 @@ def _capture_membership_baseline(
     The clustering hierarchy repairs ownership before it is applied. This snapshot retains
     component metadata and unchanged child scopes that can be restored verbatim afterward.
     """
-    baseline = _MembershipBaseline()
-    for scope_id, analysis in _iter_incremental_scopes(root_analysis, sub_analyses):
-        if scope_id != ROOT_SCOPE_ID:
-            baseline.scope_by_id[scope_id] = analysis.model_copy(deep=True)
+    return _MembershipBaseline(
+        meta_by_id=_component_baselines([root_analysis, *sub_analyses.values()]),
+        scope_by_id={scope_id: analysis.model_copy(deep=True) for scope_id, analysis in sub_analyses.items()},
+    )
+
+
+def _component_baselines(scopes: Iterable[AnalysisInsights]) -> dict[str, _ComponentBaseline]:
+    """Each component's metadata and membership, by id."""
+    baselines: dict[str, _ComponentBaseline] = {}
+    for analysis in scopes:
         for component in analysis.components:
             if not component.component_id:
                 continue
-            keys: set[tuple[str, str]] = set()
-            qnames: set[str] = set()
-            for group in component.file_methods:
-                for method in group.methods:
-                    key = (group.file_path, method.qualified_name)
-                    keys.add(key)
-                    qnames.add(method.qualified_name)
-            baseline.meta_by_id[component.component_id] = _ComponentBaseline(
+            keys = component_member_keys(component)
+            baselines[component.component_id] = _ComponentBaseline(
                 name=component.name,
                 description=component.description,
                 key_entities=[entity.model_copy(deep=True) for entity in component.key_entities],
                 source_cluster_ids=list(component.source_cluster_ids),
-                member_keys=frozenset(keys),
-                member_qnames=frozenset(qnames),
+                member_keys=keys,
+                member_qnames=frozenset(qualified_name for _path, qualified_name in keys),
             )
-    return baseline
+    return baselines
 
 
 def _restore_unchanged_metadata(
@@ -365,7 +373,7 @@ def _restore_unchanged_metadata(
             meta = baseline.meta_by_id.get(component.component_id)
             if meta is None:
                 continue
-            final_keys = _member_keys(component)
+            final_keys = component_member_keys(component)
             owns_changed_file = any(group.file_path in changed_files for group in component.file_methods)
             # Ignore membership changes caused only by symbols the commit added or deleted.
             drifted = {key for key in (final_keys ^ meta.member_keys) if key[1] not in changed_members}
@@ -427,7 +435,7 @@ def _fully_unchanged_component_ids(
                 continue
             if any(is_self_or_descendant(protected_id, cid) for protected_id in protected_ids):
                 continue
-            if _member_keys(component) == meta.member_keys:
+            if component_member_keys(component) == meta.member_keys:
                 fully_unchanged.add(cid)
     return fully_unchanged
 
@@ -509,7 +517,7 @@ def _incremental_changed_component_ids(
             component_id = component.component_id
             if not component_id:
                 continue
-            live_keys = _member_keys(component)
+            live_keys = component_member_keys(component)
             body_changed = any(
                 method.qualified_name in changed_members for group in component.file_methods for method in group.methods
             )
@@ -591,6 +599,7 @@ class DiagramGenerator:
         self.log_path = log_path
         self.monitoring_enabled = monitoring_enabled
         self.force_full_analysis = False  # Set to True to skip incremental updates
+        self.carry: CarryMode = "names"  # a forced run carries nothing
         # Source-tree changeset for the iterative path: the files the warm-start re-LSPs and
         # the members whose bodies changed. ``None`` is a full run.
         self.changes: ChangeSet | None = changes
@@ -607,6 +616,14 @@ class DiagramGenerator:
         # components over verbatim instead of re-deriving (and re-labelling) it.
         # ``None`` => full analysis: rebuild every relation. Keyed by ``(src_id, dst_id)``.
         self._baseline_global_relations: dict[tuple[str, str], Relation] | None = None
+        # Full run over a previous analysis: what that analysis said, and which drafted component
+        # continues which of its components (new id -> previous id).
+        self._previous: dict[str, _ComponentBaseline] | None = None
+        self._previous_scopes: dict[str, AnalysisInsights] = {}
+        self._previous_relations: list[Relation] = []
+        self._previous_rule_names: dict[str, str] = {}
+        self._previous_changed_files: set[str] = set()
+        self._carried_from: dict[str, str] = {}
         self._baseline_component_ids: set[str] = set()
         # Per-component baseline member-key set, captured with the membership baseline. A
         # component whose live member keys differ from these gained or lost a member (without
@@ -696,9 +713,15 @@ class DiagramGenerator:
             if not static_analysis.present_languages():
                 scanned = ProjectScanner(self.repo_location).scan()
                 raise StaticAnalysisFatalError(_empty_analysis_message(self.repo_name, scanned))
+            carry = "none" if self.force_full_analysis else self.carry
+            previous_scopes, previous_spec = self._previous_analysis() if carry != "none" else ({}, None)
             service = ClusteringService(self.repo_location)
-            self.clustering_hierarchy = service.build_full_hierarchy(static_analysis, depth)
+            self.clustering_hierarchy = service.build_full_hierarchy(
+                static_analysis, depth, previous_scopes, previous_spec
+            )
             self.tree_spec = service.spec
+            if previous_scopes and carry == "names":
+                self._adopt_previous(previous_scopes, previous_spec, service.carried_from)
         else:
             # A partial run expands one component of an existing analysis, so it replays the
             # specification that analysis was drawn from rather than drafting a new one.
@@ -733,6 +756,76 @@ class DiagramGenerator:
             with open(code_stats_file, "w", encoding="utf-8") as f:
                 json.dump(static_stats, f, indent=2)
             logger.debug(f"Written code_stats.json to {code_stats_file}")
+
+    def _previous_analysis(self) -> tuple[dict[str, AnalysisInsights], TreeSpec | None]:
+        """The analysis a full run replaces, read before the first progress save overwrites it.
+
+        Why an unreadable file is not fatal: the run rewrites it and loses only the names it held, while a non-zero
+        exit would fail the GitHub Action.
+        """
+        path = Path(self.output_dir) / ANALYSIS_FILENAME
+        if not path.is_file():
+            return {}, None
+        try:
+            loaded = load_full_analysis(Path(self.output_dir))
+        except UnreadableAnalysisError as error:
+            logger.warning("Not carrying names from %s (expected when an older format wrote it): %s", path, error)
+            return {}, None
+        if loaded is None or not loaded[0].components:
+            return {}, None
+        root_analysis, sub_analyses = loaded
+        stored_spec = (load_analysis_metadata(Path(self.output_dir)) or {}).get("tree_spec")
+        try:
+            spec = TreeSpec.from_dict(stored_spec) if stored_spec else None
+        except (AttributeError, TypeError, ValueError) as error:
+            # Names carry without it, as from an analysis saved before it existed: only which ids were retired and
+            # which names were placeholders are lost.
+            logger.warning(
+                "Carrying names from %s without its tree specification, which does not parse: %s", path, error
+            )
+            spec = None
+        return {ROOT_SCOPE_ID: root_analysis, **sub_analyses}, spec
+
+    def _adopt_previous(
+        self,
+        previous_scopes: dict[str, AnalysisInsights],
+        previous_spec: TreeSpec | None,
+        carried_from: dict[str, str],
+    ) -> None:
+        """Keep what naming a drafted tree needs from the analysis it replaces."""
+        root_analysis = previous_scopes[ROOT_SCOPE_ID]
+        self._previous = _component_baselines(previous_scopes.values())
+        self._previous_scopes = previous_scopes
+        self._carried_from = carried_from
+        # Shallowest pair first: a scope's own label beats the one its descendants inherited from it.
+        self._previous_relations = sorted(
+            (
+                relation
+                for scope in previous_scopes.values()
+                for relation in scope.components_relations
+                if relation.src_id and relation.dst_id
+            ),
+            key=lambda relation: (
+                relation.src_id.count(".") + relation.dst_id.count("."),
+                relation.src_id,
+                relation.dst_id,
+            ),
+        )
+        self._previous_rule_names = {
+            rule.component_id: humanize(rule.name)
+            for scope in (previous_spec.scopes.values() if previous_spec is not None else ())
+            for rule in scope.rules
+        }
+        previous_hashes = {
+            normalize_repo_path(file_path, self.repo_location): entry.content_hash
+            for file_path, entry in root_analysis.files.items()
+        }
+        # A file the previous analysis never held is as changed as one it held with other contents.
+        self._previous_changed_files = {
+            file_path
+            for file_path, content_hash in self._source_tree_fingerprint_map().items()
+            if previous_hashes.get(file_path) != content_hash
+        }
 
     def _stored_tree_spec(self) -> TreeSpec:
         """The specification the baseline analysis.json was drawn from."""
@@ -854,6 +947,186 @@ class DiagramGenerator:
             names = [self._names_by_id.get(".".join(parts[: index + 1])) for index in range(len(parts))]
         return tuple(name for name in names if name)
 
+    def _naming_sets(
+        self,
+        scope: ClusterScopeResult,
+        analysis: AnalysisInsights,
+        refreshed_ids: Collection[str],
+        baseline: Mapping[str, _ComponentBaseline],
+        predecessors: Mapping[str, str],
+        changed_files: Collection[str],
+        changed_members: Collection[str],
+    ) -> tuple[set[str], frozenset[str]]:
+        """The groups the model may describe, and those of them that keep their predecessor's name.
+
+        Why a directory or identifier name is always editable: locked or carried forward, it would ship on every run.
+        """
+        unnatural_ids = {
+            component.component_id for component in analysis.components if not is_natural_name(component.name)
+        }
+        editable = [
+            group
+            for group in scope.groups
+            if group.group_id in refreshed_ids
+            or group.group_id in unnatural_ids
+            or bool(self._group_files(group, scope) & set(changed_files))
+            or bool(group.qualified_names & set(changed_members))
+        ]
+        locked_ids = frozenset(
+            group.group_id
+            for group in editable
+            if group.group_id not in unnatural_ids
+            and (meta := baseline.get(predecessors.get(group.group_id, ""))) is not None
+            and membership_overlap(self._group_member_keys(group, scope), meta.member_keys) >= NAME_LOCK_OVERLAP
+        )
+        return {group.group_id for group in editable}, locked_ids
+
+    def _enrich_drafted_scope(self, scope: ClusterScopeResult, analysis: AnalysisInsights) -> None:
+        """Name a freshly drafted scope; a component that continues the previous analysis keeps what it said."""
+        group_ids = {group.group_id for group in scope.groups}
+        previous = self._previous
+        if previous is None:
+            self._enrich_scope(scope, analysis, group_ids)
+            return
+        carried: dict[str, str] = {}
+        carried_names: set[str] = set()
+        for component in analysis.components:
+            old_id = self._carried_from.get(component.component_id)
+            meta = previous.get(old_id) if old_id else None
+            if old_id is None or meta is None:
+                continue
+            # The save may have told two expanded components apart with their id; that is no part of the name.
+            name = re.sub(rf" \({re.escape(old_id)}\)_*$", "", meta.name)
+            # The drafted name is this run's placeholder; it is the only one known for a previous analysis saved
+            # without its specification.
+            placeholders = {component.name, self._previous_rule_names.get(old_id, component.name)}
+            # Two components carried from different previous scopes may share a name only one of them can keep.
+            if (
+                not is_natural_name(name)
+                or any(
+                    name == placeholder or name.startswith(f"{placeholder} {old_id}") for placeholder in placeholders
+                )
+                or name in carried_names
+            ):
+                continue
+            carried[component.component_id] = old_id
+            carried_names.add(name)
+            component.name = name
+            component.description = meta.description
+            component.key_entities = [entity.model_copy(deep=True) for entity in meta.key_entities]
+        # A carried name outranks a drafted one: a sibling drafted under it is told apart as the draft tells its own
+        # apart, and goes to the model to be named.
+        groups_by_id = {group.group_id: group for group in scope.groups}
+        taken = {component.name for component in analysis.components}
+        for component in analysis.components:
+            if component.component_id not in carried and component.name in carried_names:
+                component.name = groups_by_id[component.component_id].unique_name(taken)
+        assert self.static_analysis is not None
+        resolver = StaticReferenceResolver(self.repo_location, self.static_analysis)
+        # A carried key entity may since have moved to another file or line, or out of the component.
+        resolver.fix_key_entities_refs(analysis, set(carried))
+        previous_scope = self._previous_scopes.get(
+            ROOT_SCOPE_ID if scope.scope_id == ROOT_SCOPE_ID else self._carried_from.get(scope.scope_id, "")
+        )
+        carried_description = previous_scope.description if previous_scope is not None else ""
+        if carried_description:
+            analysis.description = carried_description
+
+        # Each carried pair keeps the label the previous analysis gave it, or gave its descendants;
+        # an endpoint belongs to the carried component that continues its nearest ancestor.
+        def carrier(old_endpoint: str) -> str:
+            owners = [(len(old), new) for new, old in carried.items() if is_self_or_descendant(old_endpoint, old)]
+            return max(owners)[1] if owners else ""
+
+        labels: dict[tuple[str, str], Relation] = {}
+        for relation in self._previous_relations:
+            pair = (carrier(relation.src_id), carrier(relation.dst_id))
+            if pair[0] and pair[1] and pair[0] != pair[1]:
+                labels.setdefault(pair, relation)
+        components = {component.component_id: component for component in analysis.components}
+        ownership = ComponentOwnershipIndex.from_analysis(analysis)
+        carried_relations: list[Relation] = []
+        for (source, target), previous_relation in sorted(labels.items()):
+            relation = previous_relation.model_copy(
+                deep=True,
+                update={
+                    "src_id": source,
+                    "dst_id": target,
+                    "src_name": components[source].name,
+                    "dst_name": components[target].name,
+                },
+            )
+            # A still-connected pair has its key edges grounded in today's calls when merged below. One no call joins
+            # any more stands, as in a fresh run, only on evidence whose edges still resolve; a static relation's
+            # edges were the calls that are gone.
+            if scope.connection_between(source, target) is None:
+                if previous_relation.is_static or not previous_relation.evidence.strip():
+                    continue
+                relation.key_edges = ScopeAssembler.resolve_semantic_edges(
+                    relation.key_edges, components[source], components[target], ownership, resolver
+                )
+                if not relation.key_edges:
+                    continue
+            carried_relations.append(relation)
+        carried_pairs = {(relation.src_id, relation.dst_id) for relation in carried_relations}
+        analysis.components_relations = carried_relations
+        self.scope_assembler.merge_scope_relations(analysis, scope)
+
+        refreshed_ids = {
+            group.group_id
+            for group in scope.groups
+            if group.group_id not in carried
+            or self._group_member_keys(group, scope) != previous[carried[group.group_id]].member_keys
+        }
+        editable_ids, locked_ids = self._naming_sets(
+            scope, analysis, refreshed_ids, previous, carried, self._previous_changed_files, ()
+        )
+        # A connection the previous analysis never had, between two components nobody changed, needs a label. The
+        # model is shown its ends for that label alone; it may not touch them otherwise.
+        unchanged = [
+            relation
+            for relation in analysis.components_relations
+            if relation.src_id not in editable_ids and relation.dst_id not in editable_ids
+        ]
+        new_pairs = {
+            (relation.src_id, relation.dst_id)
+            for relation in unchanged
+            if (relation.src_id, relation.dst_id) not in carried_pairs
+        }
+        label_only = {endpoint for pair in new_pairs for endpoint in pair}
+        kept = {
+            component.component_id: (component.description, component.key_entities)
+            for component in analysis.components
+            if component.component_id in label_only
+        }
+        self._enrich_scope(
+            scope,
+            analysis,
+            editable_ids | label_only,
+            locked_ids | label_only,
+            frozenset(self._previous_changed_files),
+            incremental=True,
+        )
+        if not label_only:
+            return
+        # Opening the label-only ends let the model rewrite or drop what they had. Put that back: their descriptions,
+        # key entities and carried relations, and the scope's carried description unless a change opened the scope.
+        for component in analysis.components:
+            if component.component_id in kept:
+                component.description, component.key_entities = kept[component.component_id]
+        analysis.components_relations = [
+            *(relation for relation in unchanged if (relation.src_id, relation.dst_id) not in new_pairs),
+            *(
+                relation
+                for relation in analysis.components_relations
+                if (relation.src_id, relation.dst_id) in new_pairs
+                or relation.src_id in editable_ids
+                or relation.dst_id in editable_ids
+            ),
+        ]
+        if carried_description and not editable_ids:
+            analysis.description = carried_description
+
     def _enrich_incremental_scopes(
         self,
         hierarchy: ClusterScopeResult,
@@ -874,29 +1147,17 @@ class DiagramGenerator:
             analysis = root_analysis if scope.scope_id == ROOT_SCOPE_ID else sub_analyses.get(scope.scope_id)
             if analysis is None:
                 continue
-            # A baseline name that is a directory or an identifier is renamed even when nothing
-            # changed: locked or carried forward, it would ship on every later run.
-            unnatural_ids = {
-                component.component_id for component in analysis.components if not is_natural_name(component.name)
-            }
-            editable_ids = {
-                group.group_id
-                for group in scope.groups
-                if group.group_id in refreshed_ids
-                or group.group_id in unnatural_ids
-                or bool(self._group_files(group, scope) & changed_files)
-                or bool(group.qualified_names & self._changed_members)
-            }
+            editable_ids, locked_ids = self._naming_sets(
+                scope,
+                analysis,
+                refreshed_ids,
+                baseline_membership.meta_by_id,
+                {group.group_id: group.group_id for group in scope.groups},
+                changed_files,
+                self._changed_members,
+            )
             if not editable_ids:
                 continue
-            locked_ids = frozenset(
-                group.group_id
-                for group in scope.groups
-                if group.group_id in editable_ids
-                and group.group_id not in unnatural_ids
-                and group.group_id in baseline_membership.meta_by_id
-                and self._group_member_keys(group, scope) == baseline_membership.meta_by_id[group.group_id].member_keys
-            )
             self._enrich_scope(
                 scope,
                 analysis,
@@ -1106,7 +1367,7 @@ class DiagramGenerator:
         try:
             analysis = self.scope_assembler.build(scope)
             self.scope_assembler.qualify_source_cluster_ids(analysis, component.component_id)
-            self._enrich_scope(scope, analysis, {group.group_id for group in scope.groups})
+            self._enrich_drafted_scope(scope, analysis)
             new_components = [child for child in analysis.components if child.component_id in preclustered_scopes]
 
             return component.component_id, analysis, new_components
@@ -1377,11 +1638,7 @@ class DiagramGenerator:
 
             assert self.clustering_hierarchy is not None
             analysis = self.scope_assembler.build(self.clustering_hierarchy)
-            self._enrich_scope(
-                self.clustering_hierarchy,
-                analysis,
-                {group.group_id for group in self.clustering_hierarchy.groups},
-            )
+            self._enrich_drafted_scope(self.clustering_hierarchy, analysis)
             root_components = [
                 component
                 for component in analysis.components
@@ -1798,11 +2055,11 @@ def assert_scope_containment(
         parent = components_by_id.get(component_id)
         if parent is None:
             continue
-        owned = _member_keys(parent)
+        owned = component_member_keys(parent)
         held: set = set()
         for child in child_scope.components:
-            escaped = _member_keys(child) - owned
-            held |= _member_keys(child)
+            escaped = component_member_keys(child) - owned
+            held |= component_member_keys(child)
             if escaped:
                 violations.append(
                     f"{child.component_id or child.name} holds {len(escaped)} method(s) outside parent {component_id}"

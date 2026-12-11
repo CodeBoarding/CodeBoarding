@@ -17,6 +17,7 @@ from agents.content_hash import compute_source_tree_hash
 from agents.agent_responses import AnalysisInsights
 from agents.scope_ids import ROOT_SCOPE_ID
 from diagram_analysis import DiagramGenerator
+from diagram_analysis.diagram_generator import CarryMode
 from diagram_analysis.analysis_json import require_format_version
 from diagram_analysis.exceptions import UnreadableAnalysisError
 from diagram_analysis.io_utils import (
@@ -78,8 +79,9 @@ def run_full(
     force_full: bool = False,
     static_analyzer=None,
     source_sha: str | None = None,
+    carry: CarryMode = "names",
 ) -> Path:
-    """Full analysis scope — rebuild the whole diagram from scratch."""
+    """Full analysis scope — rebuild the whole diagram; ``force_full`` reuses neither the static cache nor ``carry``."""
     logger.info(f"Running FULL analysis workflow for repo '{run_paths.project_name}'.")
     generator = build_generator(
         run_paths,
@@ -89,6 +91,7 @@ def run_full(
         static_analyzer=static_analyzer,
     )
     generator.force_full_analysis = force_full
+    generator.carry = carry
     generator.source_sha = source_sha
     # Progress saves land mid-run, so a failed run must not leave its partial analysis.json behind.
     before = snapshot_analysis(run_paths.output_dir)
