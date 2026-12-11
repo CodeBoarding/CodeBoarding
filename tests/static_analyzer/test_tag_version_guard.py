@@ -8,7 +8,7 @@ confirmed) for:
 - the shared static analysis (``STATIC_ANALYSIS_TAG``): the engine every language runs on, and the helpers that
   decide which files it reads and how it names them;
 - each language (its adapter's ``VERSION``): the adapter, its language's scanners and its server's command line and
-  settings. What its server is installed from is recorded at run time;
+  settings. Its server needs no bump: the key records the pin ``infra/tool_registry/registry.py`` installs;
 - the grouping (``GROUPING_VERSION``): ``static_analyzer/clustering/``, the component ids and the packages
   ``uv.lock`` pins;
 - the writer (``OUTPUT_VERSION``): the analysis.json model, reader and writer, ``health/`` and ``output_generators/``.
