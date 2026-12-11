@@ -766,6 +766,7 @@ class StaticAnalyzer:
         logger.info(f"analyze() called with skip_cache={skip_cache}, source_sha={'<set>' if source_sha else None}")
 
         cache = StaticAnalysisCache(cache_dir, self.repository_path)
+        untouched: dict[str, str] | None = None  # the tag's keys, when the warm start had nothing to do
 
         if skip_cache:
             logger.info("static_analysis_cache: outcome=bypass (skip_cache=True)")
@@ -803,11 +804,14 @@ class StaticAnalyzer:
                     "unknown, rebuilding every language" if changed_files is None else len(changed_files),
                 )
                 results = self._update_cached_results(cached_results, changed_files, moved)
+                untouched = built_with if changed_files == set() and not moved else None
 
         results.source_file_hashes = source_file_hashes
         # Why every language with files and none held, too: a server that failed to start never reached a pass.
         detected = {config.adapter.config_key for config in self._engine_configs if config.source_files}
         results.failed_languages |= detected - held_languages(results)
+        if untouched is not None and not results.rebuilt_languages and not results.failed_languages:
+            results.read_as_is = dict(untouched)
         self._validate_analysis_results(results)
         results.diagnostics = self.collected_diagnostics
         self._cached_results = results
@@ -959,6 +963,21 @@ class StaticAnalyzer:
         # so a config that took its own copy of the cache would hand back the nodes another
         # config had just invalidated, and the merge would resurrect deleted files.
         carried: dict[Language, dict] = {}
+        left_out: set[str] = set()  # the ``lsp_servers`` keys of the configs left out
+        for config in self._engine_configs:
+            if not config.source_files or any(config is started for started, _ in engines):
+                continue
+            # A resident server that failed to start: its config has no live client. Same rule as a server that fails
+            # here: one the cache held stops the run, so the sweep below cannot take its files for a removed project.
+            language = config.adapter.results_language
+            if language not in carried:
+                carried[language] = self._extract_language_dict(cached_results, language)
+            if any(config.owns(Path(path)) for path in carried[language].get("source_files", [])):
+                raise RuntimeError(
+                    f"The {config.adapter.language} server for {config.project_path} did not start, and the cache "
+                    "holds its analysis; stopping the run"
+                )
+            left_out.add(config.adapter.config_key)
         planned: list[tuple[EngineConfig, LSPClient | None, set[Path] | None, bool]] = []
         for engine_config, resident_client in engines:
             adapter, project_path = engine_config.adapter, engine_config.project_path
@@ -1006,7 +1025,6 @@ class StaticAnalyzer:
 
         rebuilt: list[tuple[LanguageAdapter, dict]] = []
         answered: set[Language] = set()  # the languages with a config not left out
-        left_out: set[str] = set()  # the ``lsp_servers`` keys of the configs left out
         for engine_config, resident_client, config_changes, uncovered in planned:
             adapter, project_path = engine_config.adapter, engine_config.project_path
             language = adapter.results_language

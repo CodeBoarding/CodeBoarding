@@ -281,7 +281,7 @@ def update_analysis(
     reuse = Reuse.DEPTH if depth != stored_depth else Reuse.INCREMENTAL if changes.files else Reuse.RESAVED
     logger.info(
         f"Updating the analysis of '{run_paths.project_name}' ({len(changes.files)} changed file(s), "
-        f"adapter VERSION moved for {moved or 'no language'}, depth {stored_depth} -> {depth})."
+        f"static analysis moved for {moved or 'no language'}, depth {stored_depth} -> {depth})."
     )
     generator = build_generator(
         run_paths,

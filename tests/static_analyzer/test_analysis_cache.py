@@ -175,6 +175,15 @@ class TestMovedLanguages(unittest.TestCase):
         with _installed("262.2"):
             self.assertEqual(moved_languages(recorded), {"kotlin"})
 
+    def test_a_cache_read_as_it_was_records_its_tags_keys(self):
+        """Why: a runner that installed no kotlin-lsp would record a key without the build the tag holds."""
+        results = StaticAnalysisResults()
+        results.add_cfg(Language.KOTLIN, CallGraph(language="kotlin"))
+        results.read_as_is = {"kotlin": f"{self.kotlin}+262.1"}
+
+        with _installed(None):
+            self.assertEqual(built_keys(results), {"kotlin": f"{self.kotlin}+262.1"})
+
     def test_a_cache_records_a_language_its_run_left_out_as_failed(self):
         results = StaticAnalysisResults()
         results.add_cfg(Language.PYTHON, CallGraph(language="python"))

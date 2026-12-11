@@ -104,6 +104,18 @@ class TestAnalyzeScopesTheWarmStart(unittest.TestCase):
 
         self.assertEqual(update.call_args.args[2], {analyzer._engine_configs[0].adapter.config_key})
 
+    def test_a_warm_start_with_nothing_to_do_reads_the_cache_as_it_was(self) -> None:
+        analyzer = _analyzer_with_one_engine(self.project)
+        _, results = self._analyze(analyzer, recorded=self.live)
+
+        self.assertEqual(results.read_as_is, {analyzer._engine_configs[0].adapter.config_key: "now"})
+
+    def test_a_warm_start_with_a_changed_file_did_not_read_the_cache_as_it_was(self) -> None:
+        analyzer = _analyzer_with_one_engine(self.project)
+        _, results = self._analyze(analyzer, recorded={**self.live, "a.py": "old"})
+
+        self.assertIsNone(results.read_as_is)
+
     def test_with_recorded_hashes_a_supplied_set_re_analyses_nothing_they_show_current(self) -> None:
         """Why: after a run that failed past saving the pkl, the incremental diff names files the pkl already
         holds as they are now; a partial run supplies none, and the pkl it saves must still match the tree."""
@@ -423,6 +435,29 @@ class TestWarmStartOverSeveralConfigsOfOneLanguage(unittest.TestCase):
         ):
             self._absorbed(_bucket(self.first, self.second), {self.first, self.second})
         update.assert_not_called()
+
+    def _resident_without_second(self, cached: dict) -> StaticAnalysisResults:
+        """A resident analyzer whose server for ``second`` failed to start, so only ``first`` has a live client."""
+        ((first, client), (second, _)) = self.analyzer._engine_clients
+        self.analyzer._engine_configs = [first, second]
+        self.analyzer._engine_clients = [(first, client)]
+        with (
+            patch.object(self.analyzer, "_extract_language_dict", return_value=cached),
+            patch.object(self.analyzer, "_absorb_and_link"),
+            patch.object(self.analyzer, "_collect_diagnostics_for"),
+            patch("static_analyzer.track_lsp_result"),
+            patch("static_analyzer.update_cfg_for_changed_files", side_effect=lambda cached, *_args: cached),
+        ):
+            return self.analyzer._update_cached_results(StaticAnalysisResults(), {self.first})
+
+    def test_a_resident_server_that_did_not_start_for_a_project_the_cache_held_stops_the_run(self) -> None:
+        """Why: without a live client the project looked removed, and the sweep dropped its cached files."""
+        with self.assertRaisesRegex(RuntimeError, "did not start"):
+            self._resident_without_second(_bucket(self.first, self.second))
+
+    def test_a_resident_server_that_did_not_start_for_a_project_the_cache_lacked_leaves_it_out(self) -> None:
+        results = self._resident_without_second(_bucket(self.first))
+        self.assertEqual(results.failed_languages, {self.analyzer._engine_configs[1].adapter.config_key})
 
 
 if __name__ == "__main__":

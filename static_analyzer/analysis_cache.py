@@ -29,7 +29,7 @@ from filelock import FileLock
 from infra.constants import STATIC_ANALYSIS_PKL, STATIC_ANALYSIS_SHA
 from infra.repo_utils.path_utils import to_absolute_path, to_relative_path
 from infra.tool_registry import read_manifest
-from infra.tool_registry.manifest import _recorded_tools
+from infra.tool_registry.manifest import recorded_tools
 from infra.utils import get_config
 from static_analyzer.analysis_result import AnalysisData, InvalidatedAnalysis, InvalidatedEdge, StaticAnalysisResults
 from static_analyzer.cfg import CallGraph, EdgeKind, ReferenceEdge
@@ -70,7 +70,7 @@ def static_keys(config_keys: Collection[str]) -> dict[str, str]:
     share a bucket. Reads no network.
     """
     versions = {cls().config_key: cls.VERSION for cls in ADAPTER_REGISTRY.values()}
-    kotlin_build = _recorded_tools(read_manifest()).get("kotlin", "") if "kotlin" in config_keys else ""
+    kotlin_build = recorded_tools(read_manifest()).get("kotlin", "") if "kotlin" in config_keys else ""
     return {
         key: f"{versions.get(key)}+{kotlin_build}" if key == "kotlin" and kotlin_build else str(versions.get(key))
         for key in config_keys
@@ -92,7 +92,10 @@ def _same_key(recorded: str | None, now: str) -> bool:
 
 def built_keys(results: StaticAnalysisResults) -> dict[str, str]:
     """What a cache or analysis built from *results* records: each held language's key, marked ``FAILED`` for one its
-    run left out in whole or in part."""
+    run left out in whole or in part. A cache read as it was records what its tag does: today's key for a language
+    may lack the kotlin-lsp build a runner that installed nothing cannot know."""
+    if results.read_as_is is not None:
+        return dict(results.read_as_is)
     built = static_keys(held_languages(results) | results.failed_languages)
     return {key: FAILED + value if key in results.failed_languages else value for key, value in built.items()}
 
@@ -133,6 +136,7 @@ class StaticAnalysisCache:
         portable.incremental_base_results = None
         portable.rebuilt_languages = frozenset()
         portable.failed_languages = frozenset()
+        portable.read_as_is = None
         portable = copy.deepcopy(portable)
         for lang_data in portable.results.values():
             lang_data.visit_paths(self._to_relative)

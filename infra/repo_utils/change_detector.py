@@ -25,8 +25,6 @@ class ChangeType(Enum):
     DELETED = "D"
     MODIFIED = "M"
     RENAMED = "R"
-    TYPE_CHANGED = "T"
-    UNMERGED = "U"
     UNKNOWN = "X"
 
     @classmethod
@@ -49,9 +47,6 @@ class FileChange:
     @property
     def change_type(self) -> ChangeType:
         return ChangeType.from_status_code(self.status_code)
-
-    def is_rename(self) -> bool:
-        return self.change_type == ChangeType.RENAMED
 
     def is_content_change(self) -> bool:
         """True if file content was modified (not just metadata/rename)."""
@@ -90,11 +85,6 @@ class ChangeSet:
     @property
     def deleted_files(self) -> list[str]:
         return [f.file_path for f in self.files if f.change_type == ChangeType.DELETED]
-
-    @property
-    def renames(self) -> dict[str, str]:
-        """old_path -> new_path for rename entries."""
-        return {f.old_path: f.file_path for f in self.files if f.is_rename() and f.old_path}
 
     def file_status(self, file_path: str) -> ChangeStatus:
         """Return the ``ChangeStatus`` for *file_path*, or UNCHANGED if unknown.

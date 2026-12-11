@@ -680,7 +680,6 @@ class DiagramGenerator:
         self._components_that_lost_code: set[str] = set()
         # The static cache came back as it is, so there is nothing to write; or the run rebuilt a language and saves
         # it only with the finished analysis.
-        self._static_read_as_is = False
         self._static_analysis_unsaved = False
         # Incremental-only baseline captured at the top of ``generate_analysis_incremental``,
         # so the save-time global relation rebuild can carry an edge between two unchanged
@@ -795,7 +794,7 @@ class DiagramGenerator:
             self.built_with = recorded if target_component is not None else current
         else:
             self.built_with = current
-        if self._static_read_as_is:
+        if static_analysis.read_as_is is not None:
             pass  # nothing to write
         elif static_analysis.rebuilt_languages:
             # Why after the run: a retry that found the rebuilt graph as its base would see no call that changed.
@@ -1636,7 +1635,7 @@ class DiagramGenerator:
         if cached.source_file_hashes != self._source_tree_fingerprint_map() or moved_languages(recorded):
             return None
         logger.info("No file and no adapter moved since the static analysis; reading it as it is.")
-        self._static_read_as_is = True
+        cached.read_as_is = recorded
         # The graph an update diffs against is the cache's, as when the analyzer finds nothing to re-analyse.
         cached.incremental_base_results = copy.copy(cached)
         return cached
@@ -1964,7 +1963,7 @@ class DiagramGenerator:
             sub_expandable_ids=sub_expandable_ids,
             # A cap below the tree's realized depth would freeze later runs at that shallower depth (a partial
             # run grafts a level below the cap); a progress save keeps the stored cap, so it may lag the tree.
-            depth_cap=max([self.depth_cap, *(scope_id.count(".") + 2 for scope_id in sub_analyses)]),
+            depth_cap=max([self.depth_cap, *(component_depth(scope_id) + 1 for scope_id in sub_analyses)]),
             tree_spec=self._tree_spec_dict(),
             built_with=self.built_with,
         ).resolve()

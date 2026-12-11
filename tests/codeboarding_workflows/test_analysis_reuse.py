@@ -96,7 +96,6 @@ def analyzer_over(repo: Path) -> StaticAnalyzer:
     analyzer._engine_configs = [EngineConfig(PythonAdapter(), repo, source_files=[repo / "a.py"])]
     analyzer._engine_clients = []
     analyzer.collected_diagnostics = {}
-    analyzer.changed_files = None
     analyzer._clients_started = True
     analyzer._cached_results = None
     return analyzer

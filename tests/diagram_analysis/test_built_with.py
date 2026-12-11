@@ -144,6 +144,21 @@ class TestBuiltWith(TreeOnDisk):
             self._update_after_a_rebuild(base_calls=False)
         self.assertEqual([bool(result.rebuilt_languages) for result in saves], [False, True])
 
+    def test_an_update_over_a_cache_read_as_it_was_rewrites_nothing_and_records_its_tag(self, _scan):
+        """Why: an analyzer that finds nothing to do (the IDE's, on most runs) need not re-pickle the cache, and a
+        runner that installed no kotlin-lsp knows no build, so only the tag says what built the cache."""
+        generator, _ = self._generator(1, "first")
+        generator.generate_analysis()
+        root, subs = load_full_analysis(self.output) or (None, {})
+        update, _agent = self._generator(1, "second", incremental=True)
+        cast(MagicMock, update._static_analyzer).analyze.return_value.read_as_is = {"python": "as-tagged"}
+        with patch.object(StaticAnalysisCache, "save") as save:
+            update.generate_analysis_incremental(root, subs)
+        save.assert_not_called()
+        self.assertEqual(
+            (load_analysis_metadata(self.output) or {})["built_with"]["static_keys"], {"python": "as-tagged"}
+        )
+
     def test_a_rebuilt_language_that_finds_the_same_calls_asks_nothing(self, _scan):
         """Why: a server or adapter upgrade that changes no call leaves every description standing."""
         update, agent, stored = self._update_after_a_rebuild(base_calls=True)

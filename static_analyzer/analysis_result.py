@@ -192,6 +192,9 @@ class StaticAnalysisResults:
     # Runtime-only: the ``lsp_servers`` keys of the languages the run left out in whole or in part (a server that
     # failed); the tag marks their keys ``FAILED`` so the next run analyses them again.
     failed_languages: frozenset[str] = frozenset()
+    # Runtime-only: the keys the static cache's tag records, when the run took the cache as it was built (nothing
+    # changed, moved, rebuilt or left out); None otherwise. The analysis records them, and the cache is not rewritten.
+    read_as_is: dict[str, str] | None = None
 
     def _bucket(self, language: Language) -> LanguageResults:
         return self.results.setdefault(FAMILY_OWNER.get(language, language), LanguageResults())
