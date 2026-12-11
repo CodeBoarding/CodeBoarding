@@ -42,7 +42,7 @@ def members_with_changed_calls(
 ) -> ChangedMembers:
     """The members of *languages* whose calls differ between *base* and *current*.
 
-    For the languages a warm start analysed again in full: a new server or adapter, or a moved path alias, can find
+    For the languages a warm start analysed again in full: a new adapter VERSION, or a moved path alias, can find
     other calls in a file whose content did not change. A member found only now is added, one no longer found is
     removed, and one with a call added or dropped is modified. Where a call lands in a file is no call change.
     """

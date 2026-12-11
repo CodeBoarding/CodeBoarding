@@ -206,8 +206,8 @@ def update_analysis(
     - the static-analysis tag or the grouping version moved: regroup, keeping the names that still hold;
     - nothing moved: return it as it is;
     - files, a language, the depth or only the writer: update it over the static cache, which asks the model only
-      about what changed or opened. A language whose server or adapter moved (``static_keys``, known before any
-      server starts) is analysed again in full, alone; the members it now calls differently count as changed, so
+      about what changed or opened. A language whose adapter ``VERSION`` moved (``static_keys``; a server bump
+      that changes calls bumps it) is analysed again in full, alone; the members it now calls differently count as changed, so
       when it finds the same calls the analysis is only resaved. Files or a language changed with no such cache,
       or no fingerprint, leave nothing to diff against: regroup, keeping names.
 
@@ -266,7 +266,7 @@ def update_analysis(
     if changes is None:
         return regroup("names", "it has no fingerprint of the tree it was built from")
     recorded_keys = built_with["static_keys"]
-    moved = sorted(key for key, now in static_keys(recorded_keys).items() if _key_moved(recorded_keys[key], now))
+    moved = sorted(key for key, now in static_keys(recorded_keys).items() if now != recorded_keys[key])
     if not changes.files and not moved and depth == stored_depth and built_with["output_version"] == OUTPUT_VERSION:
         logger.info(f"Nothing changed since the analysis of '{run_paths.project_name}'; it stands as it is.")
         return Reuse.UNCHANGED, (output_dir / ANALYSIS_FILENAME).resolve()
@@ -281,7 +281,7 @@ def update_analysis(
     reuse = Reuse.DEPTH if depth != stored_depth else Reuse.INCREMENTAL if changes.files else Reuse.RESAVED
     logger.info(
         f"Updating the analysis of '{run_paths.project_name}' ({len(changes.files)} changed file(s), "
-        f"server or adapter moved for {moved or 'no language'}, depth {stored_depth} -> {depth})."
+        f"adapter VERSION moved for {moved or 'no language'}, depth {stored_depth} -> {depth})."
     )
     generator = build_generator(
         run_paths,
@@ -309,15 +309,6 @@ def update_analysis(
     if reuse is Reuse.RESAVED and generator.members_with_moved_calls:
         reuse = Reuse.INCREMENTAL
     return reuse, path
-
-
-def _key_moved(recorded: str, now: str) -> bool:
-    """Whether a language's static key moved; a server not known before install is left to the static analysis.
-
-    Why: kotlin-lsp's pin is read from main only when it installs, so before that only its adapter can be compared.
-    """
-    server, _, version = now.rpartition("+")
-    return now != recorded if server else version != recorded.rpartition("+")[2]
 
 
 def _baseline_metadata(output_dir: Path) -> dict:

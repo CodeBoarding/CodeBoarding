@@ -6,7 +6,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from infra.tool_registry import TOOL_REGISTRY, tool_fingerprint
 from infra.utils import CODEBOARDING_DIR_NAME
 from static_analyzer.analysis_cache import (
     STATIC_ANALYSIS_PKL,
@@ -17,6 +16,7 @@ from static_analyzer.analysis_cache import (
 )
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.config import Language
+from static_analyzer.engine.adapters import ADAPTER_REGISTRY
 
 
 def _realpaths(paths: list[str]) -> list[str]:
@@ -110,58 +110,21 @@ class TestStaticAnalysisCache(unittest.TestCase):
         )
 
 
-def _pin(key: str) -> str:
-    return tool_fingerprint(next(dep for dep in TOOL_REGISTRY if dep.key == key))
-
-
 class TestStaticKeys(unittest.TestCase):
-    """A language's static key names the server that runs, read without the network."""
+    """A language's static key is its adapter's VERSION: a server bump that changes no call moves nothing."""
 
-    def setUp(self):
-        self.temp_dir = Path(tempfile.mkdtemp()).resolve()
-        self.servers = self.temp_dir / "servers"
+    def test_each_language_by_its_adapter_version(self):
+        adapters = {cls().config_key: cls for cls in ADAPTER_REGISTRY.values()}
+        with patch.object(adapters["python"], "VERSION", 7):
+            keys = static_keys({"python", "go"})
 
-    def tearDown(self):
-        shutil.rmtree(self.temp_dir, ignore_errors=True)
+        self.assertEqual(keys, {"python": "7", "go": str(adapters["go"].VERSION)})
 
-    def _keys(self, entries: dict, manifest: dict | None = None) -> dict[str, str]:
+    def test_no_server_or_network_is_read(self):
+        """Why: an update decides before any server installs, on a runner that keeps none."""
         with (
-            patch("static_analyzer.analysis_cache.get_config", return_value=entries),
-            patch("static_analyzer.analysis_cache.get_servers_dir", return_value=self.servers),
-            patch(
-                "static_analyzer.analysis_cache.read_manifest",
-                return_value=manifest or {"tools": {"go": "gopls@0", "java": "jdtls@0", "kotlin": "kotlin@3"}},
-            ),
-            # Why: deciding must not wait on GitHub; kotlin-lsp's install may, the key may not.
             patch("infra.tool_registry.installers._latest_kotlin_lsp_pin", side_effect=AssertionError("network")),
             patch("urllib.request.urlopen", side_effect=AssertionError("network")),
+            patch("infra.tool_registry.manifest.read_manifest", side_effect=AssertionError("installed.json")),
         ):
-            return static_keys(set(entries) | {"kotlin"})
-
-    def test_a_managed_server_by_its_pin_kotlin_lsp_by_its_installed_build_any_other_by_its_path(self):
-        """Why the pin, not what is installed: the run installs the pin first, and a runner may have nothing yet."""
-        keys = self._keys(
-            {
-                "go": {"command": [str(self.servers / "bin" / "gopls"), "serve"]},
-                "java": {"command": ["/usr/bin/java"], "jdtls_root": str(self.servers / "bin" / "jdtls")},
-                "python": {"command": ["/opt/tools/pyright-langserver", "--stdio"]},
-            }
-        )
-
-        self.assertEqual(
-            keys,
-            {
-                "go": f"{_pin('go')}+1",
-                "java": f"{_pin('java')}+1",
-                "python": f"external:{Path('/opt/tools/pyright-langserver').resolve()}+1",
-                "kotlin": "kotlin@3+1",
-            },
-        )
-
-    def test_kotlin_lsp_is_unknown_until_installed(self):
-        keys = self._keys(
-            {"go": {"command": [str(self.servers / "bin" / "gopls"), "serve"]}},
-            {"version": "0.9.0", "tools": "fingerprint"},
-        )
-
-        self.assertEqual(keys, {"go": f"{_pin('go')}+1", "kotlin": "+1"})
+            self.assertEqual(set(static_keys({"kotlin", "java"})), {"kotlin", "java"})

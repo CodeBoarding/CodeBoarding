@@ -1356,7 +1356,7 @@ class DiagramGenerator:
             if self.changes is not None
             else None
         )
-        # A language analysed again in full (its server or adapter moved, or a change altered how imports resolve)
+        # A language analysed again in full (its adapter VERSION moved, or a change altered how imports resolve)
         # can find other calls in files that did not change, which the content diff above cannot see.
         moved_calls = members_with_changed_calls(
             self.static_analysis.incremental_base_results,
@@ -1569,7 +1569,7 @@ class DiagramGenerator:
             moved = {key for key, value in static_keys(held_languages(cached)).items() if recorded.get(key) != value}
             # Why: an analyzer prepares every project (installs, restores) before it finds nothing to do.
             if cached.source_file_hashes == self._source_tree_fingerprint_map() and not moved:
-                logger.info("No file and no language server moved since the static analysis; reading it as it is.")
+                logger.info("No file and no adapter moved since the static analysis; reading it as it is.")
                 return cached
         return get_static_analysis(
             self.repo_location,

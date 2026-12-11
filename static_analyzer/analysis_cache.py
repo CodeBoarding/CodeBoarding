@@ -28,8 +28,6 @@ from filelock import FileLock
 
 from infra.constants import STATIC_ANALYSIS_PKL, STATIC_ANALYSIS_SHA
 from infra.repo_utils.path_utils import to_absolute_path, to_relative_path
-from infra.tool_registry import TOOL_REGISTRY, get_servers_dir, read_manifest, tool_fingerprint
-from infra.tool_registry.manifest import _recorded_tools
 from infra.utils import get_config
 from static_analyzer.analysis_result import AnalysisData, InvalidatedAnalysis, InvalidatedEdge, StaticAnalysisResults
 from static_analyzer.cfg import CallGraph, EdgeKind, ReferenceEdge
@@ -47,36 +45,21 @@ STATIC_ANALYSIS_LOCK = "static_analysis.lock"
 # changes what the pkl holds for the same source, with a line saying what changed; a change in one language bumps
 # that adapter's ``VERSION`` instead. ``test_tag_version_guard`` fails until one of them moves with the code.
 # Older pickles are treated as cache misses and re-run.
-# v21: the pkl records each file's content hash and the tag each language's server and adapter version.
+# v21: the pkl records each file's content hash, and the tag each language's adapter version.
 STATIC_ANALYSIS_TAG = "v21"
 
 
 def static_keys(config_keys: Collection[str]) -> dict[str, str]:
-    """What each language's static analysis is built with, by ``lsp_servers`` key: ``<server>+<adapter VERSION>``.
+    """What each language's static analysis is built with, by ``lsp_servers`` key: its adapter's ``VERSION``.
 
-    Known before any server installs or starts, and without the network, so an update tells from it alone which
-    languages moved. The server is the one the run uses: CodeBoarding's by the pin it installs before analysing (as
-    ``installed.json`` records it once installed; a runner that keeps no servers has none installed when the update
-    decides), any other (on PATH or under ``--binary-location``) as ``external:<path>``. kotlin-lsp's pin moves on
-    main, so it goes by the build ``installed.json`` records, and is empty until one is installed. An in-place
-    upgrade of an external server keeps its path, so it goes unnoticed; ``fresh_analysis`` or ``--force`` covers
-    that. JavaScript and TypeScript share a key, as they share a bucket.
+    The version moves by hand with any change that can alter what the language's analysis makes of the same tree,
+    its server's pin included (``test_tag_version_guard`` fails until it is bumped or the change is confirmed to
+    alter nothing), so a server bump that changes no call rebuilds nothing. A server CodeBoarding does not install
+    (on PATH or under ``--binary-location``) is not recorded: ``fresh_analysis`` or ``--force`` covers its
+    upgrade. JavaScript and TypeScript share a key, as they share a bucket.
     """
     versions = {cls().config_key: cls.VERSION for cls in ADAPTER_REGISTRY.values()}
-    servers, installed = get_config("lsp_servers"), _recorded_tools(read_manifest())
-    pinned = {dep.key: dep for dep in TOOL_REGISTRY if dep.key != "kotlin"}
-    managed = get_servers_dir().resolve()
-    keys = {}
-    for key in config_keys:
-        entry = servers.get(key, {})
-        parts = [*entry.get("command", []), entry.get("jdtls_root", "")]
-        paths = [Path(part).resolve() for part in parts if part and Path(part).is_absolute()]
-        if paths and not any(path.is_relative_to(managed) for path in paths):
-            server = f"external:{paths[0]}"
-        else:
-            server = tool_fingerprint(pinned[key]) if key in pinned else installed.get(key, "")
-        keys[key] = f"{server}+{versions.get(key)}"
-    return keys
+    return {key: str(versions.get(key)) for key in config_keys}
 
 
 def held_languages(results: StaticAnalysisResults) -> set[str]:

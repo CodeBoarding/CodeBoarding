@@ -246,13 +246,13 @@ for the actual depth. Existing baseline loading behavior is unchanged: prefer
 > again (none when it finds the same calls); a new static-analysis or grouping version, or a missing
 > pkl or `fingerprint.json`, regroups it keeping component names; a new LLM version or model regroups
 > it keeping component ids; with no analysis it runs in full. The stdout JSON says which in `reuse`
-> (`unchanged`, `resaved`, `incremental`, `depth`, `regrouped`, `full`). A server moves when Core
-> pins another version of it (kotlin-lsp, whose pin moves on main, once the new build is installed).
-> A regroup or full run counts against your LLM provider like any other full run.
+> (`unchanged`, `resaved`, `incremental`, `depth`, `regrouped`, `full`). A language moves when its
+> adapter's `VERSION` is bumped; a language-server upgrade that changes no call bumps nothing, so it
+> rebuilds nothing. A regroup or full run counts against your LLM provider like any other full run.
 
 > **Two kinds of full run.** `full` reuses `.codeboarding/static_analysis.pkl`, re-analysing only
-> the files whose content changed since, and in full any language whose static key moved: its
-> language server or its adapter's `VERSION` (`STATIC_ANALYSIS_TAG` in
+> the files whose content changed since, and in full any language whose adapter's `VERSION` moved
+> (`STATIC_ANALYSIS_TAG` in
 > `static_analyzer/analysis_cache.py` moves every language). The LLM stage always runs. `full --force`
 > ignores every cache, carries no component names, and analyses everything from scratch. The pkl is
 > saved as soon as static analysis finishes, so a run that fails later (quota, network) lets the

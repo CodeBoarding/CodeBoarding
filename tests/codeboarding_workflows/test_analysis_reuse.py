@@ -343,7 +343,7 @@ def _built_with(output_dir: Path, **moved) -> None:
 
 
 def _python_built_with(output_dir: Path, key: str) -> None:
-    """The stored analysis and its static cache were built with *key* for Python, as before a server upgrade."""
+    """The stored analysis and its static cache were built with *key* for Python, as before an adapter bump."""
     _built_with(output_dir, static_keys={"python": key})
     tag = output_dir / "static_analysis.sha"
     lines = tag.read_text().splitlines()
@@ -481,9 +481,9 @@ class TestUpdateAnalysisReusesWhatStillHolds:
         assert full.call_args.kwargs["carry"] == carry
         build.assert_not_called()
 
-    def test_a_moved_server_is_found_before_anything_starts(self, repo: Path, analysed: Path) -> None:
-        """Why: the key comes from the pin, so no file needs to change for the upgrade to be analysed."""
-        _python_built_with(analysed, "pyright@0+1")
+    def test_a_moved_adapter_is_found_before_anything_starts(self, repo: Path, analysed: Path) -> None:
+        """Why: the key is the adapter's VERSION, so no file needs to change for the bump to be analysed."""
+        _python_built_with(analysed, "0")
 
         reuse, full, build = self._update(repo, analysed)
 
@@ -491,26 +491,17 @@ class TestUpdateAnalysisReusesWhatStillHolds:
         build.assert_called_once()
         full.assert_not_called()
 
-    def test_a_moved_server_that_finds_other_calls_is_an_incremental_update(self, repo: Path, analysed: Path) -> None:
-        _python_built_with(analysed, "pyright@0+1")
+    def test_a_moved_adapter_that_finds_other_calls_is_an_incremental_update(self, repo: Path, analysed: Path) -> None:
+        _python_built_with(analysed, "0")
 
         reuse, full, _ = self._update(repo, analysed, moved_calls=frozenset({"a.a"}))
 
         assert reuse == Reuse.INCREMENTAL
         full.assert_not_called()
 
-    def test_kotlin_lsp_not_installed_yet_is_left_to_the_static_analysis(self, repo: Path, analysed: Path) -> None:
-        """Why: its pin is on main, which deciding does not read; the analysis compares it once it installed it."""
-        _built_with(analysed, static_keys={"kotlin": "kotlin@3+1"})
-
-        with patch("codeboarding_workflows.analysis.static_keys", return_value={"kotlin": "+1"}):
-            assert self._update(repo, analysed)[0] == Reuse.UNCHANGED
-        with patch("codeboarding_workflows.analysis.static_keys", return_value={"kotlin": "+2"}):
-            assert self._update(repo, analysed)[0] == Reuse.REGROUPED  # its adapter moved; the cache holds none
-
-    def test_a_moved_server_with_no_static_cache_regroups_keeping_names(self, repo: Path, analysed: Path) -> None:
+    def test_a_moved_adapter_with_no_static_cache_regroups_keeping_names(self, repo: Path, analysed: Path) -> None:
         """Why: without the graph the analysis was built over there are no calls to diff against."""
-        _python_built_with(analysed, "pyright@0+1")
+        _python_built_with(analysed, "0")
         (analysed / "static_analysis.pkl").unlink()
 
         reuse, full, build = self._update(repo, analysed)
@@ -518,11 +509,11 @@ class TestUpdateAnalysisReusesWhatStillHolds:
         assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, "names")
         build.assert_not_called()
 
-    def test_a_moved_server_whose_cache_a_failed_run_rebuilt_regroups_keeping_names(
+    def test_a_moved_adapter_whose_cache_a_failed_run_rebuilt_regroups_keeping_names(
         self, repo: Path, analysed: Path
     ) -> None:
         """Why: that cache holds the new server's calls already, so a diff against it would find none moved."""
-        _built_with(analysed, static_keys={"python": "pyright@0+1"})
+        _built_with(analysed, static_keys={"python": "0"})
 
         reuse, full, build = self._update(repo, analysed)
 
@@ -606,7 +597,7 @@ class TestARunWithNoChangedFileReadsTheStaticCacheAsItIs:
         analyse.assert_not_called()
         assert set(results.get_cfg(Language.PYTHON).nodes) == {"a.a"}
 
-    def test_a_moved_server_or_a_changed_file_still_runs_it(self, repo: Path, analysed: Path) -> None:
+    def test_a_moved_adapter_or_a_changed_file_still_runs_it(self, repo: Path, analysed: Path) -> None:
         with patch("diagram_analysis.diagram_generator.static_keys", return_value={"python": "moved"}):
             _results, analyse = self._static_analysis(repo, analysed)
         analyse.assert_called_once()

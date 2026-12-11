@@ -7,8 +7,9 @@ confirmed) for:
 
 - the shared static analysis (``STATIC_ANALYSIS_TAG``): the engine every language runs on, and the helpers that
   decide which files it reads and how it names them;
-- each language (its adapter's ``VERSION``): the adapter, its language's scanners and its server's command line and
-  settings. Its server needs no bump: the key records the pin ``infra/tool_registry/registry.py`` installs;
+- each language (its adapter's ``VERSION``): the adapter, its language's scanners, its server's command line and
+  settings, and the server's pin in ``infra/tool_registry/`` (kotlin-lsp's nightly pin file too). A server bump whose
+  language tests show the same calls updates the digest alone, and no analysis is rebuilt;
 - the grouping (``GROUPING_VERSION``): ``static_analyzer/clustering/``, the component ids and the packages
   ``uv.lock`` pins;
 - the writer (``OUTPUT_VERSION``): the analysis.json model, reader and writer, ``health/`` and ``output_generators/``.
@@ -29,6 +30,7 @@ import pytest
 
 from diagram_analysis import analysis_json
 from infra import constants
+from infra.tool_registry import TOOL_REGISTRY, tool_fingerprint
 from static_analyzer import analysis_cache, clustering
 from static_analyzer.engine.adapters import ADAPTER_REGISTRY
 
@@ -85,18 +87,18 @@ OUTPUT_FILES = (
 )
 
 # The version, and the digest of its sources it was last bumped (or confirmed) for.
-SHARED = ("v21", "17b3cbfc63907e4795798cefc5291574d52ffa6d5e8df43e846a90018a2d2425")
+SHARED = ("v21", "f0ceeda8270a0decaad3e00a05ffa7bbcf81030b99bf9cb2866500db984a52bd")
 LANGUAGES = {
-    "cpp": (1, "99de7cea6710f7acf7ee003e22ab27497ffae18f8e96484f1b8c46f65caebb34"),
-    "csharp": (1, "716d70db01420c19531f0f81842ce1dc43b81b81e769ece28e86429eca6a9edf"),
-    "dart": (1, "8df41daa2273e7264523d8fe68a3edb9a12f7634fb8e1a9a853c8c0953af14ec"),
-    "go": (1, "4a65010a670ed267c61472e675a355d56ec7de4ea2e1a1003b69568510e0a76d"),
-    "java": (1, "cad7777f25e89a71185845d2928a5d969c10f7217dadb398a1cfd60172e6b007"),
-    "kotlin": (1, "05290c4edb0d10bd9126a35c08e10c2c42af9aaa3ef4bd00bd6eb2cb2a5ca13e"),
-    "php": (1, "5f3f693414b06e0582527c3d5398d76b5f8031ae021aa36d764ed351e4648ea9"),
-    "python": (1, "84d1140ca0681642925216e39f6dd3c55e65425ee86705348f98633402c39b25"),
-    "rust": (1, "115253c00b5b7c4c5e7bb98cac9053349347cbb31484127019b1c458bd90ca2b"),
-    "typescript": (1, "9636948b763c9a09bc49a9f2d5bd5c1fb0f9d12ba1eb2f5aea89e44142738fa6"),
+    "cpp": (1, "fc73f91fb1fd532c65ad4946bc88d83f9b7fb286522d8ca8a7a9c4f84df69eeb"),
+    "csharp": (1, "4c57a4fabea9cb44900e8383850956967bf9bd12d3f065af42d2e8c11c1a78a9"),
+    "dart": (1, "0274fec3aa1400122685107da66506bc2b59b1797a0df2ee8c8820d78ee14f78"),
+    "go": (1, "b52e300d02e1975983cbebd0ebe3ab317074b5a79794526f8c25082781c478b2"),
+    "java": (1, "2284a1a1ca25cd2e72aaf7e23e2339d397e63f4160bccad9137046729f746557"),
+    "kotlin": (1, "65dcb8175d0da98b051a5e3b30546b31b0b49374639c960b64626869ad4ff86f"),
+    "php": (1, "a726caae2efe064cc8a0fc43cad5652903545581b8645b4e196e5da0bad7a2f5"),
+    "python": (1, "315523bd03ed6072c12207301578a62c528adffb05965705fb3b7d99afa408d4"),
+    "rust": (1, "efac0ef5482aa5e44693cebf2c9d77988950dc11c2e36fb144c56622c93dee5c"),
+    "typescript": (1, "583d6a6776b2222d2a2dd1127d0eeaccff8c22757624f119ebea2bdd08c18d26"),
 }
 GROUPING = (1, "7e13b3f00cbc420e9036f2f12a2b6f192f189a4b3c478d7ba1c52a1e56246181")
 OUTPUT = (1, "80cbe4740eb58abc37bbf94a3c29bdee6cd06977ab28bf65a20a3f73272024d3")
@@ -178,8 +180,16 @@ def _shared_digest(repository: Path) -> str:
     return _digest(repository, [name for name in names if not name.startswith(NOT_ENGINE + per_language)])
 
 
+def _server_pin(key: str) -> bytes:
+    """What CodeBoarding installs a language's server from, kotlin-lsp's pin file included; none for a server it
+    does not install (Dart's comes with the SDK)."""
+    return "".join(tool_fingerprint(dep) for dep in TOOL_REGISTRY if dep.key == key).encode()
+
+
 def _language_digest(repository: Path, key: str) -> str:
-    return _digest(repository, _files(repository, LANGUAGE_FILES[key]), _server_settings(repository, key))
+    return _digest(
+        repository, _files(repository, LANGUAGE_FILES[key]), _server_settings(repository, key) + _server_pin(key)
+    )
 
 
 def test_the_shared_engine_matches_the_static_analysis_tag() -> None:
