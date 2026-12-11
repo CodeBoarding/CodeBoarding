@@ -251,7 +251,8 @@ for the actual depth. Existing baseline loading behavior is unchanged: prefer
 > adapter's `VERSION` is bumped; a language-server upgrade that changes no call bumps nothing, so it
 > rebuilds nothing. Kotlin also moves with the kotlin-lsp build it installs, since a released Core
 > installs JetBrains' current build. A language whose server failed in the stored run is analysed
-> again by every run until it succeeds. A regroup or full run counts against your LLM provider like any other full run;
+> again by every run until it succeeds. A language that was analysed before and whose server fails
+> when it has to be rebuilt stops the run, rather than describe this change from a stale graph. A regroup or full run counts against your LLM provider like any other full run;
 > over a tree the pkl was built from, it reads the pkl as it is and starts no language server.
 
 > **Two kinds of full run.** `full` reuses `.codeboarding/static_analysis.pkl`, re-analysing only

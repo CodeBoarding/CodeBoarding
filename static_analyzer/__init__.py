@@ -302,7 +302,7 @@ class StaticAnalyzer:
     Why ``resident_servers=False``: a one-shot run keeps one server up at a time, so its peak is one server's memory.
     """
 
-    def __init__(self, repository_path: Path, changed_files: set[Path] | None = None, resident_servers: bool = True):
+    def __init__(self, repository_path: Path, resident_servers: bool = True):
         self.repository_path = repository_path.resolve()
         # How many servers an analysis runs at once, each for its own engine; 0 keeps one per config resident.
         self._server_slots = max_concurrent_engines() or (0 if resident_servers else 1)
@@ -319,10 +319,6 @@ class StaticAnalyzer:
         self.collected_diagnostics: dict[Language, FileDiagnosticsMap] = {}
         self._clients_started: bool = False
         self._cached_results: StaticAnalysisResults | None = None
-        # Changed-file set (absolute paths) the caller knows of, e.g. the incremental
-        # fingerprint diff; the warm start uses it only when the pkl recorded no hashes.
-        # ``None`` means the caller knows of none.
-        self.changed_files = changed_files
         # Resolved here so an unusable value fails before any engine starts, where
         # the per-language handlers would turn it into "skip this language".
         self._request_timeout_override = lsp_request_timeout_override()
@@ -740,14 +736,13 @@ class StaticAnalyzer:
         2. ``skip_cache=True`` -> full LSP analysis.
         3. Pkl present -> load it, scope the warm-start to the files whose content hash
            differs from the one the pkl recorded; re-LSP just those, and in full each
-           language whose static key moved since, merge in memory.
-           Without both sets of hashes only ``self.changed_files`` is known, and ``None``
-           re-analyses every language.
+           language whose static key moved since, merge in memory. A pkl that recorded
+           no hashes cannot say what changed, so every language is analysed again.
         4. No pkl -> full LSP.
 
         *source_file_hashes* is the caller's repo-relative fingerprint of the tree, taken
-        before the run. The results record it when they reflect that whole tree, so the
-        next warm start can diff against it.
+        before the run. The results record it, so the next warm start can diff against it.
+        ``None`` (a caller that does not hash the tree) analyses every language again.
 
         Clients must be running before calling this method. Use ``start_clients()``
         or the context manager (``with StaticAnalyzer(...) as sa:``).
@@ -765,7 +760,6 @@ class StaticAnalyzer:
         logger.info(f"analyze() called with skip_cache={skip_cache}, source_sha={'<set>' if source_sha else None}")
 
         cache = StaticAnalysisCache(cache_dir, self.repository_path)
-        reflects_tree = True
 
         if skip_cache:
             logger.info("static_analysis_cache: outcome=bypass (skip_cache=True)")
@@ -781,18 +775,17 @@ class StaticAnalyzer:
                 if moved:
                     logger.info(f"Static analysis changed since the pkl for {sorted(moved)}; rebuilding them")
                 recorded = cached_results.source_file_hashes
-                if recorded is not None and source_file_hashes is not None:
-                    # Every change since the pkl and nothing else. Why not the caller's set too: after a run that
-                    # failed past saving the pkl, it names files the pkl already holds at their current content.
-                    changed_files = {
+                # Every change since the pkl and nothing else, by content. Why not the caller's changes: after a run
+                # that failed past saving the pkl, they name files the pkl already holds at their current content.
+                changed_files = (
+                    None
+                    if recorded is None or source_file_hashes is None
+                    else {
                         self.repository_path / path
                         for path in recorded.keys() | source_file_hashes.keys()
                         if recorded.get(path) != source_file_hashes.get(path)
                     }
-                else:
-                    # Only the caller's changes reach the pkl, so it cannot claim to match the tree.
-                    changed_files = self.changed_files
-                    reflects_tree = changed_files is None
+                )
                 logger.info(
                     "static_analysis_cache: outcome=warmstart (cached_sha=%s, current_sha=%s, changes=%s)",
                     cached_sha,
@@ -801,7 +794,7 @@ class StaticAnalyzer:
                 )
                 results = self._update_cached_results(cached_results, changed_files, moved)
 
-        results.source_file_hashes = source_file_hashes if reflects_tree else None
+        results.source_file_hashes = source_file_hashes
         # Why every language with files and none held, too: a server that failed to start never reached a pass.
         detected = {config.adapter.config_key for config in self._engine_configs if config.source_files}
         results.failed_languages |= detected - held_languages(results)
@@ -983,8 +976,7 @@ class StaticAnalyzer:
         # Why the whole language: its configs share one cached bucket, so a rebuilt config's old nodes left in it
         # would come back on the merge, and cutting them out would drop its siblings' cached calls into it.
         rebuilding = {config.adapter.results_language for config, _, changes in planned if changes is None}
-        # Why kept aside: a rebuild whose server fails keeps what the cache held, marked failed to be tried again.
-        before_rebuild = {language: carried.pop(language) for language in rebuilding}
+        held = {language for language in rebuilding if carried.pop(language).get("source_files")}
         for language, bucket in carried.items():
             configs = [config for config, _, _ in planned if config.adapter.results_language == language]
             # Why: a full pass analyses no project whose config is gone, deleted files and all.
@@ -1011,7 +1003,13 @@ class StaticAnalyzer:
                 except StaticAnalysisFatalError:
                     raise
                 except Exception:
-                    logger.exception(f"Could not analyse {adapter.language} again in {project_path}; keeping its cache")
+                    # Why stop when the cache held the language: its cached part predates this change, so kept it
+                    # would pass for current and dropped it would read as every call removed. One the cache did not
+                    # hold, left out before, is left out again as in the full pass, to be tried on the next run.
+                    if language in held:
+                        logger.error(f"Could not analyse {adapter.language} again in {project_path}; stopping the run")
+                        raise
+                    logger.exception(f"Could not analyse {adapter.language} in {project_path}; leaving it out again")
                     left_out.add(adapter.config_key)
                     failed_rebuilds.add(language)
                 continue
@@ -1066,14 +1064,8 @@ class StaticAnalyzer:
         adapters = {config.adapter.results_language: config.adapter for config, _, _ in planned}
         # A language whose every config was left out is left out, as in the full pass.
         carried = {language: bucket for language, bucket in carried.items() if language in answered}
-        # A failed rebuild: the language's other configs' fresh nodes would merge into its stale bucket, so it is
-        # the cache's alone.
+        # A language left out again is left out whole, its other configs too, so the next run analyses it whole.
         rebuilt = [(adapter, data) for adapter, data in rebuilt if adapter.results_language not in failed_rebuilds]
-        carried |= {
-            language: before_rebuild[language]
-            for language in failed_rebuilds
-            if before_rebuild[language].get("source_files")
-        }
         for language, bucket in carried.items():
             # The cached diagnostics of files no server answered for this time, under any a server did answer for.
             collected = self.collected_diagnostics.setdefault(language, {})
@@ -1271,7 +1263,6 @@ def get_static_analysis(
     cache_dir: Path,
     skip_cache: bool = False,
     source_sha: str | None = None,
-    changed_files: set[Path] | None = None,
     source_file_hashes: dict[str, str] | None = None,
 ) -> StaticAnalysisResults:
     """CLI orchestrator: get static analysis results with full LSP lifecycle management.
@@ -1292,7 +1283,7 @@ def get_static_analysis(
         StaticAnalysisResults reflecting the live source state.
     """
     install_workspace_dependencies(repo_path)  # before the analyzer: its tsconfig scan reads what ``extends`` names
-    analyzer = StaticAnalyzer(repo_path, changed_files=changed_files, resident_servers=False)
+    analyzer = StaticAnalyzer(repo_path, resident_servers=False)
     with analyzer:
         results = analyzer.analyze(
             cache_dir=cache_dir,

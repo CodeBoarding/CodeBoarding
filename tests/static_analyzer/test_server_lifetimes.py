@@ -63,7 +63,7 @@ def test_a_resident_analyzer_keeps_one_server_per_config_up(tmp_path: Path):
 
 def test_a_one_shot_warm_start_starts_each_server_for_its_own_step(tmp_path: Path):
     analyzer, servers = _analyzer(tmp_path, resident_servers=False)
-    analyzer.changed_files = {tmp_path / "app.py"}
+    changes = {tmp_path / "app.py"}
 
     with (
         _patched(analyzer, servers, lambda config, _client: _analysis(config)),
@@ -71,7 +71,7 @@ def test_a_one_shot_warm_start_starts_each_server_for_its_own_step(tmp_path: Pat
         patch.object(analyzer, "_extract_language_dict", return_value=_cached(analyzer)),
     ):
         analyzer.start_clients()
-        analyzer._update_cached_results(MagicMock(), analyzer.changed_files)
+        analyzer._update_cached_results(MagicMock(), changes)
 
     assert servers.peak == 1
     assert servers.started == analyzer._engine_configs
@@ -80,7 +80,7 @@ def test_a_one_shot_warm_start_starts_each_server_for_its_own_step(tmp_path: Pat
 
 def test_a_one_shot_warm_start_stops_the_server_of_a_step_that_fails(tmp_path: Path):
     analyzer, servers = _analyzer(tmp_path, resident_servers=False)
-    analyzer.changed_files = {tmp_path / "app.py"}
+    changes = {tmp_path / "app.py"}
 
     with (
         _patched(analyzer, servers, lambda config, _client: _analysis(config)),
@@ -89,7 +89,7 @@ def test_a_one_shot_warm_start_stops_the_server_of_a_step_that_fails(tmp_path: P
     ):
         analyzer.start_clients()
         with pytest.raises(RuntimeError, match="pyright died"):
-            analyzer._update_cached_results(MagicMock(), analyzer.changed_files)
+            analyzer._update_cached_results(MagicMock(), changes)
 
     assert servers.started == analyzer._engine_configs[:1]
     assert servers.running == []
@@ -100,7 +100,7 @@ def test_a_one_shot_warm_start_skips_a_language_whose_server_cannot_start(
     tmp_path: Path, error: Exception, skipped: bool
 ):
     analyzer, servers = _analyzer(tmp_path, resident_servers=False)
-    analyzer.changed_files = {tmp_path / "app.py"}
+    changes = {tmp_path / "app.py"}
 
     def spawn(config: EngineConfig) -> MagicMock:
         if config.adapter.language_enum is Language.TYPESCRIPT:
@@ -115,10 +115,10 @@ def test_a_one_shot_warm_start_skips_a_language_whose_server_cannot_start(
     ):
         analyzer.start_clients()
         if skipped:
-            analyzer._update_cached_results(MagicMock(), analyzer.changed_files)
+            analyzer._update_cached_results(MagicMock(), changes)
         else:
             with pytest.raises(StaticAnalysisFatalError):
-                analyzer._update_cached_results(MagicMock(), analyzer.changed_files)
+                analyzer._update_cached_results(MagicMock(), changes)
 
     expected = [analyzer._engine_configs[0], analyzer._engine_configs[2]] if skipped else analyzer._engine_configs[:1]
     assert servers.started == expected
@@ -127,7 +127,7 @@ def test_a_one_shot_warm_start_skips_a_language_whose_server_cannot_start(
 
 def test_a_warm_start_where_no_server_starts_raises_instead_of_returning_an_empty_result(tmp_path: Path):
     analyzer, _servers = _analyzer(tmp_path, resident_servers=False)
-    analyzer.changed_files = {tmp_path / "app.py"}
+    changes = {tmp_path / "app.py"}
 
     with (
         patch.object(analyzer, "_spawn_engine_client", side_effect=RuntimeError("no node")),
@@ -135,14 +135,16 @@ def test_a_warm_start_where_no_server_starts_raises_instead_of_returning_an_empt
         patch("static_analyzer.track_lsp_result"),
     ):
         analyzer.start_clients()
-        results = analyzer._update_cached_results(MagicMock(), analyzer.changed_files)
+        results = analyzer._update_cached_results(MagicMock(), changes)
 
     with pytest.raises(RuntimeError, match="No language could be analysed"):
         analyzer._validate_analysis_results(results)
 
 
-def test_a_warm_start_full_re_analysis_that_fails_leaves_the_language_out_and_stops_its_server(tmp_path: Path):
-    """Why not raise: every run would fail until the server works again; left out, the next run tries it again."""
+def test_a_warm_start_re_analysis_that_fails_over_an_empty_cache_leaves_the_language_out_and_stops_its_server(
+    tmp_path: Path,
+):
+    """Why not raise: the cache held nothing for the language, so leaving it out loses nothing, as in a full run."""
     analyzer, servers = _analyzer(tmp_path, resident_servers=False)
 
     def analyse(config: EngineConfig, _client: MagicMock) -> dict:

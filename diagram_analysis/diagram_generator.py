@@ -1548,18 +1548,6 @@ class DiagramGenerator:
             f.write(report.model_dump_json(indent=2, exclude_none=True))
         logger.info(f"File coverage report written to {coverage_path}")
 
-    def _changed_files_for_static_analysis(self) -> set[Path] | None:
-        """Absolute changed-file paths from the incremental ChangeSet, or None.
-
-        Incremental analysis always carries a ``ChangeSet`` (the fingerprint diff),
-        handed to the static-analysis warm-start on top of the changes its own
-        recorded hashes show. None means "no ChangeSet" (a full run).
-        """
-        if self.changes is None:
-            return None
-        rel_paths = self.changes.added_files + self.changes.modified_files + self.changes.deleted_files
-        return {(self.repo_location / rel).resolve() for rel in rel_paths}
-
     def _get_static_with_injected_analyzer(self) -> StaticAnalysisResults:
         """Run the injected analyzer with the configured cache policy."""
         assert self._static_analyzer is not None
@@ -1569,7 +1557,6 @@ class DiagramGenerator:
             logger.info("Force full analysis: skipping static analysis cache")
         if disable_reuse:
             logger.info("CODEBOARDING_DISABLE_CACHE_REUSE set; skipping static analysis cache")
-        self._static_analyzer.changed_files = self._changed_files_for_static_analysis()
         result = self._static_analyzer.analyze(
             skip_cache=skip_cache,
             source_sha=self.source_sha,
@@ -1595,7 +1582,6 @@ class DiagramGenerator:
             skip_cache=skip_cache,
             source_sha=self.source_sha,
             cache_dir=self.output_dir,
-            changed_files=self._changed_files_for_static_analysis(),
             source_file_hashes=self._source_tree_fingerprint_map(),
         )
 

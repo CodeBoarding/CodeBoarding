@@ -95,7 +95,7 @@ OUTPUT_FILES = (
 )
 
 # The version, and the digest of its sources it was last bumped (or confirmed) for.
-SHARED = ("v21", "a65db76e913e51a9dbdeb64f1376494fba0cdfc9abbc42e3b74688022abf9b14")
+SHARED = ("v21", "cf3be0e4eefe2e1e3ee3843b6aa32b83358e02c91f017a6b50d7fd7e6b83f6d3")
 LANGUAGES = {
     "cpp": (1, "fc73f91fb1fd532c65ad4946bc88d83f9b7fb286522d8ca8a7a9c4f84df69eeb"),
     "csharp": (1, "4c57a4fabea9cb44900e8383850956967bf9bd12d3f065af42d2e8c11c1a78a9"),

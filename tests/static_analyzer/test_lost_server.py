@@ -85,7 +85,6 @@ def _analyzer(tmp_path: Path, client: MagicMock, owns_documents: bool = False) -
     source.write_text("export function a() { return b(); }\n")
     analyzer = StaticAnalyzer.__new__(StaticAnalyzer)
     analyzer.repository_path = tmp_path
-    analyzer.changed_files = {source}
     analyzer.ignore_manager = MagicMock()
     analyzer.collected_diagnostics = {}
     analyzer._server_slots = 0
@@ -130,7 +129,7 @@ class TestAnalyzer:
                 analyzer._run_full_lsp_pass()
                 assert full.call_args.args[1] is fresh
             else:
-                analyzer._update_cached_results(MagicMock(), analyzer.changed_files)
+                analyzer._update_cached_results(MagicMock(), set(config.source_files))
                 assert update.call_args.args[5] is fresh
                 fresh.check_alive.assert_called_once()
         dead.shutdown.assert_called_once()
@@ -145,7 +144,7 @@ class TestAnalyzer:
             patch.object(analyzer, "_extract_language_dict", return_value={"source_files": config.source_files}),
         ):
             with pytest.raises(LanguageServerStalledError):
-                analyzer._update_cached_results(MagicMock(), analyzer.changed_files)
+                analyzer._update_cached_results(MagicMock(), set(config.source_files))
 
     def test_a_symbol_lookup_on_a_lost_server_fails_instead_of_reading_as_no_symbols(self, tmp_path: Path):
         client = MagicMock()
