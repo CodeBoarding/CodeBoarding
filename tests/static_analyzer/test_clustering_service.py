@@ -814,6 +814,17 @@ class TestFullHierarchyOverPrevious(unittest.TestCase):
         self.assertNotIn("legacy_component_1", service.carried_from)
         self.assertEqual(service.carried_from.get("6"), "legacy_component_1")
 
+    def test_only_an_id_issued_under_its_scope_is_continued(self):
+        """``legacy.1`` would take ``1`` from the component that holds it, and ``²`` would crash the run."""
+        previous = persisted_from(self.baseline)
+        first, second, third = previous[ROOT_SCOPE_ID].components[:3]
+        self.assertEqual(first.component_id, "1")
+        second.component_id, third.component_id = "legacy.1", "²"
+        service, hierarchy = self._rebuild(eshop(), previous)
+        ids = [group.group_id for group in hierarchy.groups]
+        self.assertEqual(len(ids), len(set(ids)), ids)
+        self.assertEqual(service.carried_from["1"], "1")
+
     def test_id_overlap_weighs_each_file_by_its_members(self):
         old = {("a.py", "a.f"), ("a.py", "a.g"), ("b.py", "b.f")}
         self.assertEqual(file_overlap(old, old), 1.0)

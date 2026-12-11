@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections import Counter
 from dataclasses import replace
 from collections.abc import Collection, Iterable, Mapping
@@ -78,6 +79,13 @@ def membership_overlap(live: Collection[MemberKey], previous: Collection[MemberK
     live_keys, previous_keys = set(live), set(previous)
     union = len(live_keys | previous_keys)
     return len(live_keys & previous_keys) / union if union else 0.0
+
+
+def component_member_keys(component: Any) -> frozenset[MemberKey]:
+    """The members a persisted component holds, one per method of its ``file_methods``: what the overlaps compare."""
+    return frozenset(
+        (group.file_path, method.qualified_name) for group in component.file_methods for method in group.methods
+    )
 
 
 def file_leaf_clusters(graph: CallGraph) -> ClusterResult:
@@ -317,9 +325,7 @@ class ClusteringService:
         never comes back meaning something else.
         """
         previous_keys = {
-            component.component_id: frozenset(
-                (group.file_path, method.qualified_name) for group in component.file_methods for method in group.methods
-            )
+            component.component_id: component_member_keys(component)
             for scope in previous.values()
             for component in scope.components
             if component.component_id
@@ -342,11 +348,15 @@ class ClusteringService:
             # Past max_depth the draft has rules this run never builds: they continue nothing.
             built = depth <= max_depth
             previous_scope = previous.get(previous_id) if built and previous_id is not None else None
-            siblings = [
-                component.component_id
-                for component in (previous_scope.components if previous_scope is not None else [])
-                if component.component_id
-            ]
+            # The previous components of this scope by their local number. Only an id this scheme issues under that
+            # scope has one; a legacy or hand-edited id continues nothing, so no two ids can end up the same.
+            numbered: dict[str, str] = {}
+            if previous_scope is not None and previous_id is not None:
+                previous_prefix = CodeBoardingClusterIds.prefix_for_scope(previous_id)
+                for component in previous_scope.components:
+                    parent, _, local = component.component_id.rpartition(".")
+                    if parent == previous_prefix and re.fullmatch(r"[1-9][0-9]*", local):
+                        numbered[component.component_id] = local
             drawn = [component_id for component_id, keys in live.items() if keys]
             # Save-time absorption lifts a lone expanded component's children into this scope, so they are the
             # ones that face this scope's previous components.
@@ -355,15 +365,14 @@ class ClusteringService:
             candidates = [
                 (file_overlap(live[rule_id], previous_keys[old_id]), rule_id, old_id)
                 for rule_id in ([] if lone else drawn)
-                for old_id in siblings
-                if old_id.rpartition(".")[2].isdigit()
+                for old_id in numbered
             ]
             matched: dict[str, str] = {}
             for overlap, rule_id, old_id in sorted(candidates, key=lambda c: (-c[0], c[1], c[2])):
                 if overlap > CARRY_OVERLAP and rule_id not in matched and old_id not in matched.values():
                     matched[rule_id] = old_id
             prefix = CodeBoardingClusterIds.prefix_for_scope(final_id)
-            used = [int(old_id.rpartition(".")[2]) for old_id in siblings if old_id.rpartition(".")[2].isdigit()]
+            used = [int(local) for local in numbered.values()]
             # Only a scope the previous run built published ids; the last_id of one it only drafted counts rules
             # nobody saw, so honouring it would skip ids on a first expansion.
             previous_last = (
@@ -375,7 +384,7 @@ class ClusteringService:
             for rule in scope.rules:
                 old_id = matched.get(rule.component_id)
                 if old_id is not None:
-                    new_id = CodeBoardingClusterIds.qualify_local_id(old_id.rpartition(".")[2], prefix)
+                    new_id = CodeBoardingClusterIds.qualify_local_id(numbered[old_id], prefix)
                     self.carried_from[new_id] = old_id
                 else:
                     last += 1
