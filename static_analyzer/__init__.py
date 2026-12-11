@@ -1039,15 +1039,11 @@ class StaticAnalyzer:
             except StaticAnalysisFatalError:
                 raise
             except Exception:
-                # Same rule as the full pass: a config whose server cannot start is left out. Why its cached part
-                # goes too: kept, it would pass for current under the hashes recorded for the whole tree, while
-                # without it the next warm start finds the config uncovered and analyses it.
-                logger.exception(f"Could not start the {adapter.language} server for {project_path}; skipping it")
-                left_out.add(adapter.config_key)
-                bucket = carried[language]
-                owned = {Path(path) for path in bucket.get("source_files", []) if engine_config.owns(Path(path))}
-                carried[language] = invalidate_files(bucket, owned).analysis.to_dict()
-                continue
+                # Why stop, as for a rebuild over a config the cache held: kept, its cached part would pass for
+                # current under the hashes recorded for the whole tree; dropped, the update would read its files as
+                # deleted and prune their components.
+                logger.error(f"Could not start the {adapter.language} server for {project_path}; stopping the run")
+                raise
             try:
                 logger.info(f"warmstart {adapter.language}: re-LSPing {len(config_changes)} changed file(s)")
                 analysis = update_cfg_for_changed_files(

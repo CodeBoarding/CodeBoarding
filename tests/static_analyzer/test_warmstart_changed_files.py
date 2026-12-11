@@ -405,8 +405,9 @@ class TestWarmStartOverSeveralConfigsOfOneLanguage(unittest.TestCase):
         self.assertNotIn("C", bucket["call_graph"].nodes)
 
     @patch("static_analyzer.update_cfg_for_changed_files", side_effect=lambda cached, *_args: cached)
-    def test_a_config_whose_server_cannot_start_leaves_its_part_of_the_bucket(self, update) -> None:
-        """Why: kept, its stale part would pass for current under the hashes recorded for the whole tree."""
+    def test_a_config_the_cache_held_whose_server_cannot_start_stops_the_run(self, update) -> None:
+        """Why: kept, its stale part would pass for current; dropped, its files would read as deleted and the
+        update would prune their components."""
         ((first, client), (second, _)) = self.analyzer._engine_clients
         self.analyzer._server_slots = 1
         self.analyzer._engine_configs = [first, second]
@@ -416,12 +417,12 @@ class TestWarmStartOverSeveralConfigsOfOneLanguage(unittest.TestCase):
                 raise RuntimeError("no jdtls")
             return client
 
-        with patch.object(self.analyzer, "_spawn_engine_client", side_effect=spawn):
-            ((_adapter, bucket),) = self._absorbed(_bucket(self.first, self.second), {self.first, self.second})
-        self.assertEqual(update.call_count, 1)
-        # Without its files the next warm start finds the config uncovered and analyses it in full.
-        self.assertEqual(bucket["source_files"], [self.second])
-        self.assertNotIn("A", bucket["call_graph"].nodes)
+        with (
+            patch.object(self.analyzer, "_spawn_engine_client", side_effect=spawn),
+            self.assertRaisesRegex(RuntimeError, "no jdtls"),
+        ):
+            self._absorbed(_bucket(self.first, self.second), {self.first, self.second})
+        update.assert_not_called()
 
 
 if __name__ == "__main__":

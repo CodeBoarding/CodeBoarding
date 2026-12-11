@@ -95,10 +95,8 @@ def test_a_one_shot_warm_start_stops_the_server_of_a_step_that_fails(tmp_path: P
     assert servers.running == []
 
 
-@pytest.mark.parametrize("error, skipped", [(RuntimeError("no dotnet"), True), (StaticAnalysisFatalError("x"), False)])
-def test_a_one_shot_warm_start_skips_a_language_whose_server_cannot_start(
-    tmp_path: Path, error: Exception, skipped: bool
-):
+@pytest.mark.parametrize("error", [RuntimeError("no dotnet"), StaticAnalysisFatalError("x")])
+def test_a_one_shot_warm_start_stops_when_a_server_the_cache_needs_cannot_start(tmp_path: Path, error: Exception):
     analyzer, servers = _analyzer(tmp_path, resident_servers=False)
     changes = {tmp_path / "app.py"}
 
@@ -114,18 +112,14 @@ def test_a_one_shot_warm_start_skips_a_language_whose_server_cannot_start(
         patch.object(analyzer, "_extract_language_dict", return_value=_cached(analyzer)),
     ):
         analyzer.start_clients()
-        if skipped:
+        with pytest.raises(type(error)):
             analyzer._update_cached_results(MagicMock(), changes)
-        else:
-            with pytest.raises(StaticAnalysisFatalError):
-                analyzer._update_cached_results(MagicMock(), changes)
 
-    expected = [analyzer._engine_configs[0], analyzer._engine_configs[2]] if skipped else analyzer._engine_configs[:1]
-    assert servers.started == expected
+    assert servers.started == analyzer._engine_configs[:1]
     assert servers.running == []
 
 
-def test_a_warm_start_where_no_server_starts_raises_instead_of_returning_an_empty_result(tmp_path: Path):
+def test_a_warm_start_where_no_server_starts_stops_the_run(tmp_path: Path):
     analyzer, _servers = _analyzer(tmp_path, resident_servers=False)
     changes = {tmp_path / "app.py"}
 
@@ -135,10 +129,8 @@ def test_a_warm_start_where_no_server_starts_raises_instead_of_returning_an_empt
         patch("static_analyzer.track_lsp_result"),
     ):
         analyzer.start_clients()
-        results = analyzer._update_cached_results(MagicMock(), changes)
-
-    with pytest.raises(RuntimeError, match="No language could be analysed"):
-        analyzer._validate_analysis_results(results)
+        with pytest.raises(RuntimeError, match="no node"):
+            analyzer._update_cached_results(MagicMock(), changes)
 
 
 def test_a_warm_start_re_analysis_that_fails_over_an_empty_cache_leaves_the_language_out_and_stops_its_server(

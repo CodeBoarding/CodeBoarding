@@ -252,8 +252,7 @@ for the actual depth. Existing baseline loading behavior is unchanged: prefer
 > rebuilds nothing. Kotlin also moves with the kotlin-lsp build it installs, since a released Core
 > installs JetBrains' current build. A project whose server failed in the stored run is analysed
 > again, on its own, by every run until it succeeds. A project that was analysed before and whose
-> server fails when it has to be rebuilt stops the run, rather than describe this change from a stale
-> graph. A regroup or full run counts against your LLM provider like any other full run;
+> server fails stops the run, rather than describe this change from a stale or missing graph. A regroup or full run counts against your LLM provider like any other full run;
 > over a tree the pkl was built from, it reads the pkl as it is and starts no language server.
 
 > **Two kinds of full run.** `full` reuses `.codeboarding/static_analysis.pkl`, re-analysing only
