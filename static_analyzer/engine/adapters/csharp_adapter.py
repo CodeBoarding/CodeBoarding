@@ -136,6 +136,7 @@ def _single_target_framework_env(project_root: Path) -> dict[str, str]:
 
 
 class CSharpAdapter(LanguageAdapter):
+    VERSION = 1
 
     def __init__(self) -> None:
         super().__init__()

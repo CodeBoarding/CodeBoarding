@@ -168,7 +168,6 @@ class TestPartialUpdate(unittest.TestCase):
                 persist_side_artifacts=False,
                 preserved_expandable_ids={"test_comp_id"},
             )
-            mock_generator._persist_static_analysis_artifact.assert_called_once_with()
 
     @patch("codeboarding_workflows.analysis.load_full_analysis")
     @patch("codeboarding_workflows.analysis.load_analysis_metadata")
@@ -235,7 +234,6 @@ class TestPartialUpdate(unittest.TestCase):
             mock_generator.process_component.assert_called_once_with(nested_component)
             self.assertEqual(mock_generator_class.call_args.kwargs["depth_cap"], 2)
             mock_generator.finalize_and_save.assert_called_once()
-            mock_generator._persist_static_analysis_artifact.assert_called_once_with()
 
     @patch("codeboarding_workflows.analysis.load_full_analysis")
     @patch("codeboarding_workflows.analysis.load_analysis_metadata")
@@ -299,7 +297,7 @@ class TestPartialUpdate(unittest.TestCase):
 
 
 class TestIncrementalDepthSource(unittest.TestCase):
-    """Incremental reuses the configured cap, not the realized depth."""
+    """Incremental needs a baseline; the stored cap it keeps is tested with ``update_analysis``."""
 
     @patch("codeboarding_workflows.analysis.load_analysis_metadata")
     def test_cold_start_raises_incremental_unavailable(self, mock_load_metadata):
@@ -316,32 +314,6 @@ class TestIncrementalDepthSource(unittest.TestCase):
                     RunPaths(repo_path=repo_path, output_dir=output_dir, project_name="test_project"),
                     RunContext(run_id="r", log_path="l"),
                 )
-
-    @patch("codeboarding_workflows.analysis.load_full_analysis")
-    @patch("codeboarding_workflows.analysis.detect_changes_from_fingerprint")
-    @patch("codeboarding_workflows.analysis.DiagramGenerator")
-    @patch("codeboarding_workflows.analysis.load_analysis_metadata")
-    def test_depth_cap_taken_from_metadata(self, mock_load_metadata, mock_generator_class, mock_detect, mock_load_full):
-        mock_detect.return_value = MagicMock(files=[])
-        mock_load_full.return_value = (AnalysisInsights(description="", components=[], components_relations=[]), {})
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            repo_path = Path(temp_dir) / "repo"
-            repo_path.mkdir()
-            output_dir = Path(temp_dir) / "output"
-            output_dir.mkdir()
-
-            # The configured cap, not the realized depth.
-            mock_load_metadata.return_value = {
-                "depth_level": 1,
-                "depth_cap": 4,
-                "format_version": ANALYSIS_FORMAT_VERSION,
-            }
-            run_incremental(
-                RunPaths(repo_path=repo_path, output_dir=output_dir, project_name="test_project"),
-                RunContext(run_id="r", log_path="l"),
-            )
-            self.assertEqual(mock_generator_class.call_args.kwargs["depth_cap"], 4)
 
 
 class TestRemoteSource(unittest.TestCase):

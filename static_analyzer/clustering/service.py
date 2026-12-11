@@ -186,8 +186,13 @@ class ClusteringService:
         persisted_scopes: Mapping[ScopeId, Any],
         repo_dir: Path,
         artifact_dir: Path,
+        added_files: Collection[str] = (),
     ) -> ClusterScopeResult:
-        """Replay ``spec`` over the live names; a new scope becomes a new rule, nothing else moves."""
+        """Replay ``spec`` over the live names; a new scope becomes a new rule, nothing else moves.
+
+        ``added_files`` (repo-relative) are the files the persisted analysis never had. Why: the base static
+        analysis is the saved pkl, which a run that failed after saving it leaves holding them already.
+        """
         if max_depth < 1:
             raise ValueError("max_depth must be at least 1")
         base = static_analysis.incremental_base_results
@@ -202,7 +207,13 @@ class ClusteringService:
         self._repo_dir = repo_dir
         units = units_from_graphs(graphs, repo_dir)
         self._read(graphs)
-        baseline = _Baseline(persisted_scopes, repo_dir, units_from_graphs(base.available_cfgs(), repo_dir))
+        added = {normalize_repo_path(path, repo_dir) for path in added_files}
+        base_units = [
+            unit
+            for unit in units_from_graphs(base.available_cfgs(), repo_dir)
+            if normalize_repo_path(unit.unit_id, repo_dir) not in added
+        ]
+        baseline = _Baseline(persisted_scopes, repo_dir, base_units)
         self._baseline = baseline
         hierarchy = self._materialize(graphs, units, ROOT_SCOPE_ID, 1, max_depth, baseline=baseline)
         hierarchy.index_hierarchy()

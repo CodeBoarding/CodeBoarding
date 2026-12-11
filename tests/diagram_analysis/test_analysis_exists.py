@@ -31,6 +31,7 @@ def test_true_when_parseable_analysis_present(tmp_path: Path) -> None:
         sub_analyses={},
         file_coverage_summary=NO_COVERAGE,
         depth_cap=1,
+        built_with=None,
         tree_spec={},
     )
     assert analysis_exists(tmp_path) is True
@@ -97,6 +98,7 @@ def test_load_expandable_component_ids_includes_nested_components(tmp_path: Path
         repo_name="repo",
         file_coverage_summary=NO_COVERAGE,
         depth_cap=1,
+        built_with=None,
         tree_spec={},
     )
 

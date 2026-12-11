@@ -3,22 +3,21 @@
 Three scopes, one shared generator builder. Each function takes a local
 repo path and the minimum context needed to run; they are source-agnostic
 (see ``codeboarding_workflows.sources`` for local/remote materialization).
-
-``run_incremental_workflow`` is the kernel shared by the CLI path
-(``run_incremental``) and external callers (``github_action.py``, desktop
-wrapper) that build their own ``DiagramGenerator`` and skip the local-git
-baseline resolution.
+``update_analysis`` decides how much of an existing analysis a run reuses.
 """
 
 import logging
 from pathlib import Path
 
-from agents.content_hash import compute_source_tree_hash
+from agents import LLM_VERSION
 from agents.agent_responses import AnalysisInsights
+from agents.content_hash import compute_source_tree_hash
+from agents.llm_config import get_current_agent_model_ref
 from agents.scope_ids import ROOT_SCOPE_ID
+from codeboarding_workflows.fingerprint_diff import BaselineUnavailableError, detect_changes_from_fingerprint
 from diagram_analysis import DiagramGenerator
-from diagram_analysis.diagram_generator import CarryMode
-from diagram_analysis.analysis_json import require_format_version
+from diagram_analysis.analysis_json import OUTPUT_VERSION, require_format_version
+from diagram_analysis.diagram_generator import CarryMode, component_depth
 from diagram_analysis.exceptions import UnreadableAnalysisError
 from diagram_analysis.io_utils import (
     load_analysis_metadata,
@@ -28,24 +27,21 @@ from diagram_analysis.io_utils import (
     snapshot_analysis,
 )
 from diagram_analysis.run_context import DEFAULT_DEPTH_CAP, RunContext, RunPaths
+from diagram_analysis.run_mode import Reuse
+from infra.constants import ANALYSIS_FILENAME
 from infra.repo_utils.change_detector import ChangeSet
-from codeboarding_workflows.fingerprint_diff import (
-    BaselineUnavailableError,
-    EngineChangedError,
-    detect_changes_from_fingerprint,
-)
-from infra.monitoring.telemetry.events import track_analysis
-from static_analyzer.analysis_cache import StaticAnalysisCache
+from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache, moved_languages
+from static_analyzer.clustering import GROUPING_VERSION
+from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
     "BaselineUnavailableError",
-    "EngineChangedError",
     "run_full",
     "run_partial",
     "run_incremental",
-    "run_incremental_workflow",
+    "update_analysis",
 ]
 
 
@@ -172,14 +168,13 @@ def run_partial(
     # its subcomponents. Rebuild reads each sub's LLM relation labels, which live
     # only in memory (they aren't serialized), so it must run before the save.
     sub_analyses[component_id] = sub_analysis
-    # Keep coverage and fingerprint artifacts unchanged; persist only the new lineage below.
+    # Keep coverage and fingerprint artifacts unchanged: the tree is the one they describe.
     generator.finalize_and_save(
         root_analysis,
         sub_analyses,
         persist_side_artifacts=False,
         preserved_expandable_ids=preserved_expandable_ids,
     )
-    generator._persist_static_analysis_artifact()
     logger.info(f"Updated component '{component_id}' in analysis.json")
 
 
@@ -189,56 +184,131 @@ def run_incremental(
     monitoring_enabled: bool = False,
     static_analyzer=None,
 ) -> Path:
-    """Incremental scope — cluster-driven update of an existing ``analysis.json``.
+    """Incremental scope at the stored depth: ``update_analysis`` without a depth cap."""
+    return update_analysis(
+        run_paths, run_context, monitoring_enabled=monitoring_enabled, static_analyzer=static_analyzer
+    )[1]
 
-    Change detection is internal and git-free: fingerprint the repo and diff it
-    against the baseline hashes in the existing ``analysis.json``. No caller
-    passes a changed-file set or git refs — the CLI and the wrapper both just say
-    "update this directory". The source-tree hash doubles as the warm-start tag.
 
-    Raises ``BaselineUnavailableError`` when no baseline analysis this Core reads
-    exists, and its subclass ``EngineChangedError`` when another engine version
-    wrote the static analysis — callers should surface a "run full analysis"
-    prompt rather than silently degrading to an unscoped run.
+def update_analysis(
+    run_paths: RunPaths,
+    run_context: RunContext,
+    depth_cap: int | None = None,
+    monitoring_enabled: bool = False,
+    static_analyzer=None,
+) -> tuple[Reuse, Path]:
+    """Bring the analysis in the output directory up to date with the tree, reusing every stage that still holds.
+
+    Change detection is git-free: the tree's fingerprint against the one saved with the analysis. From what
+    ``metadata.built_with`` records and the fingerprint, before anything starts:
+
+    - the LLM version or the model moved: regroup, keeping ids and describing every component again;
+    - the static-analysis tag or the grouping version moved: regroup, keeping the names that still hold;
+    - nothing moved: return it as it is;
+    - files, a language, the depth or only the writer: update it over the static cache, which asks the model only
+      about what changed or opened. A language whose adapter ``VERSION`` moved (``static_keys``; a server bump
+      that changes calls bumps it) is analysed again in full, alone; the members it now calls differently count as changed, so
+      when it finds the same calls the analysis is only resaved. Files or a language changed with no such cache,
+      or no fingerprint, leave nothing to diff against: regroup, keeping names.
+
+    With ``depth_cap`` Core decides everything, and a missing or unreadable analysis is a full run that reuses
+    whatever static cache the directory holds (the GitHub Action). Without it the stored depth stands, and every
+    case above that needs a regroup or a full run raises ``BaselineUnavailableError`` or
+    ``IncrementalCacheMissingError``: the IDE asks before an LLM run.
     """
-    metadata = _baseline_metadata(run_paths.output_dir)
-    depth_cap = int(metadata["depth_cap"])
+    output_dir = run_paths.output_dir
 
-    # Why here: the analyzer refuses this pkl too, but only after servers started and a failed run was reported.
-    if StaticAnalysisCache(run_paths.output_dir, run_paths.repo_path).from_another_engine():
-        raise EngineChangedError(run_paths.output_dir, depth_cap)
+    def regroup(carry: CarryMode, why: str) -> tuple[Reuse, Path]:
+        if depth_cap is None:
+            raise BaselineUnavailableError(f"{output_dir / ANALYSIS_FILENAME} cannot be updated: {why}.")
+        logger.info(f"Regrouping the analysis in '{output_dir}' (carry {carry}): {why}.")
+        path = run_full(
+            run_paths,
+            run_context,
+            depth,
+            monitoring_enabled=monitoring_enabled,
+            static_analyzer=static_analyzer,
+            carry=carry,
+        )
+        return Reuse.REGROUPED, path
 
-    changes = detect_changes_from_fingerprint(run_paths.repo_path, run_paths.output_dir)
+    try:
+        metadata = _baseline_metadata(output_dir)
+        root_analysis, sub_analyses = _load_baseline(output_dir)
+    except BaselineUnavailableError:
+        if depth_cap is None:
+            raise
+        logger.info(f"No analysis to update in '{output_dir}'; running a full analysis.")
+        path = run_full(
+            run_paths, run_context, depth_cap, monitoring_enabled=monitoring_enabled, static_analyzer=static_analyzer
+        )
+        return Reuse.FULL, path
+    stored_depth = int(metadata["depth_cap"])
+    depth = depth_cap or stored_depth
+
+    built_with = metadata.get("built_with")
+    if built_with is None or (built_with["llm_version"], built_with["model"]) != (
+        LLM_VERSION,
+        get_current_agent_model_ref(),
+    ):
+        return regroup("ids", "another version of CodeBoarding's LLM stage or another model built it")
+    if (built_with["static_tag"], built_with["grouping_version"]) != (STATIC_ANALYSIS_TAG, GROUPING_VERSION):
+        return regroup("names", "another version of CodeBoarding's static analysis or grouping built it")
+    try:
+        changes = detect_changes_from_fingerprint(run_paths.repo_path, output_dir)
+    except BaselineUnavailableError:
+        if depth_cap is None:
+            raise
+        changes = None
+    # A sub-analysis holds the level below its component, so one at the new depth or deeper goes.
+    sub_analyses = {scope_id: sub for scope_id, sub in sub_analyses.items() if component_depth(scope_id) < depth}
+
+    if changes is None:
+        return regroup("names", "it has no fingerprint of the tree it was built from")
+    recorded_keys = built_with["static_keys"]
+    moved = sorted(moved_languages(recorded_keys))
+    if not changes.files and not moved and depth == stored_depth and built_with["output_version"] == OUTPUT_VERSION:
+        logger.info(f"Nothing changed since the analysis of '{run_paths.project_name}'; it stands as it is.")
+        return Reuse.UNCHANGED, (output_dir / ANALYSIS_FILENAME).resolve()
+    # Why the static cache: the update diffs the graph against the one the analysis was built over.
+    cache = StaticAnalysisCache(output_dir, run_paths.repo_path)
+    if changes.files and not cache.pkl_path.exists():
+        return regroup("names", "the static analysis it was built over is gone")
+    # A moved language's calls are diffed against the cache, which a failed run may have rebuilt already.
+    built_over = (cache.keys() or {}) if moved else {}
+    if any(built_over.get(key) != recorded_keys[key] for key in moved):
+        return regroup("names", f"the static analysis of {moved} it was built over is gone")
+    reuse = Reuse.DEPTH if depth != stored_depth else Reuse.INCREMENTAL if changes.files else Reuse.RESAVED
     logger.info(
-        f"Running INCREMENTAL analysis workflow for project '{run_paths.project_name}' "
-        f"({len(changes.files)} changed file(s))."
+        f"Updating the analysis of '{run_paths.project_name}' ({len(changes.files)} changed file(s), "
+        f"static analysis moved for {moved or 'no language'}, depth {stored_depth} -> {depth})."
     )
-
     generator = build_generator(
         run_paths,
         run_context,
-        depth_cap=depth_cap,
+        depth_cap=depth,
         monitoring_enabled=monitoring_enabled,
         static_analyzer=static_analyzer,
         changes=changes,
     )
-    return _run_from_baseline(generator, _load_baseline(run_paths.output_dir))
-
-
-def run_incremental_workflow(generator: DiagramGenerator) -> Path:
-    """Run incremental analysis when a baseline exists, otherwise fall back to a full run.
-
-    Public kernel for unattended callers (``github_action.py``): with no prior ``analysis.json``,
-    or one this Core cannot read, it runs a full analysis. ``generate_analysis_incremental`` itself
-    falls back to a full run when the cluster snapshot is missing or the delta has nothing actionable.
-    """
+    # Progress saves land mid-run, so a failed run must not leave its partial analysis.json behind.
+    before = snapshot_analysis(output_dir)
     try:
-        baseline = load_full_analysis(Path(generator.output_dir))
-    except UnreadableAnalysisError:
-        # Why: nobody is there to answer a "run a full analysis" prompt.
-        logger.warning("The existing analysis.json cannot be updated; running full analysis.", exc_info=True)
-        baseline = None
-    return _run_from_baseline(generator, baseline)
+        if not root_analysis.components:
+            logger.info("Baseline analysis has no components; running full analysis.")
+            return Reuse.FULL, generator.generate_analysis()
+        path = generator.generate_analysis_incremental(root_analysis, sub_analyses)
+    except IncrementalCacheMissingError as error:
+        restore_analysis(output_dir, before)
+        if depth_cap is None:
+            raise
+        return regroup("names", str(error))
+    except BaseException:
+        restore_analysis(output_dir, before)
+        raise
+    if reuse is Reuse.RESAVED and generator.members_with_moved_calls:
+        reuse = Reuse.INCREMENTAL
+    return reuse, path
 
 
 def _baseline_metadata(output_dir: Path) -> dict:
@@ -266,27 +336,3 @@ def _load_baseline(output_dir: Path) -> tuple[AnalysisInsights, dict[str, Analys
     if baseline is None:
         raise BaselineUnavailableError(f"analysis.json in '{output_dir}' was removed during the run.")
     return baseline
-
-
-def _run_from_baseline(
-    generator: DiagramGenerator, baseline: tuple[AnalysisInsights, dict[str, AnalysisInsights]] | None
-) -> Path:
-    """Update *baseline* incrementally, or run in full without one or with an empty one."""
-    output_dir = Path(generator.output_dir)
-    # Progress saves land mid-run, so a failed run must not leave its partial analysis.json behind.
-    before = snapshot_analysis(output_dir)
-    try:
-        if baseline is None:
-            logger.info("No usable analysis baseline; running full analysis.")
-            return generator.generate_analysis()
-
-        root_analysis, sub_analyses = baseline
-
-        if not root_analysis.components:
-            logger.info("Baseline analysis has no components; running full analysis.")
-            return generator.generate_analysis()
-
-        return generator.generate_analysis_incremental(root_analysis, sub_analyses)
-    except BaseException:
-        restore_analysis(output_dir, before)
-        raise

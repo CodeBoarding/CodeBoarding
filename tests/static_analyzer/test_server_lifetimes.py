@@ -8,6 +8,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from static_analyzer.analysis_result import StaticAnalysisResults
+
 from static_analyzer import MAX_CONCURRENT_ENGINES_ENV_VAR, EngineConfig, StaticAnalyzer, get_static_analysis
 from static_analyzer.cfg import CallGraph
 from static_analyzer.config import Language
@@ -61,15 +63,15 @@ def test_a_resident_analyzer_keeps_one_server_per_config_up(tmp_path: Path):
 
 def test_a_one_shot_warm_start_starts_each_server_for_its_own_step(tmp_path: Path):
     analyzer, servers = _analyzer(tmp_path, resident_servers=False)
-    analyzer.changed_files = {tmp_path / "app.py"}
+    changes = {tmp_path / "app.py"}
 
     with (
         _patched(analyzer, servers, lambda config, _client: _analysis(config)),
         patch("static_analyzer.update_cfg_for_changed_files", side_effect=lambda cached, *_args: cached),
-        patch.object(analyzer, "_extract_language_dict", return_value={}),
+        patch.object(analyzer, "_extract_language_dict", return_value=_cached(analyzer)),
     ):
         analyzer.start_clients()
-        analyzer._update_cached_results(MagicMock(), "baseline")
+        analyzer._update_cached_results(MagicMock(), changes)
 
     assert servers.peak == 1
     assert servers.started == analyzer._engine_configs
@@ -78,27 +80,25 @@ def test_a_one_shot_warm_start_starts_each_server_for_its_own_step(tmp_path: Pat
 
 def test_a_one_shot_warm_start_stops_the_server_of_a_step_that_fails(tmp_path: Path):
     analyzer, servers = _analyzer(tmp_path, resident_servers=False)
-    analyzer.changed_files = {tmp_path / "app.py"}
+    changes = {tmp_path / "app.py"}
 
     with (
         _patched(analyzer, servers, lambda config, _client: _analysis(config)),
         patch("static_analyzer.update_cfg_for_changed_files", side_effect=RuntimeError("pyright died")),
-        patch.object(analyzer, "_extract_language_dict", return_value={}),
+        patch.object(analyzer, "_extract_language_dict", return_value=_cached(analyzer)),
     ):
         analyzer.start_clients()
         with pytest.raises(RuntimeError, match="pyright died"):
-            analyzer._update_cached_results(MagicMock(), "baseline")
+            analyzer._update_cached_results(MagicMock(), changes)
 
     assert servers.started == analyzer._engine_configs[:1]
     assert servers.running == []
 
 
-@pytest.mark.parametrize("error, skipped", [(RuntimeError("no dotnet"), True), (StaticAnalysisFatalError("x"), False)])
-def test_a_one_shot_warm_start_skips_a_language_whose_server_cannot_start(
-    tmp_path: Path, error: Exception, skipped: bool
-):
+@pytest.mark.parametrize("error", [RuntimeError("no dotnet"), StaticAnalysisFatalError("x")])
+def test_a_one_shot_warm_start_stops_when_a_server_the_cache_needs_cannot_start(tmp_path: Path, error: Exception):
     analyzer, servers = _analyzer(tmp_path, resident_servers=False)
-    analyzer.changed_files = {tmp_path / "app.py"}
+    changes = {tmp_path / "app.py"}
 
     def spawn(config: EngineConfig) -> MagicMock:
         if config.adapter.language_enum is Language.TYPESCRIPT:
@@ -109,36 +109,34 @@ def test_a_one_shot_warm_start_skips_a_language_whose_server_cannot_start(
         _patched(analyzer, servers, lambda config, _client: _analysis(config)),
         patch.object(analyzer, "_spawn_engine_client", side_effect=spawn),
         patch("static_analyzer.update_cfg_for_changed_files", side_effect=lambda cached, *_args: cached),
-        patch.object(analyzer, "_extract_language_dict", return_value={}),
+        patch.object(analyzer, "_extract_language_dict", return_value=_cached(analyzer)),
     ):
         analyzer.start_clients()
-        if skipped:
-            analyzer._update_cached_results(MagicMock(), "baseline")
-        else:
-            with pytest.raises(StaticAnalysisFatalError):
-                analyzer._update_cached_results(MagicMock(), "baseline")
+        with pytest.raises(type(error)):
+            analyzer._update_cached_results(MagicMock(), changes)
 
-    expected = [analyzer._engine_configs[0], analyzer._engine_configs[2]] if skipped else analyzer._engine_configs[:1]
-    assert servers.started == expected
+    assert servers.started == analyzer._engine_configs[:1]
     assert servers.running == []
 
 
-def test_a_warm_start_where_no_server_starts_raises_instead_of_returning_an_empty_result(tmp_path: Path):
+def test_a_warm_start_where_no_server_starts_stops_the_run(tmp_path: Path):
     analyzer, _servers = _analyzer(tmp_path, resident_servers=False)
-    analyzer.changed_files = {tmp_path / "app.py"}
+    changes = {tmp_path / "app.py"}
 
     with (
         patch.object(analyzer, "_spawn_engine_client", side_effect=RuntimeError("no node")),
+        patch.object(analyzer, "_extract_language_dict", return_value=_cached(analyzer)),
         patch("static_analyzer.track_lsp_result"),
     ):
         analyzer.start_clients()
-        results = analyzer._update_cached_results(MagicMock(), "baseline")
-
-    with pytest.raises(RuntimeError, match="No language could be analysed"):
-        analyzer._validate_analysis_results(results)
+        with pytest.raises(RuntimeError, match="no node"):
+            analyzer._update_cached_results(MagicMock(), changes)
 
 
-def test_a_warm_start_full_re_analysis_that_fails_raises_instead_of_leaving_the_language_out(tmp_path: Path):
+def test_a_warm_start_re_analysis_that_fails_over_an_empty_cache_leaves_the_language_out_and_stops_its_server(
+    tmp_path: Path,
+):
+    """Why not raise: the cache held nothing for the language, so leaving it out loses nothing, as in a full run."""
     analyzer, servers = _analyzer(tmp_path, resident_servers=False)
 
     def analyse(config: EngineConfig, _client: MagicMock) -> dict:
@@ -146,15 +144,14 @@ def test_a_warm_start_full_re_analysis_that_fails_raises_instead_of_leaving_the_
             raise RuntimeError("tsserver crashed")
         return _analysis(config)
 
-    with (
-        _patched(analyzer, servers, analyse),
-        patch.object(analyzer, "_changed_files_for_language", return_value=None),
-    ):
+    with _patched(analyzer, servers, analyse):
         analyzer.start_clients()
-        with pytest.raises(RuntimeError, match="tsserver crashed"):
-            analyzer._update_cached_results(MagicMock(), "baseline")
+        results = analyzer._update_cached_results(StaticAnalysisResults(), None)
 
-    assert servers.running == []
+    typescript = {
+        c.adapter.config_key for c in analyzer._engine_configs if c.adapter.language_enum is Language.TYPESCRIPT
+    }
+    assert (results.failed_languages, servers.running) == (typescript, [])
 
 
 class _Servers:
@@ -184,6 +181,17 @@ def _analyzer(tmp_path: Path, resident_servers: bool) -> tuple[StaticAnalyzer, _
     analyzer._loc_for_adapter = MagicMock(return_value=0)  # type: ignore[method-assign]
     analyzer._collect_diagnostics_for = MagicMock()  # type: ignore[method-assign]
     return analyzer, _Servers()
+
+
+def _cached(analyzer: StaticAnalyzer) -> dict:
+    """A cached language state that already holds every config's files."""
+    return {
+        "call_graph": CallGraph(),
+        "class_hierarchies": {},
+        "package_relations": {},
+        "references": [],
+        "source_files": [path for config in analyzer._engine_configs for path in config.source_files],
+    }
 
 
 @contextmanager

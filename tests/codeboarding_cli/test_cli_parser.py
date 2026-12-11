@@ -10,6 +10,7 @@ from codeboarding_cli.render import main as render_main
 from codeboarding_workflows.analysis import build_generator, run_full
 from codeboarding_workflows.sources import SourceContext
 from diagram_analysis import DEFAULT_DEPTH_CAP, DiagramGenerator, RunContext, RunPaths
+from agents.llm_config import LLMConfigError
 from codeboarding_cli.main import build_parser, main
 from output_generators import SUPPORTED_FORMATS
 
@@ -86,6 +87,14 @@ def test_depth_cap_default_is_unchanged() -> None:
     assert args.depth_cap == DEFAULT_DEPTH_CAP == 3
     assert not hasattr(args, "depth_level")
     assert not hasattr(diagram_analysis, "DEFAULT_DEPTH_LEVEL")
+
+
+@pytest.mark.parametrize("command", ["full", "incremental"])
+@pytest.mark.parametrize("depth", ["0", "-1"])
+def test_a_depth_cap_below_one_is_refused(command: str, depth: str) -> None:
+    """Why: 0 silently became the stored depth, and a negative one failed deep in clustering."""
+    with pytest.raises(SystemExit):
+        build_parser().parse_args([command, "--local", "/tmp/repo", "--depth-cap", depth])
 
 
 @pytest.mark.parametrize("command", [[], ["full"]])
@@ -266,3 +275,18 @@ def test_main_skips_render_when_analysis_does_not_exist(
     main(["incremental", "--local", str(tmp_path), "--render", "md"])
 
     mock_render_output.assert_not_called()
+
+
+def test_a_full_run_with_no_llm_configured_names_it_with_the_prefix_the_action_reads(caplog, tmp_path: Path) -> None:
+    """Why: the Action reports only lines starting ``CodeBoarding: ``; a ``fresh_analysis`` run showed a bare failure."""
+    with (
+        patch(
+            "codeboarding_cli.commands.full_analysis.bootstrap_environment",
+            side_effect=LLMConfigError("no API key"),
+        ),
+        pytest.raises(SystemExit) as exit_info,
+    ):
+        main(["full", "--local", str(tmp_path), "--force"])
+
+    assert exit_info.value.code == 1
+    assert "CodeBoarding: LLM provider not configured: no API key" in caplog.text

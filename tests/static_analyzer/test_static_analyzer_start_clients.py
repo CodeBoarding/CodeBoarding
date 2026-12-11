@@ -278,7 +278,9 @@ class TestStartClientsGracefulDegradation:
         analyzer._engine_clients = [(python, python_client), (rust, client)]
         analyzer._server_slots = slots
         analyzer._clients_started = True
-        analyzer.changed_files = set()
+        # Both files changed since the pkl, so the warm start has a question for each server: an unchanged config
+        # starts none.
+        baseline.source_file_hashes = {"helper.py": "before", "lib.rs": "before"}
         with (
             patch.object(client, "shutdown"),
             patch.object(
@@ -290,10 +292,16 @@ class TestStartClientsGracefulDegradation:
             patch.object(
                 analyzer, "_run_full_analysis", side_effect=lambda cfg, _: analyses[cfg.adapter.language]
             ) as full,
-            patch("static_analyzer.StaticAnalysisCache.load_with_sha", return_value=(baseline, "baseline")),
+            patch("static_analyzer.StaticAnalysisCache.load", return_value=(baseline, "baseline", {})),
+            # No language's static key has moved since the pkl.
+            patch("static_analyzer.moved_languages", return_value=set()),
             patch("static_analyzer.update_cfg_for_changed_files", side_effect=lambda cached, *_: cached) as update,
         ):
-            results = analyzer.analyze(cache_dir=tmp_path, skip_cache=not warm_start)
+            results = analyzer.analyze(
+                cache_dir=tmp_path,
+                source_file_hashes={"helper.py": "after", "lib.rs": "after"},
+                skip_cache=not warm_start,
+            )
         assert full.call_count == (0 if warm_start else 2)
         assert update.call_count == (2 if warm_start else 0)
         assert set(results.get_languages()) == {Language.PYTHON, Language.RUST}

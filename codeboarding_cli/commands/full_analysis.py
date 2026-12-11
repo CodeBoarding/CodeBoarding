@@ -4,10 +4,9 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-from agents.llm_config import LLMConfigError
 from agents.llm_errors import LLMAuthError, LLMQuotaError
 from diagram_analysis.exceptions import ScopeSemanticsError
-from codeboarding_cli.bootstrap import bootstrap_environment, resolve_local_run_paths
+from codeboarding_cli.bootstrap import bootstrap_environment, depth_cap, resolve_local_run_paths
 from codeboarding_cli.view_instructions import print_view_instructions
 from codeboarding_workflows.analysis import run_full
 from codeboarding_workflows.orchestration import run_analysis_pipeline
@@ -29,7 +28,10 @@ def add_arguments(subparsers: argparse._SubParsersAction, parents: list[argparse
     parser = subparsers.add_parser(
         "full",
         parents=parents,
-        help="Run a full analysis on a local repository or one or more remote URLs.",
+        help=(
+            "Run a full analysis on a local repository or one or more remote URLs. Static analysis starts from "
+            "static_analysis.pkl and component names carry over; --force starts from nothing."
+        ),
     )
     parser.add_argument(
         "repositories",
@@ -44,12 +46,15 @@ def add_arguments(subparsers: argparse._SubParsersAction, parents: list[argparse
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Force full reanalysis, skipping cached static analysis",
+        help=(
+            "Ignore every cache and carry no component names. Without it, static_analysis.pkl is reused and only "
+            "the files, and languages whose server or adapter version moved, are re-analysed."
+        ),
     )
     parser.add_argument(
         "--depth-cap",
         dest="depth_cap",
-        type=int,
+        type=depth_cap,
         default=DEFAULT_DEPTH_CAP,
         help=(
             "Maximum allowed hierarchy depth for automatic expansion (default: "
@@ -93,11 +98,7 @@ def run_from_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
 def _run_local(args: argparse.Namespace) -> None:
     run_paths = resolve_local_run_paths(args)
 
-    try:
-        bootstrap_environment(run_paths.output_dir, args.binary_location)
-    except LLMConfigError as exc:
-        logger.error("LLM provider not configured: %s", exc)
-        raise SystemExit(1) from exc
+    bootstrap_environment(run_paths.output_dir, args.binary_location)
     logger.info("Starting CodeBoarding documentation generation...")
 
     should_monitor = args.enable_monitoring or monitoring_enabled()
@@ -131,11 +132,7 @@ def _run_remote(args: argparse.Namespace) -> None:
     output_dir = Path.cwd() / CODEBOARDING_DIR_NAME
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    try:
-        bootstrap_environment(output_dir, args.binary_location)
-    except LLMConfigError as exc:
-        logger.error("LLM provider not configured: %s", exc)
-        raise SystemExit(1) from exc
+    bootstrap_environment(output_dir, args.binary_location)
     logger.info("Starting CodeBoarding documentation generation...")
 
     if not args.repositories:

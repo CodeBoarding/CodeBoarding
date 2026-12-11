@@ -38,6 +38,7 @@ class TestTreeSpecPersistence(unittest.TestCase):
             repo_dir=self.temp_dir,
             source_tree_hash="abc",
             depth_cap=2,
+            built_with=None,
             tree_spec=tree_spec,
             file_coverage_summary=NO_COVERAGE,
         )

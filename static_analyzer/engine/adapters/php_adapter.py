@@ -22,6 +22,7 @@ def _env_int(name: str, default: int) -> int:
 
 
 class PHPAdapter(LanguageAdapter):
+    VERSION = 1
 
     @property
     def probe_before_open(self) -> bool:

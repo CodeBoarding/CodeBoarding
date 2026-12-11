@@ -53,6 +53,25 @@ class FileCoverageReport(BaseModel):
     summary: FileCoverageSummary = Field(description="Aggregated coverage counts.")
 
 
+OUTPUT_VERSION = 1
+"""What the writer makes of the same analysis: this module, ``health/`` and ``output_generators/``. Bump it with a
+change that can alter what they write; an analysis built with another is saved again, with no LLM call.
+``test_tag_version_guard`` fails until it moves with the code."""
+
+
+class BuiltWith(BaseModel):
+    """The version of every stage an analysis was built with; a run reuses each stage whose version still holds."""
+
+    static_tag: str = Field(description="STATIC_ANALYSIS_TAG: the shared static-analysis version.")
+    static_keys: dict[str, str] = Field(
+        description="Per language, by lsp_servers key: the server and the adapter VERSION, `<server>+<VERSION>`."
+    )
+    grouping_version: int = Field(description="GROUPING_VERSION of static_analyzer/clustering/.")
+    llm_version: int = Field(description="LLM_VERSION of the agents and their prompts.")
+    model: str = Field(description="The agent model, `provider/model`.")
+    output_version: int = Field(description="OUTPUT_VERSION of the writer.")
+
+
 class AnalysisMetadata(BaseModel):
     generated_at: str = Field(description="ISO timestamp of when the analysis was generated.")
     source_tree_hash: str = Field(
@@ -73,6 +92,11 @@ class AnalysisMetadata(BaseModel):
         "written before it existed.",
     )
     format_version: str = Field(description="Layout of the analysis.json document.")
+    built_with: BuiltWith | None = Field(
+        default=None,
+        description="What each stage was built with. None on an analysis written before it was recorded: every stage "
+        "counts as moved.",
+    )
 
 
 # The analysis.json document. The writer builds it and the reader validates into it, so a file that
@@ -241,6 +265,7 @@ def build_unified_analysis_json(
     sub_analyses: dict[str, tuple[AnalysisInsights, list[Component]]] | None = None,
     file_coverage_summary: FileCoverageSummary | None = None,
     tree_spec: dict | None = None,
+    built_with: BuiltWith | None = None,
 ) -> str:
     """Build the analysis.json document for an analysis and its nested sub-analyses.
 
@@ -288,6 +313,7 @@ def build_unified_analysis_json(
         or FileCoverageSummary(total_files=0, analyzed=0, not_analyzed=0, not_analyzed_by_reason={}),
         tree_spec=tree_spec or {},
         format_version=ANALYSIS_FORMAT_VERSION,
+        built_with=built_with,
     )
     document = AnalysisDocument(
         metadata=metadata,

@@ -25,6 +25,8 @@ _INSTALL_HINT = "Analysing a Dart repository installs it, or run 'codeboarding-s
 
 
 class DartAdapter(LanguageAdapter):
+    VERSION = 1
+
     @property
     def language(self) -> str:
         return "Dart"

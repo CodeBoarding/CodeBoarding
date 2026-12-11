@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class TypeScriptAdapter(LanguageAdapter):
+    VERSION = 1
 
     @property
     def results_language(self) -> Language:

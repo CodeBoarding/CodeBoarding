@@ -1,5 +1,6 @@
 """Compute member-level content changes for incremental analysis."""
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from agents.file_index_models import FileEntry
 from infra.repo_utils.change_detector import ChangeSet
 from infra.repo_utils.path_utils import normalize_repo_path
 from static_analyzer.analysis_result import StaticAnalysisResults
+from static_analyzer.config import Language
 
 
 @dataclass
@@ -33,6 +35,37 @@ class ChangedMembers:
     @property
     def has_membership_changes(self) -> bool:
         return bool(self.added or self.removed)
+
+
+def members_with_changed_calls(
+    base: StaticAnalysisResults, current: StaticAnalysisResults, languages: Collection[Language]
+) -> ChangedMembers:
+    """The members of *languages* whose calls differ between *base* and *current*.
+
+    For the languages a warm start analysed again in full: a new adapter VERSION, or a moved path alias, can find
+    other calls in a file whose content did not change. A member found only now is added, one no longer found is
+    removed, and one with a call added or dropped is modified. Where a call lands in a file is no call change.
+    """
+    changed = ChangedMembers()
+    for language in languages:
+        before, after = _calls_by_member(base, language), _calls_by_member(current, language)
+        changed.added |= after.keys() - before.keys()
+        changed.removed |= before.keys() - after.keys()
+        changed.modified |= {name for name in before.keys() & after.keys() if before[name] != after[name]}
+    return changed
+
+
+def _calls_by_member(results: StaticAnalysisResults, language: Language) -> dict[str, frozenset[str]]:
+    """Each member of *language* in *results*, by qualified name, with the members it calls."""
+    try:
+        graph = results.get_cfg(language)
+    except (KeyError, ValueError):
+        return {}
+    calls: dict[str, set[str]] = {name: set() for name, node in graph.nodes.items() if not node.is_data()}
+    for edge in graph.edges:
+        if edge.get_source() in calls:
+            calls[edge.get_source()].add(edge.get_destination())
+    return {name: frozenset(callees) for name, callees in calls.items()}
 
 
 def compute_changed_members(
