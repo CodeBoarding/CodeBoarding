@@ -591,7 +591,8 @@ class TestCachedDeclarations:
         by_name = {sym.qualified_name: sym for sym in _declarations(graph)}
 
         method = by_name["Shop.Basket.Add(Item item)"]
-        assert (method.name, method.start_line, method.start_char, method.end_line) == ("Add(Item item)", 7, 16, 9)
+        assert (method.name, method.start_line, method.start_char) == ("Add(Item item)", 7, 16)
+        assert (method.end_line, method.end_char) == (10, 0)
         assert (method.parent_chain, method.owner_qualified_name) == ([("Basket", NodeType.CLASS)], "Shop.Basket")
         owner = by_name["Shop.Basket"]
         assert (owner.name, owner.parent_chain, owner.owner_qualified_name) == ("Basket", [], "")

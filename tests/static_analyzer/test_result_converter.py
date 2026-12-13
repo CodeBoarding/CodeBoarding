@@ -18,6 +18,7 @@ from static_analyzer.engine.result_converter import (
     convert_to_codeboarding_format,
 )
 from static_analyzer.engine.symbol_table import SymbolTable
+from static_analyzer.incremental_orchestrator import _declarations
 from static_analyzer.node import Node
 
 
@@ -134,11 +135,12 @@ class TestReferenceLineNumbers:
     """Verify that the 0-based LSP lines stored in SymbolInfo are converted
     to 1-based line_start / line_end on the output Node objects."""
 
-    def test_function_line_numbers(self):
+    def test_nonzero_end_column_includes_the_end_line(self):
         adapter = _make_adapter()
         st = SymbolTable(adapter)
-        # LSP reports line 9 (0-based) -> expected 1-based line 10
-        _register(st, [_lsp_sym("my_func", NodeType.FUNCTION, start_line=9, end_line=19)])
+        symbol = _lsp_sym("my_func", NodeType.FUNCTION, start_line=9, end_line=19)
+        symbol["range"]["end"]["character"] = 1
+        _register(st, [symbol])
         result = convert_to_codeboarding_format(st, _empty_result(), adapter)
 
         refs = result["references"]
@@ -147,7 +149,7 @@ class TestReferenceLineNumbers:
         assert refs[0].line_start == 10  # 9 + 1
         assert refs[0].line_end == 20  # 19 + 1
 
-    def test_class_and_method_line_numbers(self):
+    def test_column_zero_excludes_the_next_line_for_classes_and_methods(self):
         adapter = _make_adapter()
         st = SymbolTable(adapter)
         _register(
@@ -171,28 +173,29 @@ class TestReferenceLineNumbers:
         # Class itself
         assert "mod.MyClass" in refs
         assert refs["mod.MyClass"].line_start == 1
-        assert refs["mod.MyClass"].line_end == 31
+        assert refs["mod.MyClass"].line_end == 30
 
         # Methods (primary registration uses parent chain: "MyClass.do_work")
         assert "MyClass.do_work" in refs
         assert refs["MyClass.do_work"].line_start == 6  # 5 + 1
-        assert refs["MyClass.do_work"].line_end == 16
+        assert refs["MyClass.do_work"].line_end == 15
 
         assert "MyClass.helper" in refs
         assert refs["MyClass.helper"].line_start == 18  # 17 + 1
-        assert refs["MyClass.helper"].line_end == 30
+        assert refs["MyClass.helper"].line_end == 29
 
-    def test_zero_based_line_zero_becomes_one(self):
-        """Edge case: symbol at the very first line of a file."""
+    def test_empty_range_at_column_zero_stays_on_the_first_line(self):
         adapter = _make_adapter()
         st = SymbolTable(adapter)
-        _register(st, [_lsp_sym("top", NodeType.FUNCTION, start_line=0, end_line=3)])
+        symbol = _lsp_sym("top", NodeType.FUNCTION, start_line=0, end_line=0)
+        symbol["selectionRange"] = symbol["range"]
+        _register(st, [symbol])
         result = convert_to_codeboarding_format(st, _empty_result(), adapter)
 
         refs = result["references"]
         assert len(refs) == 1
         assert refs[0].line_start == 1
-        assert refs[0].line_end == 4
+        assert refs[0].line_end == 1
 
 
 # ---------------------------------------------------------------------------
@@ -497,18 +500,18 @@ class TestCallGraphConversion:
         adapter = _make_adapter()
         st = SymbolTable(adapter)
         st.register_symbols(Path("mod.py"), [_lsp_sym("foo", NodeType.FUNCTION, 0, 5)], [], Path("/root"))
-        st.register_known(
-            [
-                SymbolInfo("bar", "lib.bar", NodeType.FUNCTION, Path("lib.py"), 0, 4, 3, 0),
-                SymbolInfo("idle", "lib.idle", NodeType.FUNCTION, Path("lib.py"), 5, 4, 8, 0),
-            ]
-        )
+        cached = CallGraph(language="python")
+        cached.add_node(Node("lib.bar", NodeType.FUNCTION, "lib.py", line_start=1, line_end=3, col_start=4))
+        cached.add_node(Node("lib.idle", NodeType.FUNCTION, "lib.py", line_start=6, line_end=8, col_start=4))
+        st.register_known(_declarations(cached))
         st.build_indices()
         result = LanguageAnalysisResult(cfg=CallFlowGraph.from_edge_set({("mod.foo", "lib.bar"): []}))
 
         out = convert_to_codeboarding_format(st, result, adapter)
 
         assert set(out["call_graph"].nodes) == {"mod.foo", "lib.bar"}
+        endpoint = out["call_graph"].nodes["lib.bar"]
+        assert (endpoint.line_start, endpoint.line_end) == (1, 3)
         assert [ref.fully_qualified_name for ref in out["references"]] == ["mod.foo"]
 
     def test_reference_reuses_graph_node(self):
