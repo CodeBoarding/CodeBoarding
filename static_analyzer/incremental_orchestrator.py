@@ -316,7 +316,8 @@ def _declarations(call_graph: CallGraph) -> list[SymbolInfo]:
                 file_path=Path(node.file_path),
                 start_line=node.line_start - 1,
                 start_char=node.col_start,
-                end_line=node.line_end - 1,
+                # Nodes store inclusive lines, so use the start of the following line as the exclusive end.
+                end_line=node.line_end,
                 end_char=0,
                 parent_chain=[(owner_name.rpartition(".")[2], owner.declaration_kind)] if owner is not None else [],
                 owner_qualified_name=owner_name if owner is not None else "",
