@@ -301,6 +301,7 @@ class TestAbsorbedTreeSurvivesTheStore(unittest.TestCase):
             expandable_components=expandable,
             source_tree_hash="",
             depth_cap=3,
+            built_with=None,
         )
         reloaded_root, reloaded_subs = parse_unified_analysis(json.loads(document))
 

@@ -215,7 +215,7 @@ class TestStartClientsGracefulDegradation:
                 [(py_adapter, {"source_files": [tmp_path / "helper.py"]})],
             ],
         ):
-            result = analyzer.analyze(cache_dir=tmp_path, skip_cache=True)
+            result = analyzer.analyze(cache_dir=tmp_path, skip_cache=True, source_file_hashes={})
         assert result.get_languages() == [Language.PYTHON]
         assert result.get_source_files(Language.PYTHON) == [str(tmp_path / "helper.py")]
         assert "engine unavailable" in caplog.text
@@ -228,7 +228,7 @@ class TestStartClientsGracefulDegradation:
         failure = StaticAnalysisFatalError("server process exited")
         with patch.object(analyzer, "_analyse_config", side_effect=failure):
             with pytest.raises(StaticAnalysisFatalError, match="server process exited") as error:
-                analyzer.analyze(cache_dir=tmp_path, skip_cache=True)
+                analyzer.analyze(cache_dir=tmp_path, skip_cache=True, source_file_hashes={})
         assert error.value is failure
 
     @pytest.mark.parametrize("slots", [0, 1, 2])

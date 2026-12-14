@@ -161,19 +161,19 @@ class TestMovedLanguages(unittest.TestCase):
     def test_a_language_a_run_left_out_or_never_recorded_moved(self):
         """Why: a server that failed in the stored run is tried again by every run until it is held."""
         # Why moved under today's key too: a reuse decision must send the run to the analyzer to retry it.
-        self.assertEqual(moved_languages({"python": FAILED + self.python}), {"python"})
+        self.assertEqual(moved_languages({"python": FAILED + self.python}, {"python"}), {"python"})
         self.assertEqual(moved_languages({"python": self.python}, {"python", "go"}), {"go"})
-        self.assertEqual(moved_languages({"python": self.python}), set())
+        self.assertEqual(moved_languages({"python": self.python}, {"python"}), set())
 
     def test_kotlin_compares_its_version_alone_before_a_build_is_installed(self):
         """Why: a runner that keeps no servers has installed nothing when the update decides."""
         recorded = {"kotlin": f"{self.kotlin}+262.1"}
         with _installed(None):
-            self.assertEqual(moved_languages(recorded), set())
+            self.assertEqual(moved_languages(recorded, recorded.keys()), set())
         with _installed("262.1"):
-            self.assertEqual(moved_languages(recorded), set())
+            self.assertEqual(moved_languages(recorded, recorded.keys()), set())
         with _installed("262.2"):
-            self.assertEqual(moved_languages(recorded), {"kotlin"})
+            self.assertEqual(moved_languages(recorded, recorded.keys()), {"kotlin"})
 
     def test_a_cache_read_as_it_was_records_its_tags_keys(self):
         """Why: a runner that installed no kotlin-lsp would record a key without the build the tag holds."""

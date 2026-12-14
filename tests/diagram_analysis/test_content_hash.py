@@ -37,7 +37,9 @@ def test_stored_analysis_keeps_file_and_method_content_hashes():
             content_hash="ff00",
         )
     }
-    stored = build_unified_analysis_json(analysis, [], "repo", repo_dir=Path("."), source_tree_hash="", depth_cap=1)
+    stored = build_unified_analysis_json(
+        analysis, [], "repo", repo_dir=Path("."), source_tree_hash="", depth_cap=1, built_with=None
+    )
 
     parsed, _ = parse_unified_analysis(json.loads(stored))
 

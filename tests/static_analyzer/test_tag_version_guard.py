@@ -95,7 +95,7 @@ OUTPUT_FILES = (
 )
 
 # The version, and the digest of its sources it was last bumped (or confirmed) for.
-SHARED = ("v21", "4a7d36e59ceb98b95c04b6f9d5794dc72be2a28b7688761a9fc7c20f96abf73b")
+SHARED = ("v21", "3b5c7f6bc7fcddc6c9d3a46748b2ccb2d9af81e424b00f56da88610a3d9e7446")
 LANGUAGES = {
     "cpp": (1, "fc73f91fb1fd532c65ad4946bc88d83f9b7fb286522d8ca8a7a9c4f84df69eeb"),
     "csharp": (1, "4c57a4fabea9cb44900e8383850956967bf9bd12d3f065af42d2e8c11c1a78a9"),
@@ -109,7 +109,7 @@ LANGUAGES = {
     "typescript": (1, "583d6a6776b2222d2a2dd1127d0eeaccff8c22757624f119ebea2bdd08c18d26"),
 }
 GROUPING = (1, "d25aa11f04e4f292a04749d62db6a531a4972f214ad8c86b339933fa6f4c28f8")
-OUTPUT = (1, "7ab45f3fb7b86201c89006d75651a87bdd63fa1a9785cf94876dcd984b41501b")
+OUTPUT = (1, "21959b73052caef972245e68162b624af360b30c32b53eea84a1cae920edc338")
 
 BUMP = (
     "{what} changed. If the change can alter what that stage makes of the same input, bump {version} (with a line "

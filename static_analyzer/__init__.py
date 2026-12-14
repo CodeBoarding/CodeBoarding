@@ -2,7 +2,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -588,6 +588,14 @@ class StaticAnalyzer:
             f"Construct it with resident_servers=True and leave {MAX_CONCURRENT_ENGINES_ENV_VAR} unset."
         )
 
+    def _unstarted_configs(self, engines: Sequence[tuple[EngineConfig, LSPClient | None]]) -> list[EngineConfig]:
+        """The configs with files and no entry in *engines*: the ones whose resident server failed to start."""
+        return [
+            config
+            for config in self._engine_configs
+            if config.source_files and not any(config is started for started, _ in engines)
+        ]
+
     def collect_fresh_diagnostics(self) -> dict[Language, FileDiagnosticsMap]:
         """Read current diagnostics from all running LSP clients without re-analyzing.
 
@@ -732,7 +740,8 @@ class StaticAnalyzer:
         cache_dir: Path,
         skip_cache: bool = False,
         source_sha: str | None = None,
-        source_file_hashes: dict[str, str] | None = None,
+        *,
+        source_file_hashes: dict[str, str],
     ) -> StaticAnalysisResults:
         """Analyze the repository, warm-starting from the SHA-tagged pkl when present.
 
@@ -748,7 +757,7 @@ class StaticAnalyzer:
 
         *source_file_hashes* is the caller's repo-relative fingerprint of the tree, taken
         before the run. The results record it, so the next warm start can diff against it.
-        ``None`` (a caller that does not hash the tree) analyses every language again.
+        Required: a warm start without it could not tell what changed, so it would rebuild every language.
 
         Clients must be running before calling this method. Use ``start_clients()``
         or the context manager (``with StaticAnalyzer(...) as sa:``).
@@ -778,33 +787,36 @@ class StaticAnalyzer:
                 results = self._run_full_lsp_pass()
             else:
                 cached_results, cached_sha, built_with = warm_start
-                # A language marked failed moved only if its key did: the projects the cache lacks are retried alone.
-                moved = moved_languages(
-                    {key: value.removeprefix(FAILED) for key, value in built_with.items()},
-                    {config.adapter.config_key for config in self._engine_configs},
-                )
-                if moved:
-                    logger.info(f"Static analysis changed since the pkl for {sorted(moved)}; rebuilding them")
+                active = {config.adapter.config_key for config in self._engine_configs}
                 recorded = cached_results.source_file_hashes
-                # Every change since the pkl and nothing else, by content. Why not the caller's changes: after a run
-                # that failed past saving the pkl, they name files the pkl already holds at their current content.
-                changed_files = (
-                    None
-                    if recorded is None or source_file_hashes is None
-                    else {
+                if recorded is None:
+                    # Why every language: a pkl that recorded no hashes cannot say which files changed.
+                    changed_files: set[Path] = set()
+                    moved = active
+                else:
+                    # Every change since the pkl and nothing else, by content. Why not the caller's changes: after a
+                    # run that failed past saving the pkl, they name files the pkl already holds at their current
+                    # content.
+                    changed_files = {
                         self.repository_path / path
                         for path in recorded.keys() | source_file_hashes.keys()
                         if recorded.get(path) != source_file_hashes.get(path)
                     }
-                )
+                    # A language marked failed moved only if its key did: the projects the cache lacks are retried
+                    # alone.
+                    moved = moved_languages(
+                        {key: value.removeprefix(FAILED) for key, value in built_with.items()}, active
+                    )
+                if moved:
+                    logger.info(f"Static analysis changed since the pkl for {sorted(moved)}; rebuilding them")
                 logger.info(
                     "static_analysis_cache: outcome=warmstart (cached_sha=%s, current_sha=%s, changes=%s)",
                     cached_sha,
                     source_sha or "<none>",
-                    "unknown, rebuilding every language" if changed_files is None else len(changed_files),
+                    "unknown, rebuilding every language" if recorded is None else len(changed_files),
                 )
                 results = self._update_cached_results(cached_results, changed_files, moved)
-                untouched = built_with if changed_files == set() and not moved else None
+                untouched = built_with if not changed_files and not moved else None
 
         results.source_file_hashes = source_file_hashes
         # Why every language with files and none held, too: a server that failed to start never reached a pass.
@@ -825,7 +837,12 @@ class StaticAnalyzer:
         explicitly requested ``skip_cache=True``.
         """
         results = StaticAnalysisResults()
-        left_out: set[str] = set()  # the ``lsp_servers`` keys of the configs left out
+        cap = self._server_slots
+        # Each config with its resident server, or with None for ``_analyse_config`` to start one.
+        engines = [(cfg, None) for cfg in self._engine_configs if cfg.source_files] if cap else self._engine_clients
+        # The ``lsp_servers`` keys of the configs left out. Why those whose resident server did not start, too: in a
+        # monorepo a sibling project supplies the language, so ``analyze`` would not see the language as failed.
+        left_out: set[str] = {config.adapter.config_key for config in self._unstarted_configs(engines)}
 
         def analyse_or_leave_out(
             engine_config: EngineConfig, client: LSPClient | None
@@ -851,9 +868,6 @@ class StaticAnalyzer:
                 )
                 return []
 
-        cap = self._server_slots
-        # Each config with its resident server, or with None for ``_analyse_config`` to start one.
-        engines = [(cfg, None) for cfg in self._engine_configs if cfg.source_files] if cap else self._engine_clients
         if cap <= 1:
             # On the calling thread, so Ctrl-C stops the run instead of waiting out a pool thread.
             per_engine = [analyse_or_leave_out(engine_config, client) for engine_config, client in engines]
@@ -940,7 +954,7 @@ class StaticAnalyzer:
     def _update_cached_results(
         self,
         cached_results: StaticAnalysisResults,
-        changed_files: set[Path] | None,
+        changed_files: set[Path],
         moved: Collection[str] = (),
     ) -> StaticAnalysisResults:
         """Bring *cached_results* up to date in-memory, scoped to *changed_files*.
@@ -949,8 +963,7 @@ class StaticAnalyzer:
         it to ``update_cfg_for_changed_files`` along with the language's cached state, and put
         the merged result back into a fresh ``StaticAnalysisResults``. A language with a
         config that must be analysed in full is re-analysed in full, as is one whose static key
-        (its ``lsp_servers`` key in *moved*) is not the one that built the cache;
-        ``None`` means the changes are unknown, so every language is.
+        (its ``lsp_servers`` key in *moved*) is not the one that built the cache.
         """
         results = StaticAnalysisResults()
         engines = (
@@ -964,11 +977,9 @@ class StaticAnalyzer:
         # config had just invalidated, and the merge would resurrect deleted files.
         carried: dict[Language, dict] = {}
         left_out: set[str] = set()  # the ``lsp_servers`` keys of the configs left out
-        for config in self._engine_configs:
-            if not config.source_files or any(config is started for started, _ in engines):
-                continue
-            # A resident server that failed to start: its config has no live client. Same rule as a server that fails
-            # here: one the cache held stops the run, so the sweep below cannot take its files for a removed project.
+        for config in self._unstarted_configs(engines):
+            # Same rule as a server that fails here: one the cache held stops the run, so the sweep below cannot take
+            # its files for a removed project.
             language = config.adapter.results_language
             if language not in carried:
                 carried[language] = self._extract_language_dict(cached_results, language)
@@ -992,7 +1003,7 @@ class StaticAnalyzer:
             # Scoped to this config so a multi-language repo doesn't re-LSP every changed file per engine.
             config_changes = (
                 None
-                if changed_files is None or uncovered or adapter.config_key in moved
+                if uncovered or adapter.config_key in moved
                 else {path for path in changed_files if engine_config.owns(path)}
             )
             if config_changes is not None and adapter.rebuilds_for(config_changes, project_path):
@@ -1289,7 +1300,8 @@ def get_static_analysis(
     cache_dir: Path,
     skip_cache: bool = False,
     source_sha: str | None = None,
-    source_file_hashes: dict[str, str] | None = None,
+    *,
+    source_file_hashes: dict[str, str],
 ) -> StaticAnalysisResults:
     """CLI orchestrator: get static analysis results with full LSP lifecycle management.
 

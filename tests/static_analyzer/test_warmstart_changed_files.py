@@ -129,7 +129,7 @@ class TestAnalyzeScopesTheWarmStart(unittest.TestCase):
         analyzer = _analyzer_with_one_engine(self.project)
         update, results = self._analyze(analyzer, recorded=None)
 
-        self.assertIsNone(update.call_args.args[1])
+        self.assertEqual(update.call_args.args[1:], (set(), {analyzer._engine_configs[0].adapter.config_key}))
         self.assertEqual(results.source_file_hashes, self.live)
 
     def test_a_pickle_saved_before_hashes_were_recorded_reads_none(self) -> None:
@@ -204,20 +204,6 @@ class TestWarmStartChangedFiles(unittest.TestCase):
         self.assertEqual(update.call_args_list[0].args[1], outer_changes)
         # Added/deleted paths are absent from source_files but still belong to the inner engine.
         self.assertEqual(update.call_args_list[1].args[1], inner_changes)
-
-    @patch("static_analyzer.update_cfg_for_changed_files", return_value={})
-    def test_unknown_changes_re_analyse_the_language_in_full(self, mock_update) -> None:
-        analyzer = _analyzer_with_one_engine(self.project)
-        with (
-            patch.object(analyzer, "_extract_language_dict", return_value={}),
-            patch.object(analyzer, "_run_full_analysis", return_value={}) as mock_full,
-            patch.object(analyzer, "_absorb_into_results"),
-            patch.object(analyzer, "_collect_diagnostics_for"),
-            patch("static_analyzer.track_lsp_result"),
-        ):
-            analyzer._update_cached_results(self.cached, None)
-        mock_full.assert_called_once()
-        mock_update.assert_not_called()
 
     def test_a_moved_static_key_rebuilds_its_language_alone(self) -> None:
         analyzer = _analyzer_with_one_engine(self.project)
@@ -458,6 +444,19 @@ class TestWarmStartOverSeveralConfigsOfOneLanguage(unittest.TestCase):
     def test_a_resident_server_that_did_not_start_for_a_project_the_cache_lacked_leaves_it_out(self) -> None:
         results = self._resident_without_second(_bucket(self.first))
         self.assertEqual(results.failed_languages, {self.analyzer._engine_configs[1].adapter.config_key})
+
+    def test_a_cold_run_leaves_out_a_project_whose_resident_server_did_not_start(self) -> None:
+        """Why: ``first`` supplies the language, so without this the cache records a healthy key and never retries."""
+        ((first, client), (second, _)) = self.analyzer._engine_clients
+        self.analyzer._engine_configs = [first, second]
+        self.analyzer._engine_clients = [(first, client)]
+        with (
+            patch.object(self.analyzer, "_analyse_config", return_value=[]) as analyse,
+            patch.object(self.analyzer, "_absorb_and_link"),
+        ):
+            results = self.analyzer._run_full_lsp_pass()
+        analyse.assert_called_once_with(first, client)
+        self.assertEqual(results.failed_languages, {second.adapter.config_key})
 
 
 if __name__ == "__main__":

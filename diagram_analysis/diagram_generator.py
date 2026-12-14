@@ -1632,7 +1632,9 @@ class DiagramGenerator:
         if loaded is None:
             return None
         cached, _sha, recorded = loaded
-        if cached.source_file_hashes != self._source_tree_fingerprint_map() or moved_languages(recorded):
+        if cached.source_file_hashes != self._source_tree_fingerprint_map() or moved_languages(
+            recorded, recorded.keys()
+        ):
             return None
         logger.info("No file and no adapter moved since the static analysis; reading it as it is.")
         cached.read_as_is = recorded

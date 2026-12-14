@@ -176,7 +176,14 @@ def _make_depth3_unified_json() -> dict:
         "2": (scope("Core", auth), []),
     }
     text = build_unified_analysis_json(
-        root, [api, core], "fake", Path("/repo"), source_tree_hash="", depth_cap=3, sub_analyses=sub_analyses
+        root,
+        [api, core],
+        "fake",
+        Path("/repo"),
+        source_tree_hash="",
+        depth_cap=3,
+        built_with=None,
+        sub_analyses=sub_analyses,
     )
     return json.loads(text)
 

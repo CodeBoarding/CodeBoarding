@@ -27,7 +27,7 @@ def test_server_slots(tmp_path: Path, resident_servers: bool, env: dict, slots: 
 
 def test_get_static_analysis_runs_one_shot(tmp_path: Path):
     with patch("static_analyzer.StaticAnalyzer") as analyzer_cls:
-        get_static_analysis(tmp_path, cache_dir=tmp_path)
+        get_static_analysis(tmp_path, cache_dir=tmp_path, source_file_hashes={})
 
     assert analyzer_cls.call_args.kwargs["resident_servers"] is False
 
@@ -146,7 +146,7 @@ def test_a_warm_start_re_analysis_that_fails_over_an_empty_cache_leaves_the_lang
 
     with _patched(analyzer, servers, analyse):
         analyzer.start_clients()
-        results = analyzer._update_cached_results(StaticAnalysisResults(), None)
+        results = analyzer._update_cached_results(StaticAnalysisResults(), set())
 
     typescript = {
         c.adapter.config_key for c in analyzer._engine_configs if c.adapter.language_enum is Language.TYPESCRIPT

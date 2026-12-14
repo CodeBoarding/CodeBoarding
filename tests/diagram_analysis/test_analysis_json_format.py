@@ -127,7 +127,14 @@ def store(root: AnalysisInsights, subs: Subs) -> dict:
     expandable = [c for c in root.components if c.component_id in subs]
     return json.loads(
         build_unified_analysis_json(
-            root, expandable, "repo", repo_dir=Path("/repo"), source_tree_hash="t", depth_cap=3, sub_analyses=subs
+            root,
+            expandable,
+            "repo",
+            repo_dir=Path("/repo"),
+            source_tree_hash="t",
+            depth_cap=3,
+            built_with=None,
+            sub_analyses=subs,
         )
     )
 

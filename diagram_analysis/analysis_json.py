@@ -265,7 +265,8 @@ def build_unified_analysis_json(
     sub_analyses: dict[str, tuple[AnalysisInsights, list[Component]]] | None = None,
     file_coverage_summary: FileCoverageSummary | None = None,
     tree_spec: dict | None = None,
-    built_with: BuiltWith | None = None,
+    *,
+    built_with: BuiltWith | None,
 ) -> str:
     """Build the analysis.json document for an analysis and its nested sub-analyses.
 

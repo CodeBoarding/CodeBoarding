@@ -21,6 +21,7 @@ from pathlib import Path
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from agents.content_hash import hash_repo_source_files
 from static_analyzer import get_static_analysis
 from diagram_analysis.cluster_relations import build_component_relations
 from static_analyzer.cfg import CallGraph
@@ -212,7 +213,12 @@ def main():
         sys.exit(1)
 
     print(f"Running static analysis on {repo_path}...")
-    results = get_static_analysis(repo_path, cache_dir=get_artifact_dir(repo_path), skip_cache=args.skip_cache)
+    results = get_static_analysis(
+        repo_path,
+        cache_dir=get_artifact_dir(repo_path),
+        skip_cache=args.skip_cache,
+        source_file_hashes=hash_repo_source_files(repo_path),
+    )
 
     for language in results.get_languages():
         print(f"\n{'#' * 70}")

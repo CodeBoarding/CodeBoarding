@@ -266,7 +266,7 @@ def update_analysis(
     if changes is None:
         return regroup("names", "it has no fingerprint of the tree it was built from")
     recorded_keys = built_with["static_keys"]
-    moved = sorted(moved_languages(recorded_keys))
+    moved = sorted(moved_languages(recorded_keys, recorded_keys.keys()))
     if not changes.files and not moved and depth == stored_depth and built_with["output_version"] == OUTPUT_VERSION:
         logger.info(f"Nothing changed since the analysis of '{run_paths.project_name}'; it stands as it is.")
         return Reuse.UNCHANGED, (output_dir / ANALYSIS_FILENAME).resolve()

@@ -77,17 +77,16 @@ def static_keys(config_keys: Collection[str]) -> dict[str, str]:
     }
 
 
-def moved_languages(recorded: dict[str, str], languages: Collection[str] | None = None) -> set[str]:
-    """Of *languages* (default: those *recorded*), the ones today's build would analyse otherwise than *recorded*
-    says: another key, one marked ``FAILED``, or none recorded. The one comparison every reuse decision makes."""
-    keys = recorded.keys() if languages is None else languages
-    now = static_keys(keys)
-    return {key for key in keys if not _same_key(recorded.get(key), now[key])}
+def moved_languages(recorded: dict[str, str], languages: Collection[str]) -> set[str]:
+    """Of *languages*, the ones today's build would analyse otherwise than *recorded* says: another key, one marked
+    ``FAILED``, or none recorded. The one comparison every reuse decision makes."""
+    now = static_keys(languages)
+    return {key for key in languages if key not in recorded or not _same_key(recorded[key], now[key])}
 
 
-def _same_key(recorded: str | None, now: str) -> bool:
+def _same_key(recorded: str, now: str) -> bool:
     # Why the version alone without a build: a runner that keeps no servers has not installed kotlin-lsp yet.
-    return recorded is not None and (recorded == now or ("+" not in now and recorded.partition("+")[0] == now))
+    return recorded == now or ("+" not in now and recorded.partition("+")[0] == now)
 
 
 def built_keys(results: StaticAnalysisResults) -> dict[str, str]:

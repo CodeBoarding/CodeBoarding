@@ -60,7 +60,13 @@ NO_COVERAGE = FileCoverageSummary(total_files=0, analyzed=0, not_analyzed=0)
 def _stored(analysis: AnalysisInsights, expandable_components: list[Component], repo_dir: Path = Path(".")) -> dict:
     return json.loads(
         build_unified_analysis_json(
-            analysis, expandable_components, "repo", repo_dir=repo_dir, source_tree_hash="", depth_cap=1
+            analysis,
+            expandable_components,
+            "repo",
+            repo_dir=repo_dir,
+            source_tree_hash="",
+            depth_cap=1,
+            built_with=None,
         )
     )
 
@@ -313,7 +319,7 @@ class TestAnalysisJsonConversion(unittest.TestCase):
 
         data = json.loads(
             build_unified_analysis_json(
-                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", depth_cap=1
+                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", depth_cap=1, built_with=None
             )
         )
         parsed, _ = parse_unified_analysis(data)
@@ -360,7 +366,7 @@ class TestAnalysisJsonConversion(unittest.TestCase):
 
         data = json.loads(
             build_unified_analysis_json(
-                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", depth_cap=1
+                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", depth_cap=1, built_with=None
             )
         )
         parsed, _ = parse_unified_analysis(data)
@@ -379,7 +385,13 @@ class TestAnalysisJsonConversion(unittest.TestCase):
         precomputed = "a1b2c3d4e5f60718"
         data = json.loads(
             build_unified_analysis_json(
-                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash=precomputed, depth_cap=1
+                self.analysis,
+                [],
+                "repo",
+                repo_dir=self.repo_dir,
+                source_tree_hash=precomputed,
+                depth_cap=1,
+                built_with=None,
             )
         )
         self.assertEqual(data["metadata"]["source_tree_hash"], precomputed)
@@ -460,7 +472,7 @@ class TestAnalysisJsonConversion(unittest.TestCase):
 
     def test_stored_document_is_one_record_per_line(self):
         text = build_unified_analysis_json(
-            self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", depth_cap=1
+            self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", depth_cap=1, built_with=None
         )
 
         self.assertTrue(text.startswith('{\n "metadata":'))
@@ -507,6 +519,7 @@ class TestLoadedScopesOwnTheirFiles(unittest.TestCase):
             repo_dir=Path("."),
             source_tree_hash="",
             depth_cap=2,
+            built_with=None,
             sub_analyses={"1": (sub, [])},
         )
 

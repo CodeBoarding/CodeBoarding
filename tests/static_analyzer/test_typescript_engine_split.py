@@ -104,7 +104,8 @@ def test_a_warm_start_re_analyses_fully_as_the_parts_and_updates_changed_files_o
         patch.object(analyzer, "_absorb_and_link"),
         patch("static_analyzer.track_lsp_result"),
     ):
-        analyzer._update_cached_results(MagicMock(), None if changed is None else {tmp_path / p for p in changed})
+        moved = {whole.adapter.config_key} if changed is None else set()
+        analyzer._update_cached_results(MagicMock(), {tmp_path / p for p in changed or []}, moved)
 
     started = [call.args[0] for call in spawn.call_args_list]
     assert started == (whole.split if changed is None else [whole])
