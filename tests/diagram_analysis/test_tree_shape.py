@@ -11,6 +11,7 @@ from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
 from diagram_analysis.analysis_json import build_unified_analysis_json, parse_unified_analysis
 from diagram_analysis.diagram_generator import (
     DiagramGenerator,
+    _member_keys,
     _reconcile_child_scope,
     assert_scope_containment,
 )
@@ -21,7 +22,6 @@ from static_analyzer.cfg import CallGraph
 from static_analyzer.config import Language, NodeType
 from static_analyzer.node import Node
 from diagram_analysis.tree_shape import absorb_single_child_components
-from static_analyzer.clustering.service import component_member_keys
 
 
 def method(qname: str, start: int = 1) -> MethodEntry:
@@ -365,8 +365,8 @@ class TestMembershipReconciliation(unittest.TestCase):
         _reconcile_child_scope(
             parent,
             child_scope,
-            set(component_member_keys(parent)),
-            set(component_member_keys(child)),
+            set(_member_keys(parent)),
+            set(_member_keys(child)),
             Path("."),
         )
 
@@ -379,12 +379,10 @@ class TestMembershipReconciliation(unittest.TestCase):
         child = component("1.1", "Child", {"a.py": ["a.kept"]})
         child_scope = analysis(child)
 
-        _reconcile_child_scope(
-            parent, child_scope, set(component_member_keys(parent)), set(component_member_keys(child)), Path(".")
-        )
+        _reconcile_child_scope(parent, child_scope, set(_member_keys(parent)), set(_member_keys(child)), Path("."))
 
         assert_scope_containment(analysis(parent), {"1": child_scope})
-        self.assertEqual(set(component_member_keys(child)), set(component_member_keys(parent)))
+        self.assertEqual(set(_member_keys(child)), set(_member_keys(parent)))
 
     def test_an_emptied_child_loses_stale_metadata(self):
         parent = component("1", "Parent", {})
@@ -395,7 +393,7 @@ class TestMembershipReconciliation(unittest.TestCase):
             parent,
             analysis(child),
             set(),
-            set(component_member_keys(child)),
+            set(_member_keys(child)),
             Path("."),
         )
 

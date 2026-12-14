@@ -9,6 +9,7 @@ from infra.clustering_ids import ROOT_SCOPE_ID
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
 from static_analyzer.cfg.edge import EdgeKind, ReferenceEdge
+from diagram_analysis.tree_shape import absorb_single_child_components
 from static_analyzer.clustering import ClusterGroup, ClusterScopeResult
 from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
 from static_analyzer.clustering.names.spec import FOLDERS, FRONTIER, NAMES, ComponentRule, ScopeSpec, TreeSpec
@@ -17,7 +18,6 @@ from static_analyzer.clustering.service import (
     ClusteringService,
     file_overlap,
     hierarchy_differs,
-    membership_overlap,
     unit_links,
 )
 from static_analyzer.config import Language, NodeType
@@ -807,23 +807,31 @@ class TestFullHierarchyOverPrevious(unittest.TestCase):
         )
         self.assertNotIn(webhooks.component_id, service.carried_from.values())
 
-    def test_a_legacy_id_is_not_carried_but_its_name_is(self):
-        previous = persisted_from(self.baseline)
-        previous[ROOT_SCOPE_ID].components[0].component_id = "legacy_component_1"
-        service, _ = self._rebuild(eshop(), previous)
-        self.assertNotIn("legacy_component_1", service.carried_from)
-        self.assertEqual(service.carried_from.get("6"), "legacy_component_1")
-
     def test_only_an_id_issued_under_its_scope_is_continued(self):
         """``legacy.1`` would take ``1`` from the component that holds it, and ``²`` would crash the run."""
         previous = persisted_from(self.baseline)
-        first, second, third = previous[ROOT_SCOPE_ID].components[:3]
+        first, second, third, fourth = previous[ROOT_SCOPE_ID].components[:4]
         self.assertEqual(first.component_id, "1")
-        second.component_id, third.component_id = "legacy.1", "²"
+        second.component_id, third.component_id, fourth.component_id = "legacy.1", "²", "legacy_component_1"
         service, hierarchy = self._rebuild(eshop(), previous)
         ids = [group.group_id for group in hierarchy.groups]
         self.assertEqual(len(ids), len(set(ids)), ids)
         self.assertEqual(service.carried_from["1"], "1")
+        self.assertFalse({"legacy.1", "²", "legacy_component_1"} & set(service.carried_from.values()))
+
+    def test_children_lifted_into_an_absorbed_root_keep_the_ids_they_were_saved_under(self):
+        """Config draws no callable, so the root holds Ordering.API alone and the save lifts its children into it."""
+        config = {f"src/Config/Settings{i}.cs": [f"Config.Settings{i}.Value_var"] for i in range(6)}
+        layout = project("Ordering.API", 12, "Apis", "Application") | config
+        first = ClusteringService(repo_dir=REPO)
+        saved = persisted_from(first.build_full_hierarchy(analysis_for(graph("csharp", layout)), max_depth=2))
+        root = saved.pop(ROOT_SCOPE_ID)
+        self.assertEqual(absorb_single_child_components(root, saved), ["1"])
+        first.spec.reroot(["1"])
+        service = ClusteringService(repo_dir=REPO)
+        service.build_full_hierarchy(analysis_for(graph("csharp", layout)), 2, {ROOT_SCOPE_ID: root}, first.spec)
+        # The lone component takes a fresh id; its children keep theirs, which absorption lifts back onto the root.
+        self.assertEqual(service.carried_from, {"3.1": "1", "3.2": "2"})
 
     def test_id_overlap_weighs_each_file_by_its_members(self):
         old = {("a.py", "a.f"), ("a.py", "a.g"), ("b.py", "b.f")}
@@ -831,15 +839,6 @@ class TestFullHierarchyOverPrevious(unittest.TestCase):
         self.assertEqual(file_overlap({("c.py", "c.f")}, old), 0.0)
         # A respelled qualified name in the same file is still the same file's code, so the id continues.
         self.assertEqual(file_overlap({("a.py", "A.f"), ("a.py", "A.g"), ("b.py", "B.f")}, old), 1.0)
-
-    def test_name_overlap_counts_members_not_files(self):
-        old = {("a.py", "a.f"), ("a.py", "a.g"), ("b.py", "b.f")}
-        self.assertEqual(membership_overlap(old, old), 1.0)
-        self.assertEqual(membership_overlap({("c.py", "c.f")}, old), 0.0)
-        self.assertAlmostEqual(membership_overlap({("a.py", "a.f"), ("a.py", "a.g")}, old), 2 / 3)
-        # Same files, mostly other methods: a new responsibility, not the old component.
-        grown = old | {("a.py", f"a.new_{index}") for index in range(9)}
-        self.assertAlmostEqual(membership_overlap(grown, old), 3 / 12)
 
     def test_a_first_expansion_numbers_its_children_from_one(self):
         """A depth-1 run drafts depth-2 rules it never builds; they must not push the first built children's ids up."""

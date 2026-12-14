@@ -95,7 +95,7 @@ OUTPUT_FILES = (
 )
 
 # The version, and the digest of its sources it was last bumped (or confirmed) for.
-SHARED = ("v21", "3b5c7f6bc7fcddc6c9d3a46748b2ccb2d9af81e424b00f56da88610a3d9e7446")
+SHARED = ("v22", "646fdd1405eb7bc72ae3e016c9fdf7a7419179a54696d8e4fbb9e8c2b6fff0eb")
 LANGUAGES = {
     "cpp": (1, "fc73f91fb1fd532c65ad4946bc88d83f9b7fb286522d8ca8a7a9c4f84df69eeb"),
     "csharp": (1, "4c57a4fabea9cb44900e8383850956967bf9bd12d3f065af42d2e8c11c1a78a9"),
@@ -108,7 +108,7 @@ LANGUAGES = {
     "rust": (1, "efac0ef5482aa5e44693cebf2c9d77988950dc11c2e36fb144c56622c93dee5c"),
     "typescript": (1, "583d6a6776b2222d2a2dd1127d0eeaccff8c22757624f119ebea2bdd08c18d26"),
 }
-GROUPING = (1, "d25aa11f04e4f292a04749d62db6a531a4972f214ad8c86b339933fa6f4c28f8")
+GROUPING = (1, "47c61cf812f3a64881b2671dc19d65d7f36f27aff58c8377cd9004386e7b8586")
 OUTPUT = (1, "21959b73052caef972245e68162b624af360b30c32b53eea84a1cae920edc338")
 
 BUMP = (

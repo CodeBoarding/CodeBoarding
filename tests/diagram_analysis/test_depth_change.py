@@ -15,11 +15,12 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from agents.agent_responses import Component, Relation, RelationEdge, SourceCodeReference
+from agents.scope_analysis_agent import ScopeAnalysisResult, ScopeComponentSemantics, ScopeRelationSemantics
 from agents.scope_ids import ROOT_SCOPE_ID
 from codeboarding_workflows.analysis import update_analysis
 from codeboarding_workflows.fingerprint_diff import detect_changes_from_fingerprint
 from diagram_analysis.analysis_json import OUTPUT_VERSION
-from diagram_analysis.diagram_generator import NAME_LOCK_OVERLAP, DiagramGenerator, carrier_of, lift_relations
+from diagram_analysis.diagram_generator import DiagramGenerator, carrier_of, lift_relations
 from diagram_analysis.io_utils import load_analysis_metadata, load_full_analysis
 from diagram_analysis.run_context import RunContext, RunPaths
 from diagram_analysis.run_mode import Reuse
@@ -27,7 +28,6 @@ from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
 from static_analyzer.config import Language, NodeType
 from static_analyzer.node import Node
-from tests.diagram_analysis.test_full_rerun_names import NamingAgent
 
 # Three packages of two sub-packages each: depth 1 holds the packages, depth 2 their sub-packages.
 LAYOUT = {"billing": {"core": 4, "api": 3}, "orders": {"core": 3, "db": 3}, "shipping": {"core": 3, "rates": 3}}
@@ -41,6 +41,41 @@ CALLS = (
     ("orders.core.core_1.run_1", "shipping.core.core_0.run_0"),
     ("billing.api.api_1.run_1", "billing.core.core_3.run_3"),
 )
+
+
+WORDS = ["Ledger", "Dispatch", "Pricing", "Routing", "Archive", "Audit", "Cache", "Gateway", "Inbox", "Journal"]
+
+
+class NamingAgent:
+    """Names every group it may edit ``<word> <run> handling`` and labels every connection it is shown
+    ``calls (<run>)``, so what a run wrote is told apart from what it kept."""
+
+    def __init__(self, run: str):
+        self.run = run
+        self.calls: list[tuple[str, set[str], frozenset[str]]] = []
+
+    def analyze(self, scope, analysis, editable_group_ids, locked_name_ids, *a, **kw):
+        self.calls.append((scope.scope_id, set(editable_group_ids), frozenset(locked_name_ids)))
+        return ScopeAnalysisResult(
+            description=f"Scope {scope.scope_id} as of {self.run}",
+            components=[
+                ScopeComponentSemantics(
+                    group_id=group_id,
+                    name=f"{WORDS[index % len(WORDS)]} {self.run} handling",
+                    description=f"{group_id} described in {self.run}",
+                )
+                for index, group_id in enumerate(sorted(editable_group_ids))
+            ],
+            relations=[
+                ScopeRelationSemantics(
+                    source_group_id=relation.src_id,
+                    target_group_id=relation.dst_id,
+                    relation=f"calls ({self.run})",
+                    key_edges=[edge.model_copy(deep=True) for edge in relation.all_edges],
+                )
+                for relation in analysis.components_relations
+            ],
+        )
 
 
 class TreeOnDisk(unittest.TestCase):
@@ -382,8 +417,8 @@ class TestCarrier(unittest.TestCase):
 
 @patch("diagram_analysis.diagram_generator.ProjectScanner.scan", return_value=[])
 class TestADeletedFile(TreeOnDisk):
-    def test_the_components_that_held_it_are_described_again_named_by_what_stays(self, _scan):
-        """Why: a description may be about the code a component lost; a name stays only while most of its code does."""
+    def test_the_components_that_held_it_are_described_and_named_again(self, _scan):
+        """Why: a description or a name may be about the code a component lost."""
         generator, _ = self._generator(2, "first")
         generator.generate_analysis()
         loaded = load_full_analysis(self.output)
@@ -391,11 +426,7 @@ class TestADeletedFile(TreeOnDisk):
         root, subs = loaded
         deleted = "src/billing/core/core_3.py"
         held = {
-            component.component_id: (
-                component.name,
-                sum(len(group.methods) for group in component.file_methods if not group.file_path.endswith(deleted))
-                / sum(len(group.methods) for group in component.file_methods),
-            )
+            component.component_id
             for analysis in [root, *subs.values()]
             for component in analysis.components
             if any(group.file_path.endswith(deleted) for group in component.file_methods)
@@ -406,11 +437,5 @@ class TestADeletedFile(TreeOnDisk):
         update, agent = self._generator(2, "second", incremental=True)
         update.generate_analysis_incremental(root, subs)
 
-        self.assertEqual({group for _scope, editable, _locked in agent.calls for group in editable}, set(held))
-        loaded = load_full_analysis(self.output)
-        assert loaded is not None
-        after, after_subs = loaded
-        names = {c.component_id: c.name for analysis in [after, *after_subs.values()] for c in analysis.components}
-        kept = {key: names[key] == name for key, (name, _stays) in held.items()}
-        self.assertEqual(kept, {key: stays >= NAME_LOCK_OVERLAP for key, (_name, stays) in held.items()})
-        self.assertEqual(set(kept.values()), {True, False})  # one of each, so the rule is what decides
+        self.assertEqual({group for _scope, editable, _locked in agent.calls for group in editable}, held)
+        self.assertEqual({group for _scope, _editable, locked in agent.calls for group in locked}, set())

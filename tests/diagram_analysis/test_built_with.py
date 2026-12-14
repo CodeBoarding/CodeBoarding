@@ -19,8 +19,7 @@ from static_analyzer.analysis_cache import StaticAnalysisCache
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
 from static_analyzer.config import Language
-from tests.diagram_analysis.test_depth_change import TreeOnDisk
-from tests.diagram_analysis.test_full_rerun_names import NamingAgent
+from tests.diagram_analysis.test_depth_change import NamingAgent, TreeOnDisk
 
 OLDER = {
     "static_tag": "v20",

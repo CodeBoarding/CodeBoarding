@@ -4,7 +4,13 @@ Event models are dumped with ``model_dump(exclude_none=True)`` at the call site
 so optional fields are simply absent rather than arriving as ``null``.
 """
 
+from typing import Literal
+
 from pydantic import BaseModel
+
+CarryMode = Literal["names", "ids", "none"]
+"""What a full run takes from the analysis it replaces: its ids, with its text shown to the model; its ids only;
+or nothing."""
 
 
 class LanguageStat(BaseModel):
@@ -64,6 +70,10 @@ class AnalysisCompleted(BaseModel):
     output_tokens: int = 0
     run_id: str | None = None
     depth_cap: int | None = None
+    # Set by a full run only.
+    carry: CarryMode | None = None
+    components_carried: int | None = None
+    names_reused: int | None = None
 
 
 class TokenSnapshot(BaseModel):

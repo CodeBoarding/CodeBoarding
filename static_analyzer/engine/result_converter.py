@@ -170,12 +170,14 @@ def convert_to_codeboarding_format(
 
 
 def _node(sym: SymbolInfo) -> Node:
+    # An exclusive LSP end at column zero contributes no text from the next line.
+    ends_on_next_line = sym.end_char == 0 and sym.end_line > sym.start_line
     return Node(
         fully_qualified_name=sym.qualified_name,
         node_type=_map_symbol_kind(sym.graph_kind or sym.kind),
         file_path=str(sym.file_path),
         line_start=sym.start_line + 1,
-        line_end=sym.end_line + 1,
+        line_end=sym.end_line if ends_on_next_line else sym.end_line + 1,
         col_start=sym.start_char,
         symbol_name=sym.name if sym.explicit_identity else "",
         owner_qualified_name=sym.owner_qualified_name if sym.explicit_identity else "",

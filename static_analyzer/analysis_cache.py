@@ -48,7 +48,8 @@ STATIC_ANALYSIS_LOCK = "static_analysis.lock"
 # that adapter's ``VERSION`` instead. ``test_tag_version_guard`` fails until one of them moves with the code.
 # Older pickles are treated as cache misses and re-run.
 # v21: the pkl records each file's content hash, and the tag each language's adapter version.
-STATIC_ANALYSIS_TAG = "v21"
+# v22: symbol spans exclude a following line when the LSP range ends at column zero.
+STATIC_ANALYSIS_TAG = "v22"
 
 
 # Put before the key a cache or analysis records for a language its run left out in whole or in part (a server that

@@ -97,7 +97,8 @@ class TestStaticAnalysisCache(unittest.TestCase):
 
     def test_a_pkl_without_its_tag_or_with_another_version_is_a_miss(self):
         self.cache.save(StaticAnalysisResults(), source_sha="sha-current")
-        self.cache.sha_path.write_text("v999\nsha-current\n")
+        # v21 stored symbol ends one line past an LSP range that stops at column zero.
+        self.cache.sha_path.write_text("v21\nsha-current\n")
         self.assertIsNone(self.cache.load())
         self.cache.sha_path.unlink()
         self.assertIsNone(self.cache.load())
