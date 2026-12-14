@@ -80,6 +80,13 @@ dist/
         (self.repo_path / "vendor" / "library.py").write_text("# Vendor code")
         (self.repo_path / "app.backup").write_text("# Backup")
 
+    def test_reload_reads_first_gitignore_rule_after_utf8_bom(self):
+        (self.repo_path / ".gitignore").write_text("src/main.py\n", encoding="utf-8-sig")
+        self.ignore_manager.reload()
+
+        self.assertTrue(self.ignore_manager.should_ignore(Path("src/main.py")))
+        self.assertFalse(self.ignore_manager.should_ignore(Path("src/utils.py")))
+
     def test_gitignore_patterns_are_applied(self):
         """Verify that .gitignore patterns are respected."""
         # Files matching gitignore patterns should be ignored

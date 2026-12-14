@@ -196,7 +196,7 @@ class RepoIgnoreManager:
         """
         gitignore_path = self.repo_root / GITIGNORE_FILENAME
         try:
-            with gitignore_path.open("r", encoding="utf-8") as f:
+            with gitignore_path.open("r", encoding="utf-8-sig") as f:
                 return f.readlines()
         except FileNotFoundError:
             return []
