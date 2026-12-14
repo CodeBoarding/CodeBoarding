@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agents.content_hash import (
+from infra.repo_utils.content_hash import (
     MethodSpan,
     SourceCache,
     hash_file_residual,

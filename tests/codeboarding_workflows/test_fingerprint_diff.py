@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from agents.content_hash import hash_repo_source_files
+from infra.repo_utils.content_hash import hash_repo_source_files
 from diagram_analysis.io_utils import write_fingerprint
 from codeboarding_workflows.fingerprint_diff import (
     BaselineUnavailableError,

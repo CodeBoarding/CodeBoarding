@@ -2,7 +2,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 from agents.agent_responses import AnalysisInsights, Component
-from agents.content_hash import hash_method_body
+from infra.repo_utils.content_hash import hash_method_body
 from agents.file_index_models import FileMethodGroup, MethodEntry
 from diagram_analysis.file_index import build_files_index, refresh_method_spans_from_cfg
 from static_analyzer.analysis_result import StaticAnalysisResults

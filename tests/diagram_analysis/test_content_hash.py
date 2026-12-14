@@ -4,7 +4,7 @@ from pathlib import Path
 
 from agents.agent_responses import AnalysisInsights
 from agents.file_index_models import FileEntry, MethodEntry
-from agents.content_hash import (
+from infra.repo_utils.content_hash import (
     compute_source_tree_hash,
     hash_method_body,
     hash_repo_source_files,

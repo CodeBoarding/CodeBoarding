@@ -18,7 +18,7 @@ from contextvars import ContextVar
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from agents.content_hash import SOURCE_DECODE_ERRORS, SOURCE_ENCODING, hash_method_body
+from infra.repo_utils.content_hash import SOURCE_DECODE_ERRORS, SOURCE_ENCODING, hash_method_body
 from infra.monitoring.telemetry.schemas import (
     AnalysisCompleted,
     AnalysisStarted,

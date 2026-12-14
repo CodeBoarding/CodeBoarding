@@ -4,7 +4,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from agents.agent_responses import AnalysisInsights
-from agents.content_hash import (
+from infra.repo_utils.content_hash import (
     MethodRef,
     MethodSpan,
     SourceCache,

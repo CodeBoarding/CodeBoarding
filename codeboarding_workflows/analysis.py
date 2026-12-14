@@ -13,7 +13,7 @@ baseline resolution.
 import logging
 from pathlib import Path
 
-from agents.content_hash import compute_source_tree_hash
+from infra.repo_utils.content_hash import compute_source_tree_hash
 from agents.agent_responses import AnalysisInsights
 from agents.scope_ids import ROOT_SCOPE_ID
 from diagram_analysis import DiagramGenerator
