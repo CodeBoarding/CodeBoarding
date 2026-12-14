@@ -18,6 +18,7 @@ from contextvars import ContextVar
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from agents.content_hash import SOURCE_DECODE_ERRORS, SOURCE_ENCODING, hash_method_body
 from infra.monitoring.telemetry.schemas import (
     AnalysisCompleted,
     AnalysisStarted,
@@ -118,11 +119,14 @@ def track_lsp_result(
     parsed_file_errors = analysis.get("parsed_file_errors", {})
     parse_error_file_count = sum(count > 0 for count in parsed_file_errors.values())
     parser_degraded = parse_error_file_count > 0 and parse_error_file_count * 100 >= len(parsed_file_errors) * 5
+    unhashed_member_count, unhashed_member_samples = _members_without_source_hash(
+        repo_path, call_graph.nodes.values() if call_graph is not None else []
+    )
 
     zero_nodes_with_loc = loc > 0 and node_count == 0
     zero_edges_with_loc = loc > 0 and edge_count == 0
     missing_summary = missing_call_graph or missing_source_files
-    degraded = zero_edges_with_loc or missing_summary or parser_degraded
+    degraded = zero_edges_with_loc or missing_summary or parser_degraded or unhashed_member_count > 0
     quality_status = "error" if zero_nodes_with_loc else "warning" if degraded else "ok"
 
     issues = []
@@ -136,6 +140,8 @@ def track_lsp_result(
         issues.append("missing source files")
     if parser_degraded:
         issues.append(f"parse errors in {parse_error_file_count} files")
+    if unhashed_member_count:
+        issues.append(f"{unhashed_member_count} members without a source hash")
     if zero_nodes_with_loc:
         logger.error("LSP analysis result for %s is unhealthy: %s", language, ", ".join(issues))
     elif issues:
@@ -167,6 +173,8 @@ def track_lsp_result(
             for file_index, samples in enumerate(analysis.get("parse_error_samples", {}).values())
             for sample in samples
         ][:20],
+        unhashed_member_count=unhashed_member_count,
+        unhashed_member_samples=unhashed_member_samples,
         quality_status=quality_status,
         zero_nodes_with_loc=zero_nodes_with_loc,
         zero_edges_with_loc=zero_edges_with_loc,
@@ -255,6 +263,38 @@ def capture_error(command: str, exc: BaseException, *, extra: dict | None = None
         properties.update(extra)
     telemetry.capture_exception(exc, properties=properties)
     telemetry.flush()
+
+
+def _members_without_source_hash(repo_path: Path, nodes) -> tuple[int, list[dict]]:
+    """Count class and callable nodes whose span cannot be hashed, with a few path-free samples.
+
+    Why: the viewer treats an empty member hash as unchanged, so edits to such a member go unseen.
+    """
+    files: dict[str, tuple[list[str], bool]] = {}
+    count = 0
+    samples: list[dict] = []
+    for node in nodes:
+        if not (node.is_callable() or node.is_class()):
+            continue
+        if node.file_path not in files:
+            try:
+                text = (repo_path / node.file_path).read_text(encoding=SOURCE_ENCODING, errors=SOURCE_DECODE_ERRORS)
+            except OSError:
+                text = ""
+            files[node.file_path] = (text.splitlines(), text.endswith(("\n", "\r")))
+        lines, ends_with_newline = files[node.file_path]
+        if hash_method_body(lines, node.line_start, node.line_end):
+            continue
+        count += 1
+        if len(samples) < 5:
+            samples.append(
+                {
+                    "node_kind": node.type.name,
+                    "lines_past_eof": max(0, node.line_end - len(lines)),
+                    "file_ends_with_newline": ends_with_newline,
+                }
+            )
+    return count, samples
 
 
 def _exception_properties(exc: BaseException) -> dict:

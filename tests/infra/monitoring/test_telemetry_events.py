@@ -7,6 +7,8 @@ import infra.monitoring.telemetry.events as events
 import infra.monitoring.telemetry.service as service
 from infra.monitoring.telemetry.events import capture_error, track_analysis, track_lsp_result
 from infra.monitoring.telemetry.service import ProductTelemetry
+from static_analyzer.config import NodeType
+from static_analyzer.node import Node
 
 
 @pytest.fixture
@@ -25,6 +27,10 @@ def captured(monkeypatch):
 
 def props_for(cap, name):
     return next(p for n, p in cap.events if n == name)
+
+
+def variables(*names):
+    return {name: Node(name, NodeType.VARIABLE, "/repo/a.py", 1, 1) for name in names}
 
 
 def test_track_analysis_on_error_marks_status_and_forwards_exception(captured):
@@ -235,7 +241,7 @@ def test_lsp_analysis_result_reports_parser_quality(captured, errors, quality):
         status="success",
         duration_ms=20,
         analysis={
-            "call_graph": SimpleNamespace(nodes={"caller": 1, "callee": 2}, edges=[1]),
+            "call_graph": SimpleNamespace(nodes=variables("caller", "callee"), edges=[1]),
             "source_files": ["private.cpp"],
             "parsed_file_errors": dict(zip(["private.cpp", "private.h", "other.h"], errors)),
             "parse_error_samples": (
@@ -272,7 +278,7 @@ def test_parser_warning_threshold_per_technology(captured, caplog, parsed, affec
             status="success",
             duration_ms=1,
             analysis={
-                "call_graph": SimpleNamespace(nodes={"a": 1, "b": 2}, edges=[1]),
+                "call_graph": SimpleNamespace(nodes=variables("a", "b"), edges=[1]),
                 "source_files": ["a", "b"],
                 "parsed_file_errors": errors,
                 "parse_error_samples": {"a": [{"kind": "error"}]} if affected and language == "cpp" else {},
@@ -288,6 +294,46 @@ def test_parser_warning_threshold_per_technology(captured, caplog, parsed, affec
     assert cpp["parse_error_node_count"] == affected * 10
     assert bool(cpp["parse_error_samples"]) == bool(affected)
     assert ("is degraded" in caplog.text) == (quality == "warning")
+
+
+@pytest.mark.parametrize("overrun", [0, 1])
+def test_lsp_analysis_result_counts_members_without_source_hash(captured, caplog, tmp_path, overrun):
+    interface_file = tmp_path / "IOrderQueries.cs"
+    interface_file.write_text("".join(f"line {i}\n" for i in range(1, 11)))
+    helper_file = tmp_path / "helpers.py"
+    helper_file.write_text("def helper():\n    pass\n    return 1")
+    nodes = [
+        Node("Ordering.IOrderQueries", NodeType.INTERFACE, str(interface_file), 3, 10 + overrun),
+        Node("Ordering.IOrderQueries.GetOrderAsync", NodeType.METHOD, str(interface_file), 5, 5),
+        Node("helpers.helper", NodeType.FUNCTION, str(helper_file), 1, 3 + overrun),
+        # Data nodes get no member hash, so a span past EOF here must not count.
+        Node("Ordering.Version", NodeType.CONSTANT, str(interface_file), 12, 14),
+    ]
+
+    track_lsp_result(
+        repo_path=tmp_path,
+        language="csharp",
+        loc=13,
+        status="success",
+        duration_ms=1,
+        analysis={
+            "call_graph": SimpleNamespace(nodes={node.fully_qualified_name: node for node in nodes}, edges=[1]),
+            "source_files": [interface_file, helper_file],
+        },
+        diagnostics={},
+    )
+
+    props = props_for(captured, "lsp_analysis_result")
+    assert props["status"] == "success"
+    assert props["quality_status"] == ("warning" if overrun else "ok")
+    assert props["unhashed_member_count"] == 2 * overrun
+    expected_samples = [
+        {"node_kind": "INTERFACE", "lines_past_eof": 1, "file_ends_with_newline": True},
+        {"node_kind": "FUNCTION", "lines_past_eof": 1, "file_ends_with_newline": False},
+    ]
+    assert props["unhashed_member_samples"] == (expected_samples if overrun else [])
+    assert ("2 members without a source hash" in caplog.text) == bool(overrun)
+    assert "Ordering" not in str(props) and "helper" not in str(props)
 
 
 def test_track_analysis_env_run_id_overrides_self(captured, monkeypatch):
