@@ -15,7 +15,7 @@ from agents.agent_responses import (
     assign_relation_ids,
     iter_components,
 )
-from infra.repo_utils.content_hash import SourceCache
+from agents.content_hash import SourceCache
 from agents.file_index_models import FileMethodGroup, MethodEntry
 from agents.incremental_results import ScopeRelationContext, ScopeUpdateResult
 from agents.relation_edges import index_relation_endpoints, preserve_unchanged_relations

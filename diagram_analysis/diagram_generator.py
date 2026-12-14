@@ -1,4 +1,3 @@
-import contextvars
 import json
 import logging
 import os
@@ -41,7 +40,7 @@ from agents.scope_ids import ROOT_SCOPE_ID
 from infra.clustering_ids import CodeBoardingClusterIds
 from infra.constants import ROOT_DOCUMENT_NAMES
 from agents.scope_analysis_agent import ScopeAnalysisAgent
-from infra.repo_utils.content_hash import SourceCache, hash_repo_source_files, tree_hash_from_file_hashes
+from agents.content_hash import SourceCache, hash_repo_source_files, tree_hash_from_file_hashes
 from diagram_analysis.analysis_json import (
     FileCoverageReport,
     FileCoverageSummary,
@@ -1301,8 +1300,7 @@ class DiagramGenerator:
             future_to_task: dict[Future, tuple[Component, int]] = {}
 
             def submit_component(comp: Component, lvl: int):
-                # Why the copied context: telemetry tallies this run's member hashes through a ContextVar.
-                future = executor.submit(contextvars.copy_context().run, self._process_component, comp)
+                future = executor.submit(self._process_component, comp)
                 future_to_task[future] = (comp, lvl)
                 stats["submitted"] += 1
                 logger.debug("Submitted component='%s' at level=%d", comp.name, lvl)

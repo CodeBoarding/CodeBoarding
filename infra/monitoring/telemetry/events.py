@@ -12,7 +12,6 @@ from __future__ import annotations
 import functools
 import logging
 import os
-import threading
 import time
 
 from contextvars import ContextVar
@@ -31,7 +30,6 @@ from infra.monitoring.telemetry.schemas import (
 from infra.monitoring.telemetry.service import telemetry
 
 from infra.monitoring.callbacks import MONITORING_CALLBACK
-from infra.repo_utils.content_hash import SourceLines
 
 logger = logging.getLogger(__name__)
 
@@ -39,23 +37,6 @@ logger = logging.getLogger(__name__)
 # so nested emitters (e.g. the scanner's ``repo_scanned``) can tag the same id
 # without threading run_id through every call. Concurrency-safe via ContextVar.
 _current_run_id: ContextVar[str | None] = ContextVar("telemetry_run_id", default=None)
-
-
-_MAX_UNHASHED_SAMPLES = 5
-
-
-class _MemberHashTally:
-    """Member hash attempts of one outermost tracked run, by language. Shared with its worker threads."""
-
-    def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.hashed: dict[str, set[tuple[str, str]]] = {}
-        self.unhashed: dict[str, dict[tuple[str, str], dict]] = {}
-
-
-# Why a ContextVar: overlapping runs in one process must not mix their members. Pool threads
-# that hash members must run in the submitting run's context (``contextvars.copy_context``).
-_member_hash_tally: ContextVar[_MemberHashTally | None] = ContextVar("member_hash_tally", default=None)
 
 
 def _app_version() -> str:
@@ -110,30 +91,6 @@ def track_tech_stack(repo_path: Path, total_loc: int, languages: list) -> None:
         stack=",".join(sorted(pl.language for pl in languages)),
     )
     telemetry.capture("repo_scanned", event.model_dump(exclude_none=True))
-
-
-def record_member_hash(
-    language: str, file_path: str, qualified_name: str, node_kind: str, end_line: int, lines: list[str], digest: str
-) -> str:
-    """Record one member hash attempt for the current run and return *digest* unchanged.
-
-    A member hashed repeatedly (once per scope, or again after a span refresh) counts once,
-    and counts as unhashed when any attempt returned ''. Outside a tracked run this records nothing.
-    """
-    tally = _member_hash_tally.get()
-    if tally is None:
-        return digest
-    member = (file_path, qualified_name)
-    with tally.lock:
-        tally.hashed.setdefault(language, set()).add(member)
-        unhashed = tally.unhashed.setdefault(language, {})
-        if not digest and member not in unhashed:
-            unhashed[member] = {
-                "node_kind": node_kind,
-                "lines_past_eof": max(0, end_line - len(lines)),
-                "file_ends_with_newline": isinstance(lines, SourceLines) and lines.ends_with_newline,
-            }
-    return digest
 
 
 def track_lsp_result(
@@ -218,6 +175,24 @@ def track_lsp_result(
     telemetry.capture("lsp_analysis_result", event.model_dump(exclude_none=True))
 
 
+def track_unhashed_members(counts: dict[str, int]) -> None:
+    """Emit one ``member_hash_result`` per language of a file index build.
+
+    Why: the viewer reads an empty member hash as unchanged, so edits to that member go unseen.
+    """
+    for language, count in sorted(counts.items()):
+        if count:
+            logger.warning("%d %s members have no source hash; edits to them read as unchanged", count, language)
+        event = MemberHashResult(
+            version=_app_version(),
+            run_id=_resolve_run_id(),
+            language=language,
+            unhashed_member_count=count,
+            quality_status="warning" if count else "ok",
+        )
+        telemetry.capture("member_hash_result", event.model_dump(exclude_none=True))
+
+
 def track_analysis(func):
     """Emit ``analysis_started`` / ``analysis_completed`` around a core run.
 
@@ -241,9 +216,6 @@ def track_analysis(func):
             ),
         )
 
-        # Only the outermost tracked run owns a tally; nested ones (process_component) add to it.
-        tally = _MemberHashTally() if _member_hash_tally.get() is None else None
-        tally_token = _member_hash_tally.set(tally) if tally is not None else None
         before = _token_usage()
         started = time.monotonic()
         # Expose run_id to nested emitters (e.g. the scanner) for this run only.
@@ -259,9 +231,6 @@ def track_analysis(func):
             raise
         finally:
             _current_run_id.reset(run_id_token)
-            if tally is not None and tally_token is not None:
-                _member_hash_tally.reset(tally_token)
-                _emit_member_hash_results(tally, command, run_id)
             after = _token_usage()
             telemetry.capture(
                 "analysis_completed",
@@ -305,31 +274,6 @@ def capture_error(command: str, exc: BaseException, *, extra: dict | None = None
         properties.update(extra)
     telemetry.capture_exception(exc, properties=properties)
     telemetry.flush()
-
-
-def _emit_member_hash_results(tally: _MemberHashTally, command: str, run_id: str | None) -> None:
-    """Emit one ``member_hash_result`` per language once the outermost tracked run ends."""
-    with tally.lock:
-        results = [
-            (language, len(members), list(tally.unhashed.get(language, {}).values()))
-            for language, members in sorted(tally.hashed.items())
-        ]
-    for language, hashed, unhashed in results:
-        if unhashed:
-            logger.warning(
-                "%d %s members have no source hash; edits to them read as unchanged", len(unhashed), language
-            )
-        event = MemberHashResult(
-            command=command,
-            version=_app_version(),
-            run_id=run_id,
-            language=language,
-            hashed_member_count=hashed,
-            unhashed_member_count=len(unhashed),
-            unhashed_member_samples=unhashed[:_MAX_UNHASHED_SAMPLES],
-            quality_status="warning" if unhashed else "ok",
-        )
-        telemetry.capture("member_hash_result", event.model_dump(exclude_none=True))
 
 
 def _exception_properties(exc: BaseException) -> dict:

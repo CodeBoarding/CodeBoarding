@@ -1,8 +1,13 @@
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
+import infra.monitoring.telemetry.events as events
+from infra.constants import CODEBOARDING_DIR_NAME, CODEBOARDINGIGNORE_FILENAME
+
 from agents.agent_responses import AnalysisInsights, Component
-from infra.repo_utils.content_hash import hash_method_body
+from agents.content_hash import hash_method_body
 from agents.file_index_models import FileMethodGroup, MethodEntry
 from diagram_analysis.file_index import build_files_index, refresh_method_spans_from_cfg
 from static_analyzer.analysis_result import StaticAnalysisResults
@@ -113,3 +118,31 @@ def test_build_files_index_skips_ignored_files(tmp_path: Path) -> None:
 
     assert "tests/test_thing.py" not in files
     assert "app.py" in files
+
+
+@pytest.mark.parametrize("overrun", [0, 1])
+def test_build_files_index_reports_members_without_a_hash_per_language(tmp_path: Path, monkeypatch, overrun) -> None:
+    sent: list[tuple[str, dict]] = []
+    monkeypatch.setattr(events.telemetry, "capture", lambda event, props=None: sent.append((event, props or {})))
+    (tmp_path / "IOrderQueries.cs").write_text("".join(f"// line {i}\n" for i in range(1, 11)), encoding="utf-8")
+    (tmp_path / "helpers.py").write_text("def helper():\n    return 1\n", encoding="utf-8")
+    (tmp_path / CODEBOARDING_DIR_NAME).mkdir()
+    (tmp_path / CODEBOARDING_DIR_NAME / CODEBOARDINGIGNORE_FILENAME).write_text("ignored.py\n", encoding="utf-8")
+    interface = _analysis_with_method("IOrderQueries.cs", "IOrderQueries", start=3, end=10 + overrun)
+    # The same member listed by two components is one member.
+    twice = _analysis_with_method("IOrderQueries.cs", "IOrderQueries", start=3, end=10 + overrun).components[0]
+    helper = _analysis_with_method("helpers.py", "helper", start=1, end=2).components[0]
+    # An ignored file is never hashed, so its out-of-range span is no failed attempt.
+    ignored = _analysis_with_method("ignored.py", "gone", start=5, end=9).components[0]
+    interface.components += [twice, helper, ignored]
+
+    files = build_files_index(interface, tmp_path)
+
+    assert (files["IOrderQueries.cs"].methods[0].content_hash == "") == bool(overrun)
+    results = {props["language"]: props for event, props in sent if event == "member_hash_result"}
+    assert {language: props["unhashed_member_count"] for language, props in results.items()} == {
+        "csharp": overrun,
+        "python": 0,
+    }
+    assert results["csharp"]["quality_status"] == ("warning" if overrun else "ok")
+    assert results["python"]["quality_status"] == "ok"

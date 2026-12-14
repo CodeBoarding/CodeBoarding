@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from infra.repo_utils.content_hash import (
+from agents.content_hash import (
     MethodSpan,
     SourceCache,
     hash_file_residual,
@@ -12,8 +12,6 @@ from infra.repo_utils.content_hash import (
     read_source_lines,
 )
 from agents.file_index_models import FileEntry
-from diagram_analysis.file_index import member_language
-from infra.monitoring.telemetry.events import record_member_hash
 from infra.repo_utils.change_detector import ChangeSet
 from infra.repo_utils.path_utils import normalize_repo_path
 from static_analyzer.analysis_result import StaticAnalysisResults
@@ -108,14 +106,6 @@ def _live_member_hashes(
             if path not in changed_paths or node.is_data():
                 continue
             source_lines = read_source_lines(repo_dir, path, file_cache)
-            hashes.setdefault(path, {})[qname] = record_member_hash(
-                member_language(path),
-                path,
-                qname,
-                node.type.name,
-                node.line_end,
-                source_lines,
-                hash_method_body(source_lines, node.line_start, node.line_end),
-            )
+            hashes.setdefault(path, {})[qname] = hash_method_body(source_lines, node.line_start, node.line_end)
             spans.setdefault(path, []).append(MethodSpan(node.line_start, node.line_end))
     return hashes, spans

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from agents.agent_responses import AnalysisInsights, Component, Relation, RelationEdge
 from agents.component_ownership import ComponentOwnershipIndex
-from infra.repo_utils.content_hash import SourceCache
+from agents.content_hash import SourceCache
 from agents.relation_edges import (
     append_or_merge_relation,
     drop_internal_self_relations,

@@ -4,7 +4,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from agents.agent_responses import AnalysisInsights
-from infra.repo_utils.content_hash import (
+from agents.content_hash import (
     MethodRef,
     MethodSpan,
     SourceCache,
@@ -14,7 +14,7 @@ from infra.repo_utils.content_hash import (
     read_source_lines,
 )
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
-from infra.monitoring.telemetry.events import record_member_hash
+from infra.monitoring.telemetry.events import track_unhashed_members
 from infra.repo_utils.ignore import RepoIgnoreManager
 from infra.repo_utils.path_utils import normalize_repo_path
 from static_analyzer.analysis_result import StaticAnalysisResults
@@ -37,20 +37,15 @@ def build_file_methods_from_nodes(
         file_path = normalize_repo_path(node.file_path, repo_dir)
         method_name = node.fully_qualified_name.split(".")[-1]
         dedupe_key = (node.line_start, node.line_end, node.col_start, node.type.name, method_name)
-        source_lines = read_source_lines(repo_dir, file_path, file_cache)
         candidate = MethodEntry(
             qualified_name=node.fully_qualified_name,
             start_line=node.line_start,
             end_line=node.line_end,
             node_type=node.type.name,
-            content_hash=record_member_hash(
-                member_language(file_path),
-                file_path,
-                node.fully_qualified_name,
-                node.type.name,
+            content_hash=hash_method_body(
+                read_source_lines(repo_dir, file_path, file_cache),
+                node.line_start,
                 node.line_end,
-                source_lines,
-                hash_method_body(source_lines, node.line_start, node.line_end),
             ),
         )
         existing = by_file[file_path].get(dedupe_key)
@@ -82,24 +77,26 @@ def build_files_index(
     file_cache = source_cache if source_cache is not None else {}
     ignore_manager = RepoIgnoreManager(repo_dir)
     files: dict[str, FileEntry] = {}
+    # Members whose hash attempt came back empty, by language; a member listed in two components counts once.
+    unhashed: dict[str, set[str]] = {}
     for component in analysis.components:
         for file_methods in component.file_methods:
             if ignore_manager.should_ignore(Path(file_methods.file_path)):
                 continue
+            language = SOURCE_EXTENSION_TO_LANGUAGE.get(Path(file_methods.file_path).suffix.lower())
+            language_unhashed = unhashed.setdefault(language.value if language is not None else "unknown", set())
             entry = files.setdefault(file_methods.file_path, FileEntry())
             source_lines = read_source_lines(repo_dir, file_methods.file_path, file_cache)
             indexed_methods: list[MethodEntry] = []
             for method in file_methods.methods:
                 indexed_method = method.model_copy(deep=True)
-                indexed_method.content_hash = record_member_hash(
-                    member_language(file_methods.file_path),
-                    file_methods.file_path,
-                    method.qualified_name,
-                    method.node_type,
-                    method.end_line,
+                indexed_method.content_hash = hash_method_body(
                     source_lines,
-                    hash_method_body(source_lines, method.start_line, method.end_line),
+                    method.start_line,
+                    method.end_line,
                 )
+                if not indexed_method.content_hash:
+                    language_unhashed.add(f"{file_methods.file_path}:{method.qualified_name}")
                 indexed_methods.append(indexed_method)
 
             entry.merge_from(
@@ -115,13 +112,8 @@ def build_files_index(
         source_lines = read_source_lines(repo_dir, file_path, file_cache)
         spans = [MethodSpan(method.start_line, method.end_line) for method in entry.methods]
         entry.module_hash = hash_file_residual(source_lines, spans)
+    track_unhashed_members({language: len(members) for language, members in unhashed.items()})
     return files
-
-
-def member_language(file_path: str) -> str:
-    """The language a member's file is written in, by suffix, for member hash telemetry."""
-    language = SOURCE_EXTENSION_TO_LANGUAGE.get(Path(file_path).suffix.lower())
-    return language.value if language is not None else "unknown"
 
 
 def refresh_method_spans_from_cfg(

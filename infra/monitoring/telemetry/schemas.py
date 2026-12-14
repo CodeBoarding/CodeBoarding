@@ -47,12 +47,9 @@ class LspAnalysisResult(BaseModel):
 
 
 class MemberHashResult(BaseModel):
-    command: str
     version: str
     language: str
-    hashed_member_count: int
     unhashed_member_count: int
-    unhashed_member_samples: list[dict]
     quality_status: str
     run_id: str | None = None
 

@@ -1,6 +1,3 @@
-import contextvars
-import threading
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,11 +7,6 @@ import infra.monitoring.telemetry.events as events
 import infra.monitoring.telemetry.service as service
 from infra.monitoring.telemetry.events import capture_error, track_analysis, track_lsp_result
 from infra.monitoring.telemetry.service import ProductTelemetry
-from agents.agent_responses import AnalysisInsights, Component
-from diagram_analysis.file_index import build_file_methods_from_nodes, build_files_index
-from infra.repo_utils import content_hash
-from static_analyzer.config import NodeType
-from static_analyzer.node import Node
 
 
 @pytest.fixture
@@ -296,129 +288,6 @@ def test_parser_warning_threshold_per_technology(captured, caplog, parsed, affec
     assert cpp["parse_error_node_count"] == affected * 10
     assert bool(cpp["parse_error_samples"]) == bool(affected)
     assert ("is degraded" in caplog.text) == (quality == "warning")
-
-
-def _index_members(repo: Path, overrun: int) -> None:
-    """Hash members the way scope assembly does: per component, then again for the file index."""
-    interface_file = repo / "IOrderQueries.cs"
-    interface_file.write_text("".join(f"// line {i}\n" for i in range(1, 11)))
-    helper_file = repo / "helpers.py"
-    helper_file.write_text("def helper():\n    pass\n    return 1")
-    nodes = [
-        Node("Ordering.IOrderQueries", NodeType.INTERFACE, str(interface_file), 3, 10 + overrun),
-        Node("Ordering.IOrderQueries.GetOrderAsync", NodeType.METHOD, str(interface_file), 5, 5),
-        Node("helpers.helper", NodeType.FUNCTION, str(helper_file), 1, 3 + overrun),
-        # The index never hashes a data node, so its span past EOF is no failed attempt.
-        Node("Ordering.Version", NodeType.CONSTANT, str(interface_file), 12, 14),
-    ]
-    cache: content_hash.SourceCache = {}
-    component = Component(
-        name="C",
-        description="d",
-        key_entities=[],
-        component_id="c1",
-        file_methods=build_file_methods_from_nodes(nodes, repo, cache),
-    )
-    build_files_index(AnalysisInsights(description="", components=[component], components_relations=[]), repo, cache)
-
-
-@pytest.mark.parametrize("overrun", [0, 1])
-def test_member_hash_result_counts_failed_hash_attempts_once_per_member(captured, caplog, tmp_path, overrun):
-    @track_analysis
-    def generate_analysis():
-        _index_members(tmp_path, overrun)
-
-    generate_analysis()
-
-    results = {props["language"]: props for event, props in captured.events if event == "member_hash_result"}
-    assert {language: props["hashed_member_count"] for language, props in results.items()} == {
-        "csharp": 2,
-        "python": 1,
-    }
-    assert {language: props["unhashed_member_count"] for language, props in results.items()} == {
-        "csharp": overrun,
-        "python": overrun,
-    }
-    assert {language: props["quality_status"] for language, props in results.items()} == {
-        "csharp": "warning" if overrun else "ok",
-        "python": "warning" if overrun else "ok",
-    }
-    assert results["csharp"]["unhashed_member_samples"] == (
-        [{"node_kind": "INTERFACE", "lines_past_eof": 1, "file_ends_with_newline": True}] if overrun else []
-    )
-    assert results["python"]["unhashed_member_samples"] == (
-        [{"node_kind": "FUNCTION", "lines_past_eof": 1, "file_ends_with_newline": False}] if overrun else []
-    )
-    assert ("members have no source hash" in caplog.text) == bool(overrun)
-    assert "Ordering" not in str(results) and "helper" not in str(results)
-    assert props_for(captured, "analysis_completed")["status"] == "success"
-
-
-def test_overlapping_runs_report_only_their_own_member_hashes(captured, tmp_path, monkeypatch):
-    monkeypatch.delenv("CODEBOARDING_RUN_ID", raising=False)
-    both_running = threading.Barrier(2)
-
-    @track_analysis
-    def generate_analysis(repo: Path, overrun: int, run_id: str):
-        repo.mkdir()
-        both_running.wait(timeout=5)
-        # Members are hashed on a pool thread, as component expansion does.
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            pool.submit(contextvars.copy_context().run, _index_members, repo, overrun).result()
-        both_running.wait(timeout=5)
-
-    runs = [
-        threading.Thread(target=generate_analysis, args=(tmp_path / name, overrun), kwargs={"run_id": name})
-        for name, overrun in (("broken", 1), ("healthy", 0))
-    ]
-    for run in runs:
-        run.start()
-    for run in runs:
-        run.join()
-
-    results = {
-        (props["run_id"], props["language"]): (props["hashed_member_count"], props["unhashed_member_count"])
-        for event, props in captured.events
-        if event == "member_hash_result"
-    }
-    assert results == {
-        ("broken", "csharp"): (2, 1),
-        ("broken", "python"): (1, 1),
-        ("healthy", "csharp"): (2, 0),
-        ("healthy", "python"): (1, 0),
-    }
-
-
-def test_member_hash_telemetry_adds_no_file_read_or_hash(captured, tmp_path, monkeypatch):
-    calls = {"read_text": 0, "sha256": 0}
-    read_text, sha256 = Path.read_text, content_hash.hashlib.sha256
-
-    def counted_read_text(self, *args, **kwargs):
-        calls["read_text"] += self.is_relative_to(tmp_path)
-        return read_text(self, *args, **kwargs)
-
-    def counted_sha256(*args, **kwargs):
-        calls["sha256"] += 1
-        return sha256(*args, **kwargs)
-
-    monkeypatch.setattr(Path, "read_text", counted_read_text)
-    monkeypatch.setattr(content_hash.hashlib, "sha256", counted_sha256)
-
-    (tmp_path / "untracked").mkdir()
-    _index_members(tmp_path / "untracked", overrun=1)
-    untracked = dict(calls)
-    calls.update(read_text=0, sha256=0)
-
-    @track_analysis
-    def generate_analysis():
-        (tmp_path / "tracked").mkdir()
-        _index_members(tmp_path / "tracked", overrun=1)
-
-    generate_analysis()
-
-    assert any(event == "member_hash_result" for event, _ in captured.events)
-    assert calls == untracked
-    assert untracked["read_text"] == 2
 
 
 def test_track_analysis_env_run_id_overrides_self(captured, monkeypatch):
