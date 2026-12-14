@@ -40,11 +40,20 @@ class LspAnalysisResult(BaseModel):
     parse_error_file_count: int = 0
     parse_error_node_count: int = 0
     parse_error_samples: list[dict] = []
-    unhashed_member_count: int = 0
-    unhashed_member_samples: list[dict] = []
     quality_status: str = "ok"
     zero_nodes_with_loc: bool = False
     zero_edges_with_loc: bool = False
+    run_id: str | None = None
+
+
+class MemberHashResult(BaseModel):
+    command: str
+    version: str
+    language: str
+    hashed_member_count: int
+    unhashed_member_count: int
+    unhashed_member_samples: list[dict]
+    quality_status: str
     run_id: str | None = None
 
 

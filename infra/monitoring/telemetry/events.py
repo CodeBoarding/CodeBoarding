@@ -12,24 +12,26 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import threading
 import time
 
 from contextvars import ContextVar
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from infra.repo_utils.content_hash import SOURCE_DECODE_ERRORS, SOURCE_ENCODING, hash_method_body
 from infra.monitoring.telemetry.schemas import (
     AnalysisCompleted,
     AnalysisStarted,
     LanguageStat,
     LspAnalysisResult,
+    MemberHashResult,
     RepoScanned,
     TokenSnapshot,
 )
 from infra.monitoring.telemetry.service import telemetry
 
 from infra.monitoring.callbacks import MONITORING_CALLBACK
+from infra.repo_utils.content_hash import SourceLines
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +39,15 @@ logger = logging.getLogger(__name__)
 # so nested emitters (e.g. the scanner's ``repo_scanned``) can tag the same id
 # without threading run_id through every call. Concurrency-safe via ContextVar.
 _current_run_id: ContextVar[str | None] = ContextVar("telemetry_run_id", default=None)
+
+
+# Member hash attempts of the outermost tracked run, by language. Module-level, not a ContextVar,
+# because components are hashed on pool threads that do not inherit the run's context.
+_MAX_UNHASHED_SAMPLES = 5
+_member_hashes_lock = threading.Lock()
+_member_hash_runs = 0
+_hashed_members: dict[str, set[tuple[str, str]]] = {}
+_unhashed_members: dict[str, dict[tuple[str, str], dict]] = {}
 
 
 def _app_version() -> str:
@@ -93,6 +104,29 @@ def track_tech_stack(repo_path: Path, total_loc: int, languages: list) -> None:
     telemetry.capture("repo_scanned", event.model_dump(exclude_none=True))
 
 
+def record_member_hash(
+    language: str, file_path: str, qualified_name: str, node_kind: str, end_line: int, lines: list[str], digest: str
+) -> str:
+    """Record one member hash attempt for the current run and return *digest* unchanged.
+
+    A member hashed repeatedly (once per scope, or again after a span refresh) counts once,
+    and counts as unhashed when any attempt returned ''. Outside a tracked run this records nothing.
+    """
+    with _member_hashes_lock:
+        if not _member_hash_runs:
+            return digest
+        member = (file_path, qualified_name)
+        _hashed_members.setdefault(language, set()).add(member)
+        unhashed = _unhashed_members.setdefault(language, {})
+        if not digest and member not in unhashed:
+            unhashed[member] = {
+                "node_kind": node_kind,
+                "lines_past_eof": max(0, end_line - len(lines)),
+                "file_ends_with_newline": isinstance(lines, SourceLines) and lines.ends_with_newline,
+            }
+    return digest
+
+
 def track_lsp_result(
     *,
     repo_path: Path,
@@ -119,14 +153,11 @@ def track_lsp_result(
     parsed_file_errors = analysis.get("parsed_file_errors", {})
     parse_error_file_count = sum(count > 0 for count in parsed_file_errors.values())
     parser_degraded = parse_error_file_count > 0 and parse_error_file_count * 100 >= len(parsed_file_errors) * 5
-    unhashed_member_count, unhashed_member_samples = _members_without_source_hash(
-        repo_path, call_graph.nodes.values() if call_graph is not None else []
-    )
 
     zero_nodes_with_loc = loc > 0 and node_count == 0
     zero_edges_with_loc = loc > 0 and edge_count == 0
     missing_summary = missing_call_graph or missing_source_files
-    degraded = zero_edges_with_loc or missing_summary or parser_degraded or unhashed_member_count > 0
+    degraded = zero_edges_with_loc or missing_summary or parser_degraded
     quality_status = "error" if zero_nodes_with_loc else "warning" if degraded else "ok"
 
     issues = []
@@ -140,8 +171,6 @@ def track_lsp_result(
         issues.append("missing source files")
     if parser_degraded:
         issues.append(f"parse errors in {parse_error_file_count} files")
-    if unhashed_member_count:
-        issues.append(f"{unhashed_member_count} members without a source hash")
     if zero_nodes_with_loc:
         logger.error("LSP analysis result for %s is unhealthy: %s", language, ", ".join(issues))
     elif issues:
@@ -173,8 +202,6 @@ def track_lsp_result(
             for file_index, samples in enumerate(analysis.get("parse_error_samples", {}).values())
             for sample in samples
         ][:20],
-        unhashed_member_count=unhashed_member_count,
-        unhashed_member_samples=unhashed_member_samples,
         quality_status=quality_status,
         zero_nodes_with_loc=zero_nodes_with_loc,
         zero_edges_with_loc=zero_edges_with_loc,
@@ -205,6 +232,7 @@ def track_analysis(func):
             ),
         )
 
+        _begin_member_hash_run()
         before = _token_usage()
         started = time.monotonic()
         # Expose run_id to nested emitters (e.g. the scanner) for this run only.
@@ -220,6 +248,7 @@ def track_analysis(func):
             raise
         finally:
             _current_run_id.reset(run_id_token)
+            _end_member_hash_run(command, run_id)
             after = _token_usage()
             telemetry.capture(
                 "analysis_completed",
@@ -265,36 +294,44 @@ def capture_error(command: str, exc: BaseException, *, extra: dict | None = None
     telemetry.flush()
 
 
-def _members_without_source_hash(repo_path: Path, nodes) -> tuple[int, list[dict]]:
-    """Count class and callable nodes whose span cannot be hashed, with a few path-free samples.
+def _begin_member_hash_run() -> None:
+    global _member_hash_runs
+    with _member_hashes_lock:
+        if not _member_hash_runs:
+            _hashed_members.clear()
+            _unhashed_members.clear()
+        _member_hash_runs += 1
 
-    Why: the viewer treats an empty member hash as unchanged, so edits to such a member go unseen.
-    """
-    files: dict[str, tuple[list[str], bool]] = {}
-    count = 0
-    samples: list[dict] = []
-    for node in nodes:
-        if not (node.is_callable() or node.is_class()):
-            continue
-        if node.file_path not in files:
-            try:
-                text = (repo_path / node.file_path).read_text(encoding=SOURCE_ENCODING, errors=SOURCE_DECODE_ERRORS)
-            except OSError:
-                text = ""
-            files[node.file_path] = (text.splitlines(), text.endswith(("\n", "\r")))
-        lines, ends_with_newline = files[node.file_path]
-        if hash_method_body(lines, node.line_start, node.line_end):
-            continue
-        count += 1
-        if len(samples) < 5:
-            samples.append(
-                {
-                    "node_kind": node.type.name,
-                    "lines_past_eof": max(0, node.line_end - len(lines)),
-                    "file_ends_with_newline": ends_with_newline,
-                }
+
+def _end_member_hash_run(command: str, run_id: str | None) -> None:
+    """Emit one ``member_hash_result`` per language once the outermost tracked run ends."""
+    global _member_hash_runs
+    with _member_hashes_lock:
+        _member_hash_runs -= 1
+        if _member_hash_runs:
+            return
+        results = [
+            (language, len(members), list(_unhashed_members.get(language, {}).values()))
+            for language, members in sorted(_hashed_members.items())
+        ]
+        _hashed_members.clear()
+        _unhashed_members.clear()
+    for language, hashed, unhashed in results:
+        if unhashed:
+            logger.warning(
+                "%d %s members have no source hash; edits to them read as unchanged", len(unhashed), language
             )
-    return count, samples
+        event = MemberHashResult(
+            command=command,
+            version=_app_version(),
+            run_id=run_id,
+            language=language,
+            hashed_member_count=hashed,
+            unhashed_member_count=len(unhashed),
+            unhashed_member_samples=unhashed[:_MAX_UNHASHED_SAMPLES],
+            quality_status="warning" if unhashed else "ok",
+        )
+        telemetry.capture("member_hash_result", event.model_dump(exclude_none=True))
 
 
 def _exception_properties(exc: BaseException) -> dict:

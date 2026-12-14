@@ -35,15 +35,23 @@ class MethodSpan(NamedTuple):
     end_line: int
 
 
+class SourceLines(list[str]):
+    """A file's lines, remembering whether its text ended with a newline, which ``splitlines`` drops."""
+
+    ends_with_newline: bool = False
+
+
 def read_source_lines(repo_dir: Path, rel_path: str, cache: SourceCache) -> list[str]:
     """Read and cache a file's lines (repo-relative path). Empty list if unreadable."""
     if rel_path not in cache:
         try:
-            cache[rel_path] = (
-                (repo_dir / rel_path).read_text(encoding=SOURCE_ENCODING, errors=SOURCE_DECODE_ERRORS).splitlines()
-            )
+            text = (repo_dir / rel_path).read_text(encoding=SOURCE_ENCODING, errors=SOURCE_DECODE_ERRORS)
         except OSError:
-            cache[rel_path] = []
+            cache[rel_path] = SourceLines()
+        else:
+            lines = SourceLines(text.splitlines())
+            lines.ends_with_newline = text.endswith(("\n", "\r"))
+            cache[rel_path] = lines
     return cache[rel_path]
 
 

@@ -7,6 +7,9 @@ import infra.monitoring.telemetry.events as events
 import infra.monitoring.telemetry.service as service
 from infra.monitoring.telemetry.events import capture_error, track_analysis, track_lsp_result
 from infra.monitoring.telemetry.service import ProductTelemetry
+from agents.agent_responses import AnalysisInsights, Component
+from diagram_analysis.file_index import build_file_methods_from_nodes, build_files_index
+from infra.repo_utils import content_hash
 from static_analyzer.config import NodeType
 from static_analyzer.node import Node
 
@@ -27,10 +30,6 @@ def captured(monkeypatch):
 
 def props_for(cap, name):
     return next(p for n, p in cap.events if n == name)
-
-
-def variables(*names):
-    return {name: Node(name, NodeType.VARIABLE, "/repo/a.py", 1, 1) for name in names}
 
 
 def test_track_analysis_on_error_marks_status_and_forwards_exception(captured):
@@ -241,7 +240,7 @@ def test_lsp_analysis_result_reports_parser_quality(captured, errors, quality):
         status="success",
         duration_ms=20,
         analysis={
-            "call_graph": SimpleNamespace(nodes=variables("caller", "callee"), edges=[1]),
+            "call_graph": SimpleNamespace(nodes={"caller": 1, "callee": 2}, edges=[1]),
             "source_files": ["private.cpp"],
             "parsed_file_errors": dict(zip(["private.cpp", "private.h", "other.h"], errors)),
             "parse_error_samples": (
@@ -278,7 +277,7 @@ def test_parser_warning_threshold_per_technology(captured, caplog, parsed, affec
             status="success",
             duration_ms=1,
             analysis={
-                "call_graph": SimpleNamespace(nodes=variables("a", "b"), edges=[1]),
+                "call_graph": SimpleNamespace(nodes={"a": 1, "b": 2}, edges=[1]),
                 "source_files": ["a", "b"],
                 "parsed_file_errors": errors,
                 "parse_error_samples": {"a": [{"kind": "error"}]} if affected and language == "cpp" else {},
@@ -296,44 +295,92 @@ def test_parser_warning_threshold_per_technology(captured, caplog, parsed, affec
     assert ("is degraded" in caplog.text) == (quality == "warning")
 
 
-@pytest.mark.parametrize("overrun", [0, 1])
-def test_lsp_analysis_result_counts_members_without_source_hash(captured, caplog, tmp_path, overrun):
-    interface_file = tmp_path / "IOrderQueries.cs"
-    interface_file.write_text("".join(f"line {i}\n" for i in range(1, 11)))
-    helper_file = tmp_path / "helpers.py"
+def _index_members(repo: Path, overrun: int) -> None:
+    """Hash members the way scope assembly does: per component, then again for the file index."""
+    interface_file = repo / "IOrderQueries.cs"
+    interface_file.write_text("".join(f"// line {i}\n" for i in range(1, 11)))
+    helper_file = repo / "helpers.py"
     helper_file.write_text("def helper():\n    pass\n    return 1")
     nodes = [
         Node("Ordering.IOrderQueries", NodeType.INTERFACE, str(interface_file), 3, 10 + overrun),
         Node("Ordering.IOrderQueries.GetOrderAsync", NodeType.METHOD, str(interface_file), 5, 5),
         Node("helpers.helper", NodeType.FUNCTION, str(helper_file), 1, 3 + overrun),
-        # Data nodes get no member hash, so a span past EOF here must not count.
+        # The index never hashes a data node, so its span past EOF is no failed attempt.
         Node("Ordering.Version", NodeType.CONSTANT, str(interface_file), 12, 14),
     ]
-
-    track_lsp_result(
-        repo_path=tmp_path,
-        language="csharp",
-        loc=13,
-        status="success",
-        duration_ms=1,
-        analysis={
-            "call_graph": SimpleNamespace(nodes={node.fully_qualified_name: node for node in nodes}, edges=[1]),
-            "source_files": [interface_file, helper_file],
-        },
-        diagnostics={},
+    cache: content_hash.SourceCache = {}
+    component = Component(
+        name="C",
+        description="d",
+        key_entities=[],
+        component_id="c1",
+        file_methods=build_file_methods_from_nodes(nodes, repo, cache),
     )
+    build_files_index(AnalysisInsights(description="", components=[component], components_relations=[]), repo, cache)
 
-    props = props_for(captured, "lsp_analysis_result")
-    assert props["status"] == "success"
-    assert props["quality_status"] == ("warning" if overrun else "ok")
-    assert props["unhashed_member_count"] == 2 * overrun
-    expected_samples = [
-        {"node_kind": "INTERFACE", "lines_past_eof": 1, "file_ends_with_newline": True},
-        {"node_kind": "FUNCTION", "lines_past_eof": 1, "file_ends_with_newline": False},
-    ]
-    assert props["unhashed_member_samples"] == (expected_samples if overrun else [])
-    assert ("2 members without a source hash" in caplog.text) == bool(overrun)
-    assert "Ordering" not in str(props) and "helper" not in str(props)
+
+@pytest.mark.parametrize("overrun", [0, 1])
+def test_member_hash_result_counts_failed_hash_attempts_once_per_member(captured, caplog, tmp_path, overrun):
+    @track_analysis
+    def generate_analysis():
+        _index_members(tmp_path, overrun)
+
+    generate_analysis()
+
+    results = {props["language"]: props for event, props in captured.events if event == "member_hash_result"}
+    assert {language: props["hashed_member_count"] for language, props in results.items()} == {
+        "csharp": 2,
+        "python": 1,
+    }
+    assert {language: props["unhashed_member_count"] for language, props in results.items()} == {
+        "csharp": overrun,
+        "python": overrun,
+    }
+    assert {language: props["quality_status"] for language, props in results.items()} == {
+        "csharp": "warning" if overrun else "ok",
+        "python": "warning" if overrun else "ok",
+    }
+    assert results["csharp"]["unhashed_member_samples"] == (
+        [{"node_kind": "INTERFACE", "lines_past_eof": 1, "file_ends_with_newline": True}] if overrun else []
+    )
+    assert results["python"]["unhashed_member_samples"] == (
+        [{"node_kind": "FUNCTION", "lines_past_eof": 1, "file_ends_with_newline": False}] if overrun else []
+    )
+    assert ("members have no source hash" in caplog.text) == bool(overrun)
+    assert "Ordering" not in str(results) and "helper" not in str(results)
+    assert props_for(captured, "analysis_completed")["status"] == "success"
+
+
+def test_member_hash_telemetry_adds_no_file_read_or_hash(captured, tmp_path, monkeypatch):
+    calls = {"read_text": 0, "sha256": 0}
+    read_text, sha256 = Path.read_text, content_hash.hashlib.sha256
+
+    def counted_read_text(self, *args, **kwargs):
+        calls["read_text"] += self.is_relative_to(tmp_path)
+        return read_text(self, *args, **kwargs)
+
+    def counted_sha256(*args, **kwargs):
+        calls["sha256"] += 1
+        return sha256(*args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted_read_text)
+    monkeypatch.setattr(content_hash.hashlib, "sha256", counted_sha256)
+
+    (tmp_path / "untracked").mkdir()
+    _index_members(tmp_path / "untracked", overrun=1)
+    untracked = dict(calls)
+    calls.update(read_text=0, sha256=0)
+
+    @track_analysis
+    def generate_analysis():
+        (tmp_path / "tracked").mkdir()
+        _index_members(tmp_path / "tracked", overrun=1)
+
+    generate_analysis()
+
+    assert any(event == "member_hash_result" for event, _ in captured.events)
+    assert calls == untracked
+    assert untracked["read_text"] == 2
 
 
 def test_track_analysis_env_run_id_overrides_self(captured, monkeypatch):

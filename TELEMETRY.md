@@ -65,7 +65,8 @@ never personal data.
 | `analysis_completed` | An analysis run ends (success or failure) | `command`, `version`, `run_id`, `depth_cap`, `status`, `duration_ms`, `model_name`, `total_tokens`, `input_tokens`, `output_tokens` |
 | `repo_scanned` | The repository is scanned (once per repo) | `version`, `run_id`, `repo`, `total_loc`, `language_count`, `languages`, `stack` |
 | `$exception` | Any unhandled exception, via PostHog's built-in error tracking | `command`, `version`, `run_id` (plus the exception type, message, and stack trace captured automatically by the SDK) |
-| `lsp_analysis_result` | Static analysis finishes for one language | `version`, `run_id`, `repo`, `language`, `loc`, `status`, `duration_ms`, `source_file_count`, `node_count`, `edge_count`, `reference_count`, `diagnostic_file_count`, `diagnostic_count`, `parsed_file_count`, `parse_error_file_count`, `parse_error_node_count`, `parse_error_samples`, `unhashed_member_count`, `unhashed_member_samples`, `quality_status`, `zero_nodes_with_loc`, `zero_edges_with_loc` |
+| `lsp_analysis_result` | Static analysis finishes for one language | `version`, `run_id`, `repo`, `language`, `loc`, `status`, `duration_ms`, `source_file_count`, `node_count`, `edge_count`, `reference_count`, `diagnostic_file_count`, `diagnostic_count`, `parsed_file_count`, `parse_error_file_count`, `parse_error_node_count`, `parse_error_samples`, `quality_status`, `zero_nodes_with_loc`, `zero_edges_with_loc` |
+| `member_hash_result` | An analysis run ends, once per language whose members were hashed | `command`, `version`, `run_id`, `language`, `hashed_member_count`, `unhashed_member_count`, `unhashed_member_samples`, `quality_status` |
 | `mcp_request_received` | An MCP client calls the server | `method`, `is_notification`, `has_workspace` |
 | `mcp_tool_called` | An MCP tool runs | `method`, `is_notification`, `has_workspace` |
 
@@ -145,12 +146,17 @@ Property meanings:
   Samples contain no source excerpts, symbol names, repository identities or
   file paths. Use these traces to identify recurring syntax failures; exact reproduction still requires the
   corresponding source or a user-provided minimal example.
-- `unhashed_member_count`, `unhashed_member_samples` — classes, interfaces,
-  structs, enums, functions, methods and constructors whose line span cannot be
-  hashed, usually because it runs past the end of the file. The viewer reads an
-  empty hash as unchanged, so edits to these members go unseen. Up to 5 samples
-  give `node_kind`, `lines_past_eof` and `file_ends_with_newline`; no names or
-  paths. A nonzero count makes `quality_status` at least `warning`; the
+- `hashed_member_count`, `unhashed_member_count`, `unhashed_member_samples` — on
+  `member_hash_result`: the members whose source hash the run tried to compute,
+  and those for which an attempt came back empty, usually because the span runs
+  past the end of the file. The viewer reads an empty hash as unchanged, so edits
+  to these members go unseen. They are recorded where the file index and
+  incremental diffs already hash, so no file is read twice. A member hashed in
+  several scopes counts once, and counts as unhashed if any attempt failed.
+  Members that are never hashed, such as data nodes or a run that builds no
+  index, are not counted. The language comes from the file suffix. Up to 5
+  samples give `node_kind`, `lines_past_eof` and `file_ends_with_newline`; no
+  names or paths. A nonzero count sets `quality_status` to `warning`; the
   analysis still succeeds.
 - `method`, `is_notification`, `has_workspace` — which MCP call was made, and
   whether a workspace was open. No arguments or results.
