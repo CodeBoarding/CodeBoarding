@@ -81,7 +81,7 @@ def run_full(
     source_sha: str | None = None,
     carry: CarryMode = "names",
 ) -> Path:
-    """Full analysis scope — rebuild the whole diagram; ``force_full`` reuses neither the static cache nor ``carry``."""
+    """Full analysis scope — rebuild the whole diagram from scratch."""
     logger.info(f"Running FULL analysis workflow for repo '{run_paths.project_name}'.")
     generator = build_generator(
         run_paths,

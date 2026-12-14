@@ -53,12 +53,9 @@ CARRY_OVERLAP = 0.5
 """A drafted component continues a previous one when they share more than this much of their code: past a
 half, neither side can continue two components of the other."""
 
-MemberKey = tuple[str, str]
-"""``(repo-relative file, qualified name)`` of one member."""
 
-
-def file_overlap(live: Collection[MemberKey], previous: Collection[MemberKey]) -> float:
-    """Jaccard over files, each weighing the most members it holds on either side; decides which id continues.
+def file_overlap(live: Collection[tuple[str, str]], previous: Collection[tuple[str, str]]) -> float:
+    """Jaccard over files, each weighing the most members it holds on either side.
 
     Why files: a file is the clustering unit, and an engine release may respell the qualified names in it.
     """
@@ -68,24 +65,6 @@ def file_overlap(live: Collection[MemberKey], previous: Collection[MemberKey]) -
     union = sum(weights.values())
     shared = sum(weights[path] for path in live_counts.keys() & previous_counts.keys())
     return shared / union if union else 0.0
-
-
-def membership_overlap(live: Collection[MemberKey], previous: Collection[MemberKey]) -> float:
-    """Jaccard over members; decides whether a continued component keeps its name.
-
-    Why members, not files: a file that keeps its path while its methods are replaced holds new responsibilities,
-    and the name it earned for the old ones must not lock.
-    """
-    live_keys, previous_keys = set(live), set(previous)
-    union = len(live_keys | previous_keys)
-    return len(live_keys & previous_keys) / union if union else 0.0
-
-
-def component_member_keys(component: Any) -> frozenset[MemberKey]:
-    """The members a persisted component holds, one per method of its ``file_methods``: what the overlaps compare."""
-    return frozenset(
-        (group.file_path, method.qualified_name) for group in component.file_methods for method in group.methods
-    )
 
 
 def file_leaf_clusters(graph: CallGraph) -> ClusterResult:
@@ -314,12 +293,13 @@ class ClusteringService:
         never comes back meaning something else.
         """
         previous_keys = {
-            component.component_id: component_member_keys(component)
+            component.component_id: {
+                (group.file_path, method.qualified_name) for group in component.file_methods for method in group.methods
+            }
             for scope in previous.values()
             for component in scope.components
             if component.component_id
         }
-        by_members = {keys: component_id for component_id, keys in sorted(previous_keys.items()) if keys}
         ids: dict[str, str] = {}
         last_ids: dict[ScopeId, int] = {}
 
@@ -331,7 +311,12 @@ class ClusteringService:
                 return
             partition = replay(scope_units, scope)
             live = {
-                rule.component_id: self._member_keys(partition.members.get(rule.component_id, []), graphs)
+                rule.component_id: {
+                    (normalize_repo_path(unit.unit_id, self._repo_dir), name)
+                    for unit in partition.members.get(rule.component_id, [])
+                    for name in unit.names
+                    if graphs[unit.language].nodes[name].type in CALLABLE_TYPES | CLASS_TYPES
+                }
                 for rule in scope.rules
             }
             # Past max_depth the draft has rules this run never builds: they continue nothing.
@@ -340,12 +325,17 @@ class ClusteringService:
             # The previous components of this scope by their local number. Only an id this scheme issues under that
             # scope has one; a legacy or hand-edited id continues nothing, so no two ids can end up the same.
             numbered: dict[str, str] = {}
+            last = 0
             if previous_scope is not None and previous_id is not None:
                 previous_prefix = CodeBoardingClusterIds.prefix_for_scope(previous_id)
                 for component in previous_scope.components:
                     parent, _, local = component.component_id.rpartition(".")
                     if parent == previous_prefix and re.fullmatch(r"[1-9][0-9]*", local):
                         numbered[component.component_id] = local
+                # Only a scope the previous run built published ids; the last_id of one it only drafted counts rules
+                # nobody saw, so honouring it would skip ids on a first expansion.
+                previous_last = previous_spec.scope(previous_id) if previous_spec is not None else None
+                last = max([previous_last.last_id if previous_last is not None else 0, *map(int, numbered.values())])
             drawn = [component_id for component_id, keys in live.items() if keys]
             # Save-time absorption lifts a lone expanded component's children into this scope, so they are the
             # ones that face this scope's previous components.
@@ -361,15 +351,6 @@ class ClusteringService:
                 if overlap > CARRY_OVERLAP and rule_id not in matched and old_id not in matched.values():
                     matched[rule_id] = old_id
             prefix = CodeBoardingClusterIds.prefix_for_scope(final_id)
-            used = [int(local) for local in numbered.values()]
-            # Only a scope the previous run built published ids; the last_id of one it only drafted counts rules
-            # nobody saw, so honouring it would skip ids on a first expansion.
-            previous_last = (
-                previous_spec.scope(previous_id)
-                if previous_spec is not None and previous_id is not None and previous_scope is not None
-                else None
-            )
-            last = max([*used, previous_last.last_id if previous_last is not None else 0], default=0)
             for rule in scope.rules:
                 old_id = matched.get(rule.component_id)
                 if old_id is not None:
@@ -378,10 +359,6 @@ class ClusteringService:
                 else:
                     last += 1
                     new_id = CodeBoardingClusterIds.qualify_local_id(str(last), prefix)
-                    # A component whose parent changed keeps no id, but identical members still carry its name.
-                    same = by_members.get(live[rule.component_id])
-                    if built and same is not None and same not in self.carried_from.values():
-                        self.carried_from[new_id] = same
                 ids[rule.component_id] = new_id
                 child_previous = previous_id if lone else old_id
                 visit(
@@ -392,15 +369,6 @@ class ClusteringService:
         visit(ROOT_SCOPE_ID, ROOT_SCOPE_ID, units, ROOT_SCOPE_ID, 1)
         self.spec.renumber(ids, last_ids)
         logger.info("[Names] %d of the drafted components continue a previous one", len(self.carried_from))
-
-    def _member_keys(self, members: Iterable[Unit], graphs: Mapping[str, CallGraph]) -> frozenset[MemberKey]:
-        """The members a component drawn over ``members`` owns: its callables and classes."""
-        return frozenset(
-            (normalize_repo_path(unit.unit_id, self._repo_dir), name)
-            for unit in members
-            for name in unit.names
-            if graphs[unit.language].nodes[name].type in CALLABLE_TYPES | CLASS_TYPES
-        )
 
     def _open(
         self, scope_id: ScopeId, units: list[Unit], baseline: _Baseline | None
