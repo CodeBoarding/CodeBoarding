@@ -96,11 +96,12 @@ def _generator(repo: Path, out: Path, depth: int = 1) -> DiagramGenerator:
     )
 
 
-def _run(repo, out, layout, agent, carry=None, depth=1):
+def _run(repo, out, layout, agent, carry=None, depth=1, force=False):
     """One full run; returns components by package and their relations as package pairs -> label."""
     generator = _generator(repo, out, depth)
     generator._get_static_with_new_analyzer = Mock(return_value=_static(repo, layout))
     generator.scope_analysis_agent = agent
+    generator.force_full_analysis = force
     if carry is not None:
         generator.carry = carry
     generator.generate_analysis()
@@ -208,7 +209,7 @@ def test_carry_none_or_an_unreadable_previous_analysis_runs_exactly_like_main(
 
 
 def test_an_unchanged_names_rerun_still_sends_every_scope_to_the_model(tmp_path):
-    """Why: #692 skipped scopes it judged unchanged; option C locks nothing and skips nothing."""
+    """Why: the model decides what still holds, so no scope is skipped and no name is locked."""
     layout = {p: [f"{side}/m{i}" for side in ("core", "api") for i in range(5)] for p in ("billing", "shipping")}
     layout = {"billing": layout["billing"] + ["invoice"], "shipping": layout["shipping"] + ["parcel"]}
     repo, out = tmp_path / "repo", tmp_path / "out"
@@ -246,6 +247,18 @@ def test_a_tree_specification_that_does_not_parse_still_carries_ids(tmp_path, pr
     (previous[1] / "analysis.json").write_text(json.dumps(document))
 
     _, components, _ = _rerun(tmp_path, previous, "names")
+
+    assert {package: c.component_id for package, c in components.items()} == CARRIED
+
+
+def test_a_rerun_that_drops_the_static_cache_still_carries_ids(tmp_path, previous):
+    """Why: the engine-change recovery drops the static cache, and it is the rerun that most needs the old ids."""
+    repo, previous_out = previous
+    (tmp_path / "rerun").mkdir()
+    for path in previous_out.iterdir():
+        if path.is_file():
+            (tmp_path / "rerun" / path.name).write_bytes(path.read_bytes())
+    components, _ = _run(repo, tmp_path / "rerun", V2, RecordingScopeAgent(repo, OLD_NAMES), "names", force=True)
 
     assert {package: c.component_id for package, c in components.items()} == CARRIED
 

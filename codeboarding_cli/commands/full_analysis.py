@@ -111,6 +111,7 @@ def _run_local(args: argparse.Namespace) -> None:
             depth_cap=args.depth_cap,
             monitoring_enabled=should_monitor,
             force_full=args.force,
+            carry="none" if args.force else "names",
             source_sha=get_current_commit(src.repo_path),
         )
 

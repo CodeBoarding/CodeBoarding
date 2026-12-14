@@ -594,7 +594,7 @@ class DiagramGenerator:
         self.log_path = log_path
         self.monitoring_enabled = monitoring_enabled
         self.force_full_analysis = False  # Set to True to skip incremental updates
-        self.carry: CarryMode = "names"  # a forced run carries nothing
+        self.carry: CarryMode = "names"  # "none" for a run told to start from nothing (the CLI's --force)
         # What a full run shows the model of the analysis it replaces, and what it reports it carried.
         self._previous: Previous | None = None
         self.carry_used: CarryMode | None = None
@@ -705,7 +705,9 @@ class DiagramGenerator:
             if not static_analysis.present_languages():
                 scanned = ProjectScanner(self.repo_location).scan()
                 raise StaticAnalysisFatalError(_empty_analysis_message(self.repo_name, scanned))
-            carry: CarryMode = "none" if self.force_full_analysis else self.carry
+            # Why not tied to force_full_analysis: that drops the static cache, as the engine-change recovery must,
+            # and the recovery is the rerun that most needs the previous ids and names.
+            carry = self.carry
             previous_scopes, previous_spec = self._previous_analysis() if carry != "none" else ({}, None)
             service = ClusteringService(self.repo_location)
             self.clustering_hierarchy = service.build_full_hierarchy(
