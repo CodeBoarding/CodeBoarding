@@ -83,8 +83,9 @@ _LEGACY_CACHE_SUBDIR = "cache"
 #      its reverse links without the base's file; caches written before it may name a stale child.
 # v20: a C# call on the running object reaches only the overrides at or below its own class; a ``new``
 #      member is no override; overrides below a generic base are found.
+# v21: symbol spans exclude a following line when the LSP range ends at column zero.
 # Older pickles are treated as cache misses and re-run.
-_TAG_VERSION = "v20"
+_TAG_VERSION = "v21"
 
 
 class StaticAnalysisCache:
