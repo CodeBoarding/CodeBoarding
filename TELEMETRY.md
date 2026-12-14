@@ -153,6 +153,7 @@ Property meanings:
   to these members go unseen. They are recorded where the file index and
   incremental diffs already hash, so no file is read twice. A member hashed in
   several scopes counts once, and counts as unhashed if any attempt failed.
+  Each run keeps its own tally, even when runs overlap in one process.
   Members that are never hashed, such as data nodes or a run that builds no
   index, are not counted. The language comes from the file suffix. Up to 5
   samples give `node_kind`, `lines_past_eof` and `file_ends_with_newline`; no

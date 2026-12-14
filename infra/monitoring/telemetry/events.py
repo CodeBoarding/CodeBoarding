@@ -41,13 +41,21 @@ logger = logging.getLogger(__name__)
 _current_run_id: ContextVar[str | None] = ContextVar("telemetry_run_id", default=None)
 
 
-# Member hash attempts of the outermost tracked run, by language. Module-level, not a ContextVar,
-# because components are hashed on pool threads that do not inherit the run's context.
 _MAX_UNHASHED_SAMPLES = 5
-_member_hashes_lock = threading.Lock()
-_member_hash_runs = 0
-_hashed_members: dict[str, set[tuple[str, str]]] = {}
-_unhashed_members: dict[str, dict[tuple[str, str], dict]] = {}
+
+
+class _MemberHashTally:
+    """Member hash attempts of one outermost tracked run, by language. Shared with its worker threads."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.hashed: dict[str, set[tuple[str, str]]] = {}
+        self.unhashed: dict[str, dict[tuple[str, str], dict]] = {}
+
+
+# Why a ContextVar: overlapping runs in one process must not mix their members. Pool threads
+# that hash members must run in the submitting run's context (``contextvars.copy_context``).
+_member_hash_tally: ContextVar[_MemberHashTally | None] = ContextVar("member_hash_tally", default=None)
 
 
 def _app_version() -> str:
@@ -112,12 +120,13 @@ def record_member_hash(
     A member hashed repeatedly (once per scope, or again after a span refresh) counts once,
     and counts as unhashed when any attempt returned ''. Outside a tracked run this records nothing.
     """
-    with _member_hashes_lock:
-        if not _member_hash_runs:
-            return digest
-        member = (file_path, qualified_name)
-        _hashed_members.setdefault(language, set()).add(member)
-        unhashed = _unhashed_members.setdefault(language, {})
+    tally = _member_hash_tally.get()
+    if tally is None:
+        return digest
+    member = (file_path, qualified_name)
+    with tally.lock:
+        tally.hashed.setdefault(language, set()).add(member)
+        unhashed = tally.unhashed.setdefault(language, {})
         if not digest and member not in unhashed:
             unhashed[member] = {
                 "node_kind": node_kind,
@@ -232,7 +241,9 @@ def track_analysis(func):
             ),
         )
 
-        _begin_member_hash_run()
+        # Only the outermost tracked run owns a tally; nested ones (process_component) add to it.
+        tally = _MemberHashTally() if _member_hash_tally.get() is None else None
+        tally_token = _member_hash_tally.set(tally) if tally is not None else None
         before = _token_usage()
         started = time.monotonic()
         # Expose run_id to nested emitters (e.g. the scanner) for this run only.
@@ -248,7 +259,9 @@ def track_analysis(func):
             raise
         finally:
             _current_run_id.reset(run_id_token)
-            _end_member_hash_run(command, run_id)
+            if tally is not None and tally_token is not None:
+                _member_hash_tally.reset(tally_token)
+                _emit_member_hash_results(tally, command, run_id)
             after = _token_usage()
             telemetry.capture(
                 "analysis_completed",
@@ -294,28 +307,13 @@ def capture_error(command: str, exc: BaseException, *, extra: dict | None = None
     telemetry.flush()
 
 
-def _begin_member_hash_run() -> None:
-    global _member_hash_runs
-    with _member_hashes_lock:
-        if not _member_hash_runs:
-            _hashed_members.clear()
-            _unhashed_members.clear()
-        _member_hash_runs += 1
-
-
-def _end_member_hash_run(command: str, run_id: str | None) -> None:
+def _emit_member_hash_results(tally: _MemberHashTally, command: str, run_id: str | None) -> None:
     """Emit one ``member_hash_result`` per language once the outermost tracked run ends."""
-    global _member_hash_runs
-    with _member_hashes_lock:
-        _member_hash_runs -= 1
-        if _member_hash_runs:
-            return
+    with tally.lock:
         results = [
-            (language, len(members), list(_unhashed_members.get(language, {}).values()))
-            for language, members in sorted(_hashed_members.items())
+            (language, len(members), list(tally.unhashed.get(language, {}).values()))
+            for language, members in sorted(tally.hashed.items())
         ]
-        _hashed_members.clear()
-        _unhashed_members.clear()
     for language, hashed, unhashed in results:
         if unhashed:
             logger.warning(

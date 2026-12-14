@@ -1,3 +1,6 @@
+import contextvars
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -349,6 +352,41 @@ def test_member_hash_result_counts_failed_hash_attempts_once_per_member(captured
     assert ("members have no source hash" in caplog.text) == bool(overrun)
     assert "Ordering" not in str(results) and "helper" not in str(results)
     assert props_for(captured, "analysis_completed")["status"] == "success"
+
+
+def test_overlapping_runs_report_only_their_own_member_hashes(captured, tmp_path, monkeypatch):
+    monkeypatch.delenv("CODEBOARDING_RUN_ID", raising=False)
+    both_running = threading.Barrier(2)
+
+    @track_analysis
+    def generate_analysis(repo: Path, overrun: int, run_id: str):
+        repo.mkdir()
+        both_running.wait(timeout=5)
+        # Members are hashed on a pool thread, as component expansion does.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(contextvars.copy_context().run, _index_members, repo, overrun).result()
+        both_running.wait(timeout=5)
+
+    runs = [
+        threading.Thread(target=generate_analysis, args=(tmp_path / name, overrun), kwargs={"run_id": name})
+        for name, overrun in (("broken", 1), ("healthy", 0))
+    ]
+    for run in runs:
+        run.start()
+    for run in runs:
+        run.join()
+
+    results = {
+        (props["run_id"], props["language"]): (props["hashed_member_count"], props["unhashed_member_count"])
+        for event, props in captured.events
+        if event == "member_hash_result"
+    }
+    assert results == {
+        ("broken", "csharp"): (2, 1),
+        ("broken", "python"): (1, 1),
+        ("healthy", "csharp"): (2, 0),
+        ("healthy", "python"): (1, 0),
+    }
 
 
 def test_member_hash_telemetry_adds_no_file_read_or_hash(captured, tmp_path, monkeypatch):

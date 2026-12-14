@@ -1,3 +1,4 @@
+import contextvars
 import json
 import logging
 import os
@@ -1300,7 +1301,8 @@ class DiagramGenerator:
             future_to_task: dict[Future, tuple[Component, int]] = {}
 
             def submit_component(comp: Component, lvl: int):
-                future = executor.submit(self._process_component, comp)
+                # Why the copied context: telemetry tallies this run's member hashes through a ContextVar.
+                future = executor.submit(contextvars.copy_context().run, self._process_component, comp)
                 future_to_task[future] = (comp, lvl)
                 stats["submitted"] += 1
                 logger.debug("Submitted component='%s' at level=%d", comp.name, lvl)
