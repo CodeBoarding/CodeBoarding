@@ -17,7 +17,6 @@ from agents.content_hash import compute_source_tree_hash
 from agents.agent_responses import AnalysisInsights
 from agents.scope_ids import ROOT_SCOPE_ID
 from diagram_analysis import DiagramGenerator
-from diagram_analysis.diagram_generator import CarryMode
 from diagram_analysis.analysis_json import require_format_version
 from diagram_analysis.exceptions import UnreadableAnalysisError
 from diagram_analysis.io_utils import (
@@ -35,6 +34,7 @@ from codeboarding_workflows.fingerprint_diff import (
     detect_changes_from_fingerprint,
 )
 from infra.monitoring.telemetry.events import track_analysis
+from infra.monitoring.telemetry.schemas import Carry
 from static_analyzer.analysis_cache import StaticAnalysisCache
 
 logger = logging.getLogger(__name__)
@@ -56,6 +56,9 @@ def build_generator(
     monitoring_enabled: bool = False,
     static_analyzer=None,
     changes=None,
+    force_full: bool = False,
+    carry: Carry | None = Carry.NAMES,
+    source_sha: str | None = None,
 ) -> DiagramGenerator:
     return DiagramGenerator(
         repo_location=run_paths.repo_path,
@@ -68,6 +71,9 @@ def build_generator(
         monitoring_enabled=monitoring_enabled,
         static_analyzer=static_analyzer,
         changes=changes,
+        force_full_analysis=force_full,
+        carry=carry,
+        source_sha=source_sha,
     )
 
 
@@ -79,7 +85,7 @@ def run_full(
     force_full: bool = False,
     static_analyzer=None,
     source_sha: str | None = None,
-    carry: CarryMode = "names",
+    carry: Carry | None = Carry.NAMES,
 ) -> Path:
     """Full analysis scope — rebuild the whole diagram from scratch."""
     logger.info(f"Running FULL analysis workflow for repo '{run_paths.project_name}'.")
@@ -89,10 +95,10 @@ def run_full(
         depth_cap=depth_cap,
         monitoring_enabled=monitoring_enabled,
         static_analyzer=static_analyzer,
+        force_full=force_full,
+        carry=carry,
+        source_sha=source_sha,
     )
-    generator.force_full_analysis = force_full
-    generator.carry = carry
-    generator.source_sha = source_sha
     # Progress saves land mid-run, so a failed run must not leave its partial analysis.json behind.
     before = snapshot_analysis(run_paths.output_dir)
     try:
@@ -154,8 +160,9 @@ def run_partial(
         logger.error(f"Component with ID '{component_id}' not found in analysis")
         return
 
-    generator = build_generator(run_paths, run_context, depth_cap=depth_cap, changes=ChangeSet(files=[]))
-    generator.source_sha = current_source_hash
+    generator = build_generator(
+        run_paths, run_context, depth_cap=depth_cap, changes=ChangeSet(files=[]), source_sha=current_source_hash
+    )
     # A component at the persisted cap needs one additional level prepared for expansion.
     generator.prepare_analysis(
         hierarchy_depth=depth_cap + 1,

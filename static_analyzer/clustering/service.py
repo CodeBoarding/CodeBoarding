@@ -55,16 +55,16 @@ half, neither side can continue two components of the other."""
 
 
 def file_overlap(live: Collection[tuple[str, str]], previous: Collection[tuple[str, str]]) -> float:
-    """Jaccard over files, each weighing the most members it holds on either side.
+    """Weighted Jaccard over files: the members both sides hold in a file over the most either holds.
 
     Why files: a file is the clustering unit, and an engine release may respell the qualified names in it.
+    Why the fewer members count as shared: members added to a file only grow the union, so a component that
+    gained code continues the old one no more than it did before.
     """
     live_counts = Counter(path for path, _ in live)
     previous_counts = Counter(path for path, _ in previous)
-    weights = live_counts | previous_counts
-    union = sum(weights.values())
-    shared = sum(weights[path] for path in live_counts.keys() & previous_counts.keys())
-    return shared / union if union else 0.0
+    union = sum((live_counts | previous_counts).values())
+    return sum((live_counts & previous_counts).values()) / union if union else 0.0
 
 
 def file_leaf_clusters(graph: CallGraph) -> ClusterResult:

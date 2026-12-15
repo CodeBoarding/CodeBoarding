@@ -16,6 +16,7 @@ from infra.constants import CLI_ROOT_DOCUMENT_NAME
 from diagram_analysis import DEFAULT_DEPTH_CAP, RunContext, RunPaths
 from infra.monitoring import monitor_execution
 from infra.monitoring.paths import get_monitoring_run_dir
+from infra.monitoring.telemetry.schemas import Carry
 from output_generators.rendering import render_docs
 from infra.repo_utils import get_branch, store_token
 from infra.repo_utils.git_ops import get_current_commit
@@ -111,7 +112,7 @@ def _run_local(args: argparse.Namespace) -> None:
             depth_cap=args.depth_cap,
             monitoring_enabled=should_monitor,
             force_full=args.force,
-            carry="none" if args.force else "names",
+            carry=None if args.force else Carry.NAMES,
             source_sha=get_current_commit(src.repo_path),
         )
 

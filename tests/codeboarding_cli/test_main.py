@@ -14,6 +14,7 @@ from diagram_analysis.exceptions import ScopeSemanticsError
 from diagram_analysis.run_context import RunContext, RunPaths
 from infra.repo_utils.change_detector import ChangeSet
 from infra.analysis_format import ANALYSIS_FORMAT_VERSION
+from infra.monitoring.telemetry.schemas import Carry
 
 
 class TestOnboardingMaterialsExist(unittest.TestCase):
@@ -70,6 +71,9 @@ class TestGenerateAnalysis(unittest.TestCase):
                 monitoring_enabled=False,
                 static_analyzer=None,
                 changes=None,
+                force_full_analysis=False,
+                carry=Carry.NAMES,
+                source_sha=None,
             )
             mock_generator.generate_analysis.assert_called_once()
 
