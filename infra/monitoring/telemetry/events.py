@@ -175,8 +175,8 @@ def track_lsp_result(
     telemetry.capture("lsp_analysis_result", event.model_dump(exclude_none=True))
 
 
-def track_unhashed_members(counts: dict[str, int]) -> None:
-    """Emit one ``member_hash_result`` per language of a file index build.
+def track_unhashed_members(counts: dict[str, int], run_id: str) -> None:
+    """Emit one ``member_hash_result`` per language in the saved analysis.
 
     Why: the viewer reads an empty member hash as unchanged, so edits to that member go unseen.
     """
@@ -185,7 +185,7 @@ def track_unhashed_members(counts: dict[str, int]) -> None:
             logger.warning("%d %s members have no source hash; edits to them read as unchanged", count, language)
         event = MemberHashResult(
             version=_app_version(),
-            run_id=_resolve_run_id(),
+            run_id=_resolve_run_id() or run_id,
             language=language,
             unhashed_member_count=count,
             quality_status="warning" if count else "ok",

@@ -4,6 +4,8 @@ Event models are dumped with ``model_dump(exclude_none=True)`` at the call site
 so optional fields are simply absent rather than arriving as ``null``.
 """
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -50,7 +52,7 @@ class MemberHashResult(BaseModel):
     version: str
     language: str
     unhashed_member_count: int
-    quality_status: str
+    quality_status: Literal["ok", "warning"]
     run_id: str | None = None
 
 

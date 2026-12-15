@@ -14,11 +14,10 @@ from agents.content_hash import (
     read_source_lines,
 )
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
-from infra.monitoring.telemetry.events import track_unhashed_members
 from infra.repo_utils.ignore import RepoIgnoreManager
 from infra.repo_utils.path_utils import normalize_repo_path
 from static_analyzer.analysis_result import StaticAnalysisResults
-from static_analyzer.config import CALLABLE_TYPES, CLASS_TYPES, SOURCE_EXTENSION_TO_LANGUAGE
+from static_analyzer.config import CALLABLE_TYPES, CLASS_TYPES
 from static_analyzer.node import Node
 
 
@@ -77,14 +76,10 @@ def build_files_index(
     file_cache = source_cache if source_cache is not None else {}
     ignore_manager = RepoIgnoreManager(repo_dir)
     files: dict[str, FileEntry] = {}
-    # Members whose hash attempt came back empty, by language; a member listed in two components counts once.
-    unhashed: dict[str, set[str]] = {}
     for component in analysis.components:
         for file_methods in component.file_methods:
             if ignore_manager.should_ignore(Path(file_methods.file_path)):
                 continue
-            language = SOURCE_EXTENSION_TO_LANGUAGE.get(Path(file_methods.file_path).suffix.lower())
-            language_unhashed = unhashed.setdefault(language.value if language is not None else "unknown", set())
             entry = files.setdefault(file_methods.file_path, FileEntry())
             source_lines = read_source_lines(repo_dir, file_methods.file_path, file_cache)
             indexed_methods: list[MethodEntry] = []
@@ -95,8 +90,6 @@ def build_files_index(
                     method.start_line,
                     method.end_line,
                 )
-                if not indexed_method.content_hash:
-                    language_unhashed.add(f"{file_methods.file_path}:{method.qualified_name}")
                 indexed_methods.append(indexed_method)
 
             entry.merge_from(
@@ -112,7 +105,6 @@ def build_files_index(
         source_lines = read_source_lines(repo_dir, file_path, file_cache)
         spans = [MethodSpan(method.start_line, method.end_line) for method in entry.methods]
         entry.module_hash = hash_file_residual(source_lines, spans)
-    track_unhashed_members({language: len(members) for language, members in unhashed.items()})
     return files
 
 

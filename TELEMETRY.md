@@ -66,7 +66,7 @@ never personal data.
 | `repo_scanned` | The repository is scanned (once per repo) | `version`, `run_id`, `repo`, `total_loc`, `language_count`, `languages`, `stack` |
 | `$exception` | Any unhandled exception, via PostHog's built-in error tracking | `command`, `version`, `run_id` (plus the exception type, message, and stack trace captured automatically by the SDK) |
 | `lsp_analysis_result` | Static analysis finishes for one language | `version`, `run_id`, `repo`, `language`, `loc`, `status`, `duration_ms`, `source_file_count`, `node_count`, `edge_count`, `reference_count`, `diagnostic_file_count`, `diagnostic_count`, `parsed_file_count`, `parse_error_file_count`, `parse_error_node_count`, `parse_error_samples`, `quality_status`, `zero_nodes_with_loc`, `zero_edges_with_loc` |
-| `member_hash_result` | A file index is built, once per language it indexes | `version`, `run_id`, `language`, `unhashed_member_count`, `quality_status` |
+| `member_hash_result` | Once per language in the final saved analysis | `version`, `run_id`, `language`, `unhashed_member_count`, `quality_status` |
 | `mcp_request_received` | An MCP client calls the server | `method`, `is_notification`, `has_workspace` |
 | `mcp_tool_called` | An MCP tool runs | `method`, `is_notification`, `has_workspace` |
 
@@ -146,13 +146,11 @@ Property meanings:
   Samples contain no source excerpts, symbol names, repository identities or
   file paths. Use these traces to identify recurring syntax failures; exact reproduction still requires the
   corresponding source or a user-provided minimal example.
-- `unhashed_member_count` — on `member_hash_result`: members of one file index
-  whose source hash came back empty, usually because the span runs past the end
+- `unhashed_member_count` — on `member_hash_result`: members in the saved index
+  whose source hash is empty, usually because the span runs past the end
   of the file. The viewer reads an empty hash as unchanged, so edits to these
-  members go unseen. Counted where the index already hashes, so nothing is read
-  or hashed again. A member listed by two components counts once; members the
-  index never hashes, such as those in ignored files, do not count. Each scope
-  builds its own index, so a nested scope repeats members of its parent. The
+  members go unseen. A member repeated across scopes counts once, and only if
+  no copy has a hash. Counting requires no extra source reads or hashing. The
   language comes from the file suffix. A nonzero count sets `quality_status` to
   `warning`; the analysis still succeeds.
 - `method`, `is_notification`, `has_workspace` — which MCP call was made, and

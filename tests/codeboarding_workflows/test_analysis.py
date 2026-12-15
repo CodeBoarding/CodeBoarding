@@ -261,6 +261,7 @@ def saving_generator(**kwargs) -> DiagramGenerator:
     generator.output_dir = kwargs["output_dir"]
     generator.repo_location = Path(kwargs["repo_location"])
     generator.repo_name = kwargs["repo_name"]
+    generator.run_id = kwargs["run_id"]
     generator.depth_cap = kwargs["depth_cap"]
     generator.static_analysis = None
     generator.clustering_hierarchy = None
