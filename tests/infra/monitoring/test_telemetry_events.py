@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -5,7 +6,8 @@ import pytest
 
 import infra.monitoring.telemetry.events as events
 import infra.monitoring.telemetry.service as service
-from infra.monitoring.telemetry.events import capture_error, track_analysis, track_lsp_result
+from agents.file_index_models import MethodEntry
+from infra.monitoring.telemetry.events import capture_error, track_analysis, track_lsp_result, track_unhashed_members
 from infra.monitoring.telemetry.service import ProductTelemetry
 
 
@@ -306,3 +308,20 @@ def test_track_analysis_env_run_id_overrides_self(captured, monkeypatch):
 
     assert props_for(captured, "analysis_started")["run_id"] == "vscode-run"
     assert props_for(captured, "analysis_completed")["run_id"] == "vscode-run"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_member_hash_samples_skip_unreadable_special_sources(captured, monkeypatch, tmp_path):
+    monkeypatch.setattr(type(events.telemetry), "enabled", True)
+    (tmp_path / "loop.py").symlink_to(tmp_path / "loop.py")
+    os.mkfifo(tmp_path / "pipe.py")
+    (tmp_path / "ok.py").write_text("x = 1\n")
+    member = MethodEntry(qualified_name="m", start_line=1, end_line=2, node_type="CLASS")
+
+    track_unhashed_members({"python": [("loop.py", member), ("pipe.py", member), ("ok.py", member)]}, tmp_path, "r1")
+
+    assert props_for(captured, "member_hash_result")["unhashed_member_samples"] == [
+        {"node_kind": "CLASS"},
+        {"node_kind": "CLASS"},
+        {"node_kind": "CLASS", "lines_past_eof": 1, "trailing_newline": True},
+    ]
