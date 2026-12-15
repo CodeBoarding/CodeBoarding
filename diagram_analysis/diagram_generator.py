@@ -1551,7 +1551,9 @@ class DiagramGenerator:
             depth_cap=self.depth_cap,
             tree_spec=self._tree_spec_dict(),
         ).resolve()
-        track_unhashed_members(_unhashed_member_counts((root_analysis, *sub_analyses.values())), self.run_id)
+        track_unhashed_members(
+            _unhashed_members((root_analysis, *sub_analyses.values())), Path(self.repo_location), self.run_id
+        )
         if persist_side_artifacts:
             self._write_file_coverage()
             self._persist_static_analysis_artifact()
@@ -1814,23 +1816,26 @@ def assert_scope_containment(
         raise ScopeContainmentError(violations)
 
 
-def _unhashed_member_counts(scopes: Iterable[AnalysisInsights]) -> dict[str, int]:
-    """Count missing hashes after the same per-file merge used by the JSON writer."""
+def _unhashed_members(scopes: Iterable[AnalysisInsights]) -> dict[str, list[tuple[str, MethodEntry]]]:
+    """Members without a hash after the same per-file merge used by the JSON writer, by language."""
     by_path: defaultdict[str, list[FileEntry]] = defaultdict(list)
     for scope in scopes:
         for path, entry in scope.files.items():
             if path or entry.methods:
                 by_path[path].append(entry)
 
-    counts: Counter[str] = Counter()
-    for path, entries in by_path.items():
+    members: defaultdict[str, list[tuple[str, MethodEntry]]] = defaultdict(list)
+    for path, entries in sorted(by_path.items()):
         language = SOURCE_EXTENSION_TO_LANGUAGE.get(Path(path).suffix.lower())
         key = language.value if language else "unknown"
-        missing = {m.qualified_name for entry in entries for m in entry.methods if not m.content_hash}
-        if missing:
-            missing.difference_update(m.qualified_name for entry in entries for m in entry.methods if m.content_hash)
-        counts[key] += len(missing)
-    return counts
+        hashed = {m.qualified_name for entry in entries for m in entry.methods if m.content_hash}
+        missing: dict[str, MethodEntry] = {}
+        for entry in entries:
+            for method in entry.methods:
+                if method.qualified_name not in hashed:
+                    missing.setdefault(method.qualified_name, method)
+        members[key].extend((path, method) for _, method in sorted(missing.items()))
+    return members
 
 
 def _collect_components_by_id(

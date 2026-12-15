@@ -39,6 +39,7 @@ from diagram_analysis.diagram_generator import (
 )
 from diagram_analysis.exceptions import ClusteringScopeUnavailableError, ScopeSemanticsError
 from diagram_analysis.io_utils import load_analysis_metadata, save_analysis
+from infra.monitoring.telemetry.service import telemetry
 from static_analyzer.analysis_cache import StaticAnalysisCache
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.config import Language, NodeType
@@ -2290,24 +2291,58 @@ class TestDiagramGenerator(unittest.TestCase):
         gen = self._finalize_gen()
         missing = MethodEntry(qualified_name="missing", start_line=1, end_line=3, node_type="FUNCTION")
         repaired = missing.model_copy(update={"qualified_name": "repaired"})
+        go_members = [
+            MethodEntry(qualified_name=f"m{i}", start_line=1, end_line=9, node_type="METHOD") for i in range(4)
+        ]
         root = AnalysisInsights(description="root", components=[], components_relations=[])
-        root.files = {"a.cs": FileEntry(methods=[missing]), "b.py": FileEntry(methods=[repaired])}
+        root.files = {
+            "a.cs": FileEntry(methods=[missing]),
+            "b.py": FileEntry(methods=[repaired]),
+            "gone.go": FileEntry(methods=go_members[:2]),
+            "z.go": FileEntry(methods=go_members[2:]),
+        }
         child = root.model_copy(deep=True)
         child.files["b.py"].methods[0].content_hash = "abc"
+        (self.repo_location / "a.cs").write_text("interface I\n{\n")
+        (self.repo_location / "z.go").write_text("package z")
 
-        with patch.dict(os.environ):
+        def member_hash_results():
+            results = [props for (event, props), _ in capture.call_args_list if event == "member_hash_result"]
+            capture.reset_mock()
+            return results
+
+        with patch.dict(os.environ), patch.object(type(telemetry), "enabled", True):
             os.environ.pop("CODEBOARDING_RUN_ID", None)
             gen._save_progress(root, {"1": child})
             capture.assert_not_called()
             path = gen.finalize_and_save(root, {"1": child}, persist_side_artifacts=False)
+            enabled = member_hash_results()
+        gen.finalize_and_save(root, {"1": child}, persist_side_artifacts=False)
+        disabled = member_hash_results()
 
         files = json.loads(path.read_text())["files"]
         self.assertEqual(files["b.py"]["methods"]["repaired"][3], "abc")
-        results = [props for (event, props), _ in capture.call_args_list if event == "member_hash_result"]
         self.assertEqual(
-            [(p["language"], p["unhashed_member_count"], p["quality_status"], p["run_id"]) for p in results],
-            [("csharp", 1, "warning", "test-run-id"), ("python", 0, "ok", "test-run-id")],
+            [(p["language"], p["unhashed_member_count"], p["quality_status"], p["run_id"]) for p in enabled],
+            [
+                ("csharp", 1, "warning", "test-run-id"),
+                ("go", 4, "warning", "test-run-id"),
+                ("python", 0, "ok", "test-run-id"),
+            ],
         )
+        self.assertEqual(
+            [p["unhashed_member_samples"] for p in enabled],
+            [
+                [{"node_kind": "FUNCTION", "lines_past_eof": 1, "trailing_newline": True}],
+                [
+                    {"node_kind": "METHOD"},
+                    {"node_kind": "METHOD"},
+                    {"node_kind": "METHOD", "lines_past_eof": 8, "trailing_newline": False},
+                ],
+                [],
+            ],
+        )
+        self.assertEqual([p["unhashed_member_samples"] for p in disabled], [[], [], []])
 
     @patch("diagram_analysis.diagram_generator.save_analysis")
     def test_finalize_and_save_persists_side_artifacts_by_default(self, mock_save):

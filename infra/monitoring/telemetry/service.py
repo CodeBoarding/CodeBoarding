@@ -97,6 +97,10 @@ class ProductTelemetry:
             self._client = None
 
     @property
+    def enabled(self) -> bool:
+        return self._client is not None
+
+    @property
     def user_id(self) -> str:
         if self._user_id is not None:
             return self._user_id
