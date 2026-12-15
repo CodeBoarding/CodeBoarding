@@ -1556,6 +1556,130 @@ class TestDispatchReadFromSource:
 
         assert self._overrides(tmp_path, source, symbols, "Base.M(string s)", other) == {"Part.M(string s)"}
 
+    def test_verbatim_and_unicode_parameter_names_do_not_hide_overrides(self, tmp_path: Path):
+        source = (
+            "class Base { public virtual void M(int @event, string 变量) { } }\n"
+            "class Derived : Base { public override void M(int value, string other) { } }\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("M(int @event, string 变量)", "Base.M(int @event, string 变量)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("M(int value, string other)", "Derived.M(int value, string other)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "Base.M(int @event, string 变量)") == {
+            "Derived.M(int value, string other)"
+        }
+
+    def test_nullable_reference_annotations_do_not_hide_overrides(self, tmp_path: Path):
+        source = (
+            "class Box { }\n"
+            "interface IItem { }\n"
+            "class Base<T> {\n"
+            "    public virtual void A(string? s, Box? box, IItem? itemRef, int?[]? nums, List<string?> items) { }\n"
+            "    public virtual void B(T? item) { }\n"
+            "}\n"
+            "class Derived : Base<string> {\n"
+            "    public override void A(string s, Box box, IItem itemRef, int?[] nums, List<string> items) { }\n"
+            "    public override void B(string item) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("Box", "Box", NodeType.CLASS),
+            ("IItem", "IItem", NodeType.CLASS),
+            ("Base<T>", "Base<T>", NodeType.CLASS),
+            (
+                "A(string? s, Box? box, IItem? itemRef, int?[]? nums, List<string?> items)",
+                "Base<T>.A(string? s, Box? box, IItem? itemRef, int?[]? nums, List<string?> items)",
+                NodeType.METHOD,
+            ),
+            ("B(T? item)", "Base<T>.B(T? item)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            (
+                "A(string s, Box box, IItem itemRef, int?[] nums, List<string> items)",
+                "Derived.A(string s, Box box, IItem itemRef, int?[] nums, List<string> items)",
+                NodeType.METHOD,
+            ),
+            ("B(string item)", "Derived.B(string item)", NodeType.METHOD),
+        ]
+
+        ctx, adapter = _make_ctx()
+        src = tmp_path / "RefNullability.cs"
+        src.write_text(source)
+        registered = []
+        for s, pos in _declared_at(source, symbols):
+            name, qname, kind = s
+            actual_kind = NodeType.INTERFACE if qname == "IItem" else kind
+            registered.append(_sym(name, qname, actual_kind, str(src), *pos))
+        _register(ctx, src, registered)
+        dispatch = _build_dispatch_index(adapter, ctx, [src])
+        st = ctx.symbol_table
+        assert {
+            sym.qualified_name
+            for sym in _override_targets(
+                st.symbols["Base<T>.A(string? s, Box? box, IItem? itemRef, int?[]? nums, List<string?> items)"],
+                st,
+                dispatch,
+            )
+        } == {"Derived.A(string s, Box box, IItem itemRef, int?[] nums, List<string> items)"}
+        assert {sym.qualified_name for sym in _override_targets(st.symbols["Base<T>.B(T? item)"], st, dispatch)} == {
+            "Derived.B(string item)"
+        }
+
+    def test_nullable_value_types_and_type_parameters_stay_distinct(self, tmp_path: Path):
+        source = (
+            "struct Flag { }\n"
+            "enum Kind { None }\n"
+            "class Base {\n"
+            "    public virtual void V1(int? x) { }\n"
+            "    public virtual void V2(Flag? f, Kind? k, (int A, int B)? t, Nullable<int> n) { }\n"
+            "    public virtual void G<U>(U? u) { }\n"
+            "}\n"
+            "class Derived : Base {\n"
+            "    public override void V1(int x) { }\n"
+            "    public override void V2(Flag f, Kind k, (int A, int B) t, int n) { }\n"
+            "    public override void G<V>(V u) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("Base", "Base", NodeType.CLASS),
+            ("V1(int? x)", "Base.V1(int? x)", NodeType.METHOD),
+            (
+                "V2(Flag? f, Kind? k, (int A, int B)? t, Nullable<int> n)",
+                "Base.V2(Flag? f, Kind? k, (int A, int B)? t, Nullable<int> n)",
+                NodeType.METHOD,
+            ),
+            ("G<U>(U? u)", "Base.G<U>(U? u)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("V1(int x)", "Derived.V1(int x)", NodeType.METHOD),
+            (
+                "V2(Flag f, Kind k, (int A, int B) t, int n)",
+                "Derived.V2(Flag f, Kind k, (int A, int B) t, int n)",
+                NodeType.METHOD,
+            ),
+            ("G<V>(V u)", "Derived.G<V>(V u)", NodeType.METHOD),
+        ]
+
+        ctx, adapter = _make_ctx()
+        src = tmp_path / "ValueNullability.cs"
+        src.write_text(source)
+        registered = [
+            _sym("Flag", "Flag", NodeType.STRUCT, str(src), 0, 7),
+            _sym("Kind", "Kind", NodeType.ENUM, str(src), 1, 5),
+            *[_sym(*s, str(src), *pos) for s, pos in _declared_at(source, symbols)],
+        ]
+        _register(ctx, src, registered)
+        dispatch = _build_dispatch_index(adapter, ctx, [src])
+        st = ctx.symbol_table
+
+        assert _override_targets(st.symbols["Base.V1(int? x)"], st, dispatch) == []
+        assert (
+            _override_targets(st.symbols["Base.V2(Flag? f, Kind? k, (int A, int B)? t, Nullable<int> n)"], st, dispatch)
+            == []
+        )
+        assert _override_targets(st.symbols["Base.G<U>(U? u)"], st, dispatch) == []
+
     def _overrides(
         self,
         tmp_path: Path,

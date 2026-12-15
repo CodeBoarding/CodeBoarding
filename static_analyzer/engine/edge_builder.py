@@ -848,16 +848,160 @@ def _overriding_member(
 ) -> SymbolInfo | None:
     """*sub*'s member that overrides the member *signature* names, past the same name under another signature."""
     prefix = f"{sub.qualified_name}."
-    base_types = _canonical_types(signature.parameter_types, signature.type_parameters, substitutions)
+    base_types = [
+        _canonical_parameter_type(parameter_type, dispatch, st)
+        for parameter_type in _canonical_types(signature.parameter_types, signature.type_parameters, substitutions)
+    ]
     for candidate in dispatch.members(sub, st, signature.name):
         written = _member_signature(candidate.qualified_name[len(prefix) :])
         if written.type_parameter_count != signature.type_parameter_count:
             continue
         if written.parameter_count != signature.parameter_count:
             continue
-        if _canonical_types(written.parameter_types, written.type_parameters, {}) == base_types:
+        candidate_types = [
+            _canonical_parameter_type(parameter_type, dispatch, st)
+            for parameter_type in _canonical_types(written.parameter_types, written.type_parameters, {})
+        ]
+        if candidate_types == base_types:
             return candidate
     return None
+
+
+_BUILTIN_VALUE_TYPES = frozenset(
+    {
+        "bool",
+        "byte",
+        "sbyte",
+        "char",
+        "decimal",
+        "double",
+        "float",
+        "int",
+        "uint",
+        "nint",
+        "nuint",
+        "long",
+        "ulong",
+        "short",
+        "ushort",
+        "System.Boolean",
+        "System.Byte",
+        "System.SByte",
+        "System.Char",
+        "System.Decimal",
+        "System.Double",
+        "System.Single",
+        "System.Int32",
+        "System.UInt32",
+        "System.IntPtr",
+        "System.UIntPtr",
+        "System.Int64",
+        "System.UInt64",
+        "System.Int16",
+        "System.UInt16",
+        "Nullable",
+        "System.Nullable",
+    }
+)
+_BUILTIN_REFERENCE_TYPES = frozenset({"string", "object", "dynamic", "System.String", "System.Object"})
+
+
+def _canonical_parameter_type(parameter_type: str, dispatch: DispatchIndex, st: SymbolTable) -> str:
+    """Strip reference nullability from a canonical parameter type while keeping passing mode."""
+    head, sep, rest = parameter_type.partition(" ")
+    if head in _PASSING_MODES and sep:
+        return f"{head} {_strip_reference_nullability(rest, dispatch, st)}"
+    return _strip_reference_nullability(parameter_type, dispatch, st)
+
+
+def _strip_reference_nullability(type_expr: str, dispatch: DispatchIndex, st: SymbolTable) -> str:
+    """Drop trailing reference `?` annotations on known reference types and arrays, recursively."""
+    nullable = type_expr.endswith("?")
+    core = type_expr.rstrip("?") if nullable else type_expr
+    if core.endswith("]") and "[" in core:
+        bracket = _matching_open(core, len(core) - 1, "[", "]")
+        if bracket is not None:
+            inner = _strip_reference_nullability(core[:bracket], dispatch, st)
+            suffix = core[bracket:]
+            # Any C# array is a reference type, so outer `?` is a nullable annotation, not Nullable<T>.
+            return f"{inner}{suffix}"
+    if core.startswith("(") and core.endswith(")"):
+        elements = _split_top_level(core[1:-1])
+        rebuilt = ",".join(_strip_tuple_element_nullability(item, dispatch, st) for item in elements)
+        return f"({rebuilt}){'?' if nullable else ''}"
+    args_start = _trailing_angle_open(core)
+    if args_start is not None:
+        head = core[:args_start]
+        args = _split_top_level(core[args_start + 1 : -1])
+        rebuilt_args = ",".join(_strip_reference_nullability(arg, dispatch, st) for arg in args)
+        rebuilt = f"{head}<{rebuilt_args}>"
+        keep_q = nullable and not _is_known_reference_type(head, len(args), dispatch, st)
+        return f"{rebuilt}{'?' if keep_q else ''}"
+    keep_q = nullable and not _is_known_reference_type(core, 0, dispatch, st)
+    return f"{core}{'?' if keep_q else ''}"
+
+
+def _strip_tuple_element_nullability(element: str, dispatch: DispatchIndex, st: SymbolTable) -> str:
+    """Normalize the type part of a tuple element while keeping an optional trailing element name."""
+    parts = element.rsplit(" ", 1)
+    if len(parts) == 2 and re.fullmatch(r"@?[^\W\d]\w*", parts[1]):
+        return f"{_strip_reference_nullability(parts[0], dispatch, st)} {parts[1]}"
+    return _strip_reference_nullability(element, dispatch, st)
+
+
+def _matching_open(text: str, close_index: int, open_char: str, close_char: str) -> int | None:
+    """Return index of bracket matching *close_index*, or None if unbalanced."""
+    depth = 0
+    for idx in range(close_index, -1, -1):
+        char = text[idx]
+        depth += char == close_char
+        depth -= char == open_char
+        if depth == 0:
+            return idx
+    return None
+
+
+def _trailing_angle_open(text: str) -> int | None:
+    """Return index of trailing `<...>` argument list opener if *text* ends with `>`."""
+    if not text.endswith(">"):
+        return None
+    return _matching_open(text, len(text) - 1, "<", ">")
+
+
+def _split_top_level(text: str) -> list[str]:
+    """Split comma-separated arguments respecting nested brackets."""
+    if not text:
+        return []
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for idx, char in enumerate(text):
+        depth += char in "(<["
+        depth -= char in ")>]"
+        if char == "," and depth == 0:
+            parts.append(text[start:idx])
+            start = idx + 1
+    parts.append(text[start:])
+    return parts
+
+
+def _is_known_reference_type(name: str, arity: int, dispatch: DispatchIndex, st: SymbolTable) -> bool:
+    """Return True only when *name* positively identifies a C# reference type."""
+    bare = name.removeprefix("global::")
+    if bare in _BUILTIN_VALUE_TYPES:
+        return False
+    if arity == 0 and bare in _BUILTIN_REFERENCE_TYPES:
+        return True
+    if arity == 0 and bare in st.symbols:
+        return st.symbols[bare].kind in (NodeType.CLASS, NodeType.INTERFACE)
+    simple = bare.rsplit(".", 1)[-1]
+    key = dispatch_type_name(simple, arity)
+    if key in dispatch.ambiguous:
+        return False
+    sym = dispatch.types.get(key)
+    if sym is None and arity == 0:
+        sym = dispatch.types.get(simple)
+    return sym is not None and sym.kind in (NodeType.CLASS, NodeType.INTERFACE)
 
 
 def _canonical_types(
@@ -1053,10 +1197,10 @@ def _parameter_type(parameter: str) -> str:
             written = rest.strip()
             continue
         break
-    # The name is the last plain identifier; everything before it is the type, spaces included,
+    # The name is the last identifier; everything before it is the type, spaces included,
     # because a function-pointer or tuple type spells legal internal ones.
     segments = written.split()
-    if len(segments) > 1 and re.fullmatch(r"[A-Za-z_]\w*", segments[-1]):
+    if len(segments) > 1 and re.fullmatch(r"@?[^\W\d]\w*", segments[-1]):
         written = written[: written.rfind(segments[-1])].rstrip()
     declared = _normalized_type(written)
     return f"{mode} {declared}" if mode else declared
