@@ -1,17 +1,17 @@
 {
   "repository_name": ".codeboarding-target",
-  "timestamp": "2026-12-09T12:32:20.000744+00:00",
-  "overall_score": 0.9873949579831933,
+  "timestamp": "2026-12-15T01:20:01.420689+00:00",
+  "overall_score": 0.987410071942446,
   "check_summaries": [
     {
       "check_name": "function_size",
       "description": "Checks that functions/methods do not exceed line count thresholds",
       "languages": [],
       "check_type": "standard",
-      "total_entities_checked": 1646,
+      "total_entities_checked": 1648,
       "findings_count": 1,
       "warning_count": 1,
-      "score": 0.9993924665856622,
+      "score": 0.9993932038834952,
       "finding_groups": [
         {
           "severity": "warning",
@@ -38,12 +38,12 @@
         "codeboarding_cli.commands -> codeboarding_cli -> codeboarding_cli.commands",
         "health -> health.checks -> health",
         "agents -> agents.llm_renderers -> agents",
+        "static_analyzer.engine.adapters -> static_analyzer -> static_analyzer.engine.adapters",
+        "static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer -> static_analyzer.engine.adapters",
+        "static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer.cfg -> static_analyzer -> static_analyzer.engine.adapters",
         "static_analyzer.cfg -> static_analyzer -> static_analyzer.cfg",
         "static_analyzer.cfg -> static_analyzer -> static_analyzer.engine -> static_analyzer.cfg",
-        "static_analyzer.cfg -> static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer.cfg",
-        "static_analyzer -> static_analyzer.engine -> static_analyzer",
-        "static_analyzer -> static_analyzer.engine.adapters -> static_analyzer",
-        "static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer",
+        "static_analyzer.engine -> static_analyzer -> static_analyzer.engine",
         "infra.tool_registry -> infra -> infra.tool_registry"
       ],
       "packages_checked": 25,
@@ -104,6 +104,13 @@
               "file_path": "codeboarding_workflows/analysis.py",
               "line_start": 36,
               "line_end": 36,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_exc_type\" is not accessed",
+              "file_path": "static_analyzer/__init__.py",
+              "line_start": 330,
+              "line_end": 330,
               "metric_value": 0.0
             },
             {
@@ -188,13 +195,6 @@
               "file_path": "diagram_analysis/diagram_generator.py",
               "line_start": 1460,
               "line_end": 1460,
-              "metric_value": 0.0
-            },
-            {
-              "entity_name": "[unused_variable] \"_exc_type\" is not accessed",
-              "file_path": "static_analyzer/__init__.py",
-              "line_start": 330,
-              "line_end": 330,
               "metric_value": 0.0
             }
           ]

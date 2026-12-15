@@ -265,10 +265,11 @@ class TestFromAnotherEngine(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
-    def test_a_pkl_tagged_by_another_version_is_from_another_engine(self):
+    def test_rejects_v20_graphs_with_exclusive_ends_stored_as_inclusive_lines(self):
         self.cache.save(StaticAnalysisResults(), source_sha="sha")
-        (self.artifact_dir / STATIC_ANALYSIS_SHA).write_text("v1\nsha\n")
+        (self.artifact_dir / STATIC_ANALYSIS_SHA).write_text("v20\nsha\n")
         self.assertTrue(self.cache.from_another_engine())
+        self.assertIsNone(self.cache.load_with_sha())
 
     def test_this_builds_own_artifact_is_not(self):
         self.cache.save(StaticAnalysisResults(), source_sha="sha")
