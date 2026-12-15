@@ -20,7 +20,7 @@ from codeboarding_cli.main import main
 from agents.llm_config import get_current_agent_model_ref
 from codeboarding_workflows.analysis import BaselineUnavailableError, run_full, run_incremental, update_analysis
 from codeboarding_workflows.fingerprint_diff import detect_changes_from_fingerprint
-from diagram_analysis.analysis_json import OUTPUT_VERSION, BuiltWith, FileCoverageSummary
+from diagram_analysis.analysis_json import OUTPUT_VERSION, BuiltWith, FileCoverageSummary, RunRecord
 from diagram_analysis.diagram_generator import DiagramGenerator
 from diagram_analysis.io_utils import save_analysis, write_fingerprint
 from diagram_analysis.run_context import RunContext, RunPaths
@@ -67,19 +67,21 @@ def analysed(repo: Path) -> Path:
         output_dir,
         repo,
         source_tree_hash="abc",
-        depth_cap=2,
+        record=RunRecord(
+            2,
+            BuiltWith(
+                static_tag=STATIC_ANALYSIS_TAG,
+                static_keys=static_keys(held_languages(static_analysis)),
+                grouping_version=GROUPING_VERSION,
+                llm_version=LLM_VERSION,
+                model=get_current_agent_model_ref(),
+                output_version=OUTPUT_VERSION,
+            ),
+        ),
         tree_spec={"version": SPEC_VERSION, "scopes": {"root": {"rules": []}}},
         sub_analyses={},
         repo_name="repo",
         file_coverage_summary=NO_COVERAGE,
-        built_with=BuiltWith(
-            static_tag=STATIC_ANALYSIS_TAG,
-            static_keys=static_keys(held_languages(static_analysis)),
-            grouping_version=GROUPING_VERSION,
-            llm_version=LLM_VERSION,
-            model=get_current_agent_model_ref(),
-            output_version=OUTPUT_VERSION,
-        ),
     )
     write_fingerprint(output_dir, hash_repo_source_files(repo))
     (output_dir / "health").mkdir()

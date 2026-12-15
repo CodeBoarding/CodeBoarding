@@ -5,6 +5,7 @@ import json
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
@@ -70,6 +71,17 @@ class BuiltWith(BaseModel):
     llm_version: int = Field(description="LLM_VERSION of the agents and their prompts.")
     model: str = Field(description="The agent model, `provider/model`.")
     output_version: int = Field(description="OUTPUT_VERSION of the writer.")
+
+
+class RunRecord(NamedTuple):
+    """What a save records about the run behind the analysis: every save passes one."""
+
+    depth_cap: int
+    """The ceiling later incremental and partial runs reuse as their own."""
+    built_with: BuiltWith | None
+    """What each stage was built with. ``None`` only where a save keeps an analysis that predates the record: a
+    progress save over it, or a partial run expanding it. Writing the current versions there would pass its old stages
+    for current."""
 
 
 class AnalysisMetadata(BaseModel):
@@ -261,19 +273,18 @@ def build_unified_analysis_json(
     repo_name: str,
     repo_dir: Path,
     source_tree_hash: str,
-    depth_cap: int,
     sub_analyses: dict[str, tuple[AnalysisInsights, list[Component]]] | None = None,
     file_coverage_summary: FileCoverageSummary | None = None,
     tree_spec: dict | None = None,
     *,
-    built_with: BuiltWith | None,
+    record: RunRecord,
 ) -> str:
     """Build the analysis.json document for an analysis and its nested sub-analyses.
 
     ``repo_dir`` relativizes relation-edge file paths. ``source_tree_hash`` is the precomputed
     whole-tree version key (the caller fingerprints the tree once and reuses it across saves).
     ``depth_level`` (realized depth) is computed automatically from the sub_analyses structure;
-    ``depth_cap`` is the run's configured ceiling, persisted separately so a run that stopped
+    ``record.depth_cap`` is the run's configured ceiling, persisted separately so a run that stopped
     short of the cap (separability-gated) doesn't leave a future incremental/partial run capped
     at the shallower realized depth.
 
@@ -309,12 +320,12 @@ def build_unified_analysis_json(
         source_tree_hash=source_tree_hash,
         repo_name=repo_name,
         depth_level=_compute_depth_level(sub_analyses),
-        depth_cap=depth_cap,
+        depth_cap=record.depth_cap,
         file_coverage_summary=file_coverage_summary
         or FileCoverageSummary(total_files=0, analyzed=0, not_analyzed=0, not_analyzed_by_reason={}),
         tree_spec=tree_spec or {},
         format_version=ANALYSIS_FORMAT_VERSION,
-        built_with=built_with,
+        built_with=record.built_with,
     )
     document = AnalysisDocument(
         metadata=metadata,

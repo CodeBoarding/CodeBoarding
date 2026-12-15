@@ -16,11 +16,12 @@ from agents.agent_responses import (
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
 from diagram_analysis import analysis_json
 from diagram_analysis.analysis_json import (
-    file_nested_relation_edges,
     _symbol_ids,
     build_unified_analysis_json,
     dump_analysis_document,
+    file_nested_relation_edges,
     parse_unified_analysis,
+    RunRecord,
 )
 from diagram_analysis.exceptions import (
     AnalysisFormatError,
@@ -132,8 +133,7 @@ def store(root: AnalysisInsights, subs: Subs) -> dict:
             "repo",
             repo_dir=Path("/repo"),
             source_tree_hash="t",
-            depth_cap=3,
-            built_with=None,
+            record=RunRecord(3, None),
             sub_analyses=subs,
         )
     )

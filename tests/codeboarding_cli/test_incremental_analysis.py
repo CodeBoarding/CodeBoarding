@@ -10,7 +10,7 @@ from agents.agent_responses import AnalysisInsights, Component
 from diagram_analysis.diagram_generator import DiagramGenerator
 from diagram_analysis.exceptions import ScopeSemanticsError
 from diagram_analysis.io_utils import save_analysis, write_fingerprint
-from diagram_analysis.analysis_json import FileCoverageSummary
+from diagram_analysis.analysis_json import FileCoverageSummary, RunRecord
 from diagram_analysis.run_mode import Reuse
 from codeboarding_cli.main import main
 from static_analyzer.clustering.names.spec import SPEC_VERSION
@@ -139,8 +139,7 @@ def baseline_from_an_older_engine(tmp_path: Path):
             output_dir,
             checkout,
             source_tree_hash="abc",
-            depth_cap=4,
-            built_with=None,
+            record=RunRecord(4, None),
             tree_spec={
                 "version": SPEC_VERSION,
                 "scopes": {"root": {"rules": []}},

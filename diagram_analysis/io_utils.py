@@ -25,8 +25,8 @@ from filelock import FileLock
 from agents.agent_responses import AnalysisInsights, Component, index_components_by_id
 from agents.planner_agent import should_expand_component
 from diagram_analysis.analysis_json import (
-    BuiltWith,
     FileCoverageSummary,
+    RunRecord,
     build_unified_analysis_json,
     parse_unified_analysis,
     read_metadata,
@@ -95,9 +95,8 @@ class _AnalysisFileStore:
         sub_analyses: dict[str, AnalysisInsights],
         repo_name: str,
         file_coverage_summary: FileCoverageSummary,
-        depth_cap: int,
         tree_spec: dict,
-        built_with: BuiltWith | None,
+        record: RunRecord,
         expandable_component_ids: list[str] | None = None,
         sub_expandable_ids: dict[str, list[str]] | None = None,
     ) -> Path:
@@ -135,11 +134,10 @@ class _AnalysisFileStore:
             repo_name=repo_name,
             repo_dir=repo_dir,
             source_tree_hash=source_tree_hash,
-            depth_cap=depth_cap,
             sub_analyses=sub_analyses_tuples,
             file_coverage_summary=file_coverage_summary,
             tree_spec=tree_spec,
-            built_with=built_with,
+            record=record,
         )
         # Atomic write: build the JSON in a sibling temp file, then rename
         # over the destination.  A crashed process leaves either the prior
@@ -284,9 +282,8 @@ def save_analysis(
     sub_analyses: dict[str, AnalysisInsights],
     repo_name: str,
     file_coverage_summary: FileCoverageSummary,
-    depth_cap: int,
     tree_spec: dict,
-    built_with: BuiltWith | None,
+    record: RunRecord,
     expandable_component_ids: list[str] | None = None,
     sub_expandable_ids: dict[str, list[str]] | None = None,
 ) -> Path:
@@ -294,7 +291,7 @@ def save_analysis(
 
     ``repo_dir`` relativizes paths; ``source_tree_hash`` is the precomputed
     whole-tree version key (reproducible by consumers that fingerprint the tree).
-    ``depth_cap`` is the run's configured depth ceiling; ``built_with`` what each stage was built with.
+    ``record`` is what the save records about the run: its depth ceiling and what each stage was built with.
     """
     return _get_store(output_dir).write(
         analysis,
@@ -303,9 +300,8 @@ def save_analysis(
         sub_analyses=sub_analyses,
         repo_name=repo_name,
         file_coverage_summary=file_coverage_summary,
-        depth_cap=depth_cap,
         tree_spec=tree_spec,
-        built_with=built_with,
+        record=record,
         expandable_component_ids=expandable_component_ids,
         sub_expandable_ids=sub_expandable_ids,
     )

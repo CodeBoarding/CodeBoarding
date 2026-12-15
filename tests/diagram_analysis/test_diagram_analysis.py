@@ -26,9 +26,10 @@ from agents.scope_analysis_agent import ScopeAnalysisResult, ScopeComponentSeman
 from agents.relation_edges import index_relation_endpoints
 from agents.scope_ids import ROOT_SCOPE_ID
 from diagram_analysis.analysis_json import (
-    FileCoverageSummary,
     build_unified_analysis_json,
+    FileCoverageSummary,
     parse_unified_analysis,
+    RunRecord,
 )
 from diagram_analysis.diagram_generator import (
     DiagramGenerator,
@@ -66,8 +67,7 @@ def _stored(analysis: AnalysisInsights, expandable_components: list[Component], 
             "repo",
             repo_dir=repo_dir,
             source_tree_hash="",
-            depth_cap=1,
-            built_with=None,
+            record=RunRecord(1, None),
         )
     )
 
@@ -320,7 +320,7 @@ class TestAnalysisJsonConversion(unittest.TestCase):
 
         data = json.loads(
             build_unified_analysis_json(
-                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", depth_cap=1, built_with=None
+                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", record=RunRecord(1, None)
             )
         )
         parsed, _ = parse_unified_analysis(data)
@@ -367,7 +367,7 @@ class TestAnalysisJsonConversion(unittest.TestCase):
 
         data = json.loads(
             build_unified_analysis_json(
-                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", depth_cap=1, built_with=None
+                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", record=RunRecord(1, None)
             )
         )
         parsed, _ = parse_unified_analysis(data)
@@ -391,8 +391,7 @@ class TestAnalysisJsonConversion(unittest.TestCase):
                 "repo",
                 repo_dir=self.repo_dir,
                 source_tree_hash=precomputed,
-                depth_cap=1,
-                built_with=None,
+                record=RunRecord(1, None),
             )
         )
         self.assertEqual(data["metadata"]["source_tree_hash"], precomputed)
@@ -473,7 +472,7 @@ class TestAnalysisJsonConversion(unittest.TestCase):
 
     def test_stored_document_is_one_record_per_line(self):
         text = build_unified_analysis_json(
-            self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", depth_cap=1, built_with=None
+            self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", record=RunRecord(1, None)
         )
 
         self.assertTrue(text.startswith('{\n "metadata":'))
@@ -519,8 +518,7 @@ class TestLoadedScopesOwnTheirFiles(unittest.TestCase):
             repo_name="repo",
             repo_dir=Path("."),
             source_tree_hash="",
-            depth_cap=2,
-            built_with=None,
+            record=RunRecord(2, None),
             sub_analyses={"1": (sub, [])},
         )
 
@@ -582,8 +580,7 @@ class TestDepthCapPersistence(unittest.TestCase):
             repo_dir=self.repo_dir,
             source_tree_hash="hash1",
             repo_name="test",
-            depth_cap=3,
-            built_with=None,
+            record=RunRecord(3, None),
             sub_analyses={},
             file_coverage_summary=NO_COVERAGE,
             tree_spec={},
@@ -1480,11 +1477,10 @@ class TestDiagramGenerator(unittest.TestCase):
             repo_name,
             repo_dir,
             source_tree_hash,
-            depth_cap,
             sub_analyses,
             file_coverage_summary,
             tree_spec,
-            built_with,
+            record,
         ):
             captured["expandable_components"] = expandable_components
             return "{}"
