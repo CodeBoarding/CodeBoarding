@@ -739,7 +739,6 @@ class StaticAnalyzer:
         self,
         cache_dir: Path,
         skip_cache: bool = False,
-        source_sha: str | None = None,
         *,
         source_file_hashes: dict[str, str],
     ) -> StaticAnalysisResults:
@@ -772,7 +771,7 @@ class StaticAnalyzer:
             logger.info("static_analysis_cache: outcome=memhit")
             return self._cached_results
 
-        logger.info(f"analyze() called with skip_cache={skip_cache}, source_sha={'<set>' if source_sha else None}")
+        logger.info(f"analyze() called with skip_cache={skip_cache}")
 
         cache = StaticAnalysisCache(cache_dir, self.repository_path)
         untouched: dict[str, str] | None = None  # the tag's keys, when the warm start had nothing to do
@@ -810,9 +809,8 @@ class StaticAnalyzer:
                 if moved:
                     logger.info(f"Static analysis changed since the pkl for {sorted(moved)}; rebuilding them")
                 logger.info(
-                    "static_analysis_cache: outcome=warmstart (cached_sha=%s, current_sha=%s, changes=%s)",
+                    "static_analysis_cache: outcome=warmstart (cached_sha=%s, changes=%s)",
                     cached_sha,
-                    source_sha or "<none>",
                     "unknown, rebuilding every language" if recorded is None else len(changed_files),
                 )
                 results = self._update_cached_results(cached_results, changed_files, moved)
@@ -1299,7 +1297,6 @@ def get_static_analysis(
     repo_path: Path,
     cache_dir: Path,
     skip_cache: bool = False,
-    source_sha: str | None = None,
     *,
     source_file_hashes: dict[str, str],
 ) -> StaticAnalysisResults:
@@ -1314,7 +1311,6 @@ def get_static_analysis(
             per-branch override.
         skip_cache: If True, bypass the SHA-tagged pkl warm-start and re-LSP
             the entire repository from scratch.
-        source_sha: Canonical source-state identifier used in cache diagnostics.
         source_file_hashes: Repo-relative fingerprint of the tree taken before the run; see ``analyze``.
 
     Returns:
@@ -1326,7 +1322,6 @@ def get_static_analysis(
         results = analyzer.analyze(
             cache_dir=cache_dir,
             skip_cache=skip_cache,
-            source_sha=source_sha,
             source_file_hashes=source_file_hashes,
         )
     results.diagnostics = analyzer.collected_diagnostics

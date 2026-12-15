@@ -73,7 +73,6 @@ class TestGenerateAnalysis(unittest.TestCase):
                 changes=None,
                 force_full_analysis=False,
                 carry=Carry.NAMES,
-                source_sha=None,
             )
             mock_generator.generate_analysis.assert_called_once()
 

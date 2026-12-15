@@ -55,7 +55,6 @@ def build_generator(
     changes=None,
     force_full: bool = False,
     carry: Carry | None = Carry.NAMES,
-    source_sha: str | None = None,
 ) -> DiagramGenerator:
     return DiagramGenerator(
         repo_location=run_paths.repo_path,
@@ -70,7 +69,6 @@ def build_generator(
         changes=changes,
         force_full_analysis=force_full,
         carry=carry,
-        source_sha=source_sha,
     )
 
 
@@ -81,7 +79,6 @@ def run_full(
     monitoring_enabled: bool = False,
     force_full: bool = False,
     static_analyzer=None,
-    source_sha: str | None = None,
     carry: Carry | None = Carry.NAMES,
 ) -> Path:
     """Full analysis scope — rebuild the whole diagram from scratch."""
@@ -94,7 +91,6 @@ def run_full(
         static_analyzer=static_analyzer,
         force_full=force_full,
         carry=carry,
-        source_sha=source_sha,
     )
     # Progress saves land mid-run, so a failed run must not leave its partial analysis.json behind.
     before = snapshot_analysis(run_paths.output_dir)
@@ -157,9 +153,7 @@ def run_partial(
         logger.error(f"Component with ID '{component_id}' not found in analysis")
         return
 
-    generator = build_generator(
-        run_paths, run_context, depth_cap=depth_cap, changes=ChangeSet(files=[]), source_sha=current_source_hash
-    )
+    generator = build_generator(run_paths, run_context, depth_cap=depth_cap, changes=ChangeSet(files=[]))
     # A component at the persisted cap needs one additional level prepared for expansion.
     generator.prepare_analysis(
         hierarchy_depth=depth_cap + 1,
