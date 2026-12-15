@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 
 
 class CppAdapter(LanguageAdapter):
+    VERSION = 1
+
     @property
     def language(self) -> str:
         return "CPP"

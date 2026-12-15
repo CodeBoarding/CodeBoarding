@@ -102,7 +102,7 @@ def write_manifest(deps: Collection[ToolDependency] = TOOL_REGISTRY) -> None:
     target = manifest_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     manifest = read_manifest()
-    tools = _recorded_tools(manifest) if manifest.get("version") == installed_version() else {}
+    tools = recorded_tools(manifest) if manifest.get("version") == installed_version() else {}
     tools.update({dep.key: tool_fingerprint(dep) for dep in deps})
     payload = json.dumps({"version": installed_version(), "tools": tools}, indent=2)
     tmp = target.with_name(target.name + ".tmp")
@@ -119,7 +119,7 @@ def needs_install(languages: Collection[str] = DEFAULT_LANGUAGE_KEYS) -> bool:
     manifest = read_manifest()
     if manifest.get("version") != installed_version():
         return True
-    recorded = _recorded_tools(manifest)
+    recorded = recorded_tools(manifest)
     if any(recorded.get(dep.key) != tool_fingerprint(dep) for dep in deps):
         return True
     return not has_required_tools(get_servers_dir(), deps)
@@ -355,7 +355,7 @@ def has_required_tools(base_dir: Path, deps: Collection[ToolDependency] = TOOL_R
     return True
 
 
-def _recorded_tools(manifest: dict) -> dict[str, str]:
+def recorded_tools(manifest: dict) -> dict[str, str]:
     # A manifest from before per-tool entries holds one fingerprint string, which records no tool.
     tools = manifest.get("tools")
     return dict(tools) if isinstance(tools, dict) else {}

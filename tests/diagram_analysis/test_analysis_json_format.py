@@ -16,11 +16,12 @@ from agents.agent_responses import (
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
 from diagram_analysis import analysis_json
 from diagram_analysis.analysis_json import (
-    file_nested_relation_edges,
     _symbol_ids,
     build_unified_analysis_json,
     dump_analysis_document,
+    file_nested_relation_edges,
     parse_unified_analysis,
+    RunRecord,
 )
 from diagram_analysis.exceptions import (
     AnalysisFormatError,
@@ -127,7 +128,13 @@ def store(root: AnalysisInsights, subs: Subs) -> dict:
     expandable = [c for c in root.components if c.component_id in subs]
     return json.loads(
         build_unified_analysis_json(
-            root, expandable, "repo", repo_dir=Path("/repo"), source_tree_hash="t", depth_cap=3, sub_analyses=subs
+            root,
+            expandable,
+            "repo",
+            repo_dir=Path("/repo"),
+            source_tree_hash="t",
+            record=RunRecord(3, None),
+            sub_analyses=subs,
         )
     )
 

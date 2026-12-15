@@ -26,7 +26,7 @@ from agents.agent_responses import AnalysisInsights, Component, index_components
 from agents.planner_agent import should_expand_component
 from diagram_analysis.analysis_json import (
     FileCoverageSummary,
-    _compute_depth_level,
+    RunRecord,
     build_unified_analysis_json,
     parse_unified_analysis,
     read_metadata,
@@ -95,8 +95,8 @@ class _AnalysisFileStore:
         sub_analyses: dict[str, AnalysisInsights],
         repo_name: str,
         file_coverage_summary: FileCoverageSummary,
-        depth_cap: int,
         tree_spec: dict,
+        record: RunRecord,
         expandable_component_ids: list[str] | None = None,
         sub_expandable_ids: dict[str, list[str]] | None = None,
     ) -> Path:
@@ -128,22 +128,16 @@ class _AnalysisFileStore:
                 sub_expandable = self._compute_expandable_components(sub, parent_had_clusters=parent_had_clusters)
             sub_analyses_tuples[cid] = (sub, sub_expandable)
 
-        # A cap below the tree's own realized depth would silently freeze future
-        # incremental/partial runs at that shallower depth (e.g. a partial run
-        # against a depth-1 baseline that grafts on a new depth-2 subtree must not
-        # save depth_cap=1 — the realized tree already exceeds it).
-        depth_cap = max(depth_cap, _compute_depth_level(sub_analyses_tuples))
-
         payload = build_unified_analysis_json(
             analysis=analysis,
             expandable_components=expandable,
             repo_name=repo_name,
             repo_dir=repo_dir,
             source_tree_hash=source_tree_hash,
-            depth_cap=depth_cap,
             sub_analyses=sub_analyses_tuples,
             file_coverage_summary=file_coverage_summary,
             tree_spec=tree_spec,
+            record=record,
         )
         # Atomic write: build the JSON in a sibling temp file, then rename
         # over the destination.  A crashed process leaves either the prior
@@ -256,7 +250,9 @@ def restore_analysis(output_dir: Path, snapshot: str | None) -> None:
 
 # Whole-tree fingerprint sidecar. analysis.json's ``files`` block covers only
 # component-assigned files; the sidecar covers the whole analyzable tree, so the
-# incremental diff also sees changes to docs/configs/unclustered source.
+# incremental diff also sees changes to docs/configs/unclustered source. Written with
+# analysis.json and only then, so it describes the tree that analysis was built from;
+# the pkl is saved earlier and may be ahead of it.
 def write_fingerprint(output_dir: Path, file_hashes: dict[str, str]) -> None:
     """Persist the whole-tree fingerprint next to ``analysis.json``. Best-effort."""
     try:
@@ -286,8 +282,8 @@ def save_analysis(
     sub_analyses: dict[str, AnalysisInsights],
     repo_name: str,
     file_coverage_summary: FileCoverageSummary,
-    depth_cap: int,
     tree_spec: dict,
+    record: RunRecord,
     expandable_component_ids: list[str] | None = None,
     sub_expandable_ids: dict[str, list[str]] | None = None,
 ) -> Path:
@@ -295,7 +291,7 @@ def save_analysis(
 
     ``repo_dir`` relativizes paths; ``source_tree_hash`` is the precomputed
     whole-tree version key (reproducible by consumers that fingerprint the tree).
-    ``depth_cap`` is the run's configured depth ceiling.
+    ``record`` is what the save records about the run: its depth ceiling and what each stage was built with.
     """
     return _get_store(output_dir).write(
         analysis,
@@ -304,8 +300,8 @@ def save_analysis(
         sub_analyses=sub_analyses,
         repo_name=repo_name,
         file_coverage_summary=file_coverage_summary,
-        depth_cap=depth_cap,
         tree_spec=tree_spec,
+        record=record,
         expandable_component_ids=expandable_component_ids,
         sub_expandable_ids=sub_expandable_ids,
     )

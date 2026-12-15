@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from agents.agent_responses import AnalysisInsights, Component, Relation, RelationEdge, SourceCodeReference
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
-from diagram_analysis.analysis_json import build_unified_analysis_json, parse_unified_analysis
+from diagram_analysis.analysis_json import RunRecord, build_unified_analysis_json, parse_unified_analysis
 from diagram_analysis.diagram_generator import (
     DiagramGenerator,
     _member_keys,
@@ -300,7 +300,7 @@ class TestAbsorbedTreeSurvivesTheStore(unittest.TestCase):
             sub_analyses={cid: (scope, []) for cid, scope in subs.items()},
             expandable_components=expandable,
             source_tree_hash="",
-            depth_cap=3,
+            record=RunRecord(3, None),
         )
         reloaded_root, reloaded_subs = parse_unified_analysis(json.loads(document))
 
@@ -453,6 +453,7 @@ class TestProgressSaves(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output_dir:
             generator = DiagramGenerator.__new__(DiagramGenerator)
             generator.static_analysis = StaticAnalysisResults()
+            generator._progress_record = RunRecord(1, None)
             generator.static_analysis.add_cfg(Language.PYTHON, graph)
             generator.clustering_hierarchy = None
             generator.tree_spec = None

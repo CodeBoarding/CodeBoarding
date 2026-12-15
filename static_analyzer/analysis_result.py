@@ -181,8 +181,20 @@ class StaticAnalysisResults:
 
     results: dict[Language, LanguageResults] = field(default_factory=dict)
     diagnostics: dict[Language, FileDiagnosticsMap] = field(default_factory=dict)
+    # Repo-relative path -> content hash of every file when the analysis started; the next warm start
+    # diffs it against the tree. None in a pkl saved before it was recorded.
+    source_file_hashes: dict[str, str] | None = None
     # Runtime-only warm-start base; never persisted into the static-analysis cache.
     incremental_base_results: "StaticAnalysisResults | None" = None
+    # Runtime-only: the languages the warm start analysed again in full rather than per changed file, so the
+    # base holds no per-file diff for them. A plain default, so a pkl from before this field reads as none.
+    rebuilt_languages: frozenset[Language] = frozenset()
+    # Runtime-only: the ``lsp_servers`` keys of the languages the run left out in whole or in part (a server that
+    # failed); the tag marks their keys ``FAILED`` so the next run analyses them again.
+    failed_languages: frozenset[str] = frozenset()
+    # Runtime-only: the keys the static cache's tag records, when the run took the cache as it was built (nothing
+    # changed, moved, rebuilt or left out); None otherwise. The analysis records them, and the cache is not rewritten.
+    read_as_is: dict[str, str] | None = None
 
     def _bucket(self, language: Language) -> LanguageResults:
         return self.results.setdefault(FAMILY_OWNER.get(language, language), LanguageResults())

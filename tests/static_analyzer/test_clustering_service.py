@@ -443,6 +443,19 @@ class TestIncrementalHierarchy(unittest.TestCase):
         rule = rule_of(scope_of(service.spec, ROOT_SCOPE_ID), "6")
         self.assertEqual((rule.origin, rule.prefixes, rule.terms), (NEW_SCOPE, (("src", "Shipping.API"),), ()))
 
+    def test_a_new_directory_a_saved_base_already_holds_is_still_a_new_component(self):
+        """Why: a run that failed after saving the pkl leaves the base holding the files it added."""
+        layout = self.layout | project("Shipping.API", 3)
+        analysis = analysis_for(graph("csharp", layout))
+        analysis.incremental_base_results = analysis_for(graph("csharp", layout))
+        service = ClusteringService(repo_dir=Path("/repo"))
+        added = [path for path in layout if "Shipping.API" in path]
+        hierarchy = service.build_incremental_hierarchy(
+            analysis, 2, self.spec, self.persisted, REPO, REPO / ".codeboarding", added
+        )
+        shipping = next(group for group in hierarchy.groups if group.previous_component_id == "")
+        self.assertEqual(rule_of(scope_of(service.spec, ROOT_SCOPE_ID), shipping.group_id).origin, NEW_SCOPE)
+
     def test_a_single_new_file_nothing_claims_lands_in_the_loose_files(self):
         service, hierarchy = self._incremental(self.layout | {"src/Shipping/Ship.cs": ["Shipping.Ship"]})
         root = scope_of(service.spec, ROOT_SCOPE_ID)

@@ -72,6 +72,7 @@ def _directory_filters_from_ignore_manager(ignore_manager: RepoIgnoreManager | N
 
 
 class GoAdapter(LanguageAdapter):
+    VERSION = 1
 
     @property
     def wait_for_workspace_ready(self) -> bool:

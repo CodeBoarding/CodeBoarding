@@ -15,6 +15,7 @@ import argparse
 import logging
 from pathlib import Path
 
+from agents.content_hash import hash_repo_source_files
 from health.runner import run_health_checks
 from health.config import initialize_health_dir, load_health_config
 from infra.logging_config import setup_logging
@@ -75,7 +76,10 @@ def _run_health_checks(repo_path: Path, project_name: str, output_dir: Path) -> 
     """Core health check logic shared by local and remote paths."""
     logger.info(f"Running health checks on '{project_name}' at {repo_path}")
 
-    static_analysis = get_static_analysis(repo_path, cache_dir=get_artifact_dir(repo_path))
+    # Why the hashes: without them the warm start cannot tell what changed and re-analyses every language.
+    static_analysis = get_static_analysis(
+        repo_path, cache_dir=get_artifact_dir(repo_path), source_file_hashes=hash_repo_source_files(repo_path)
+    )
 
     # Load health check configuration and initialize health config dir
     health_config_dir = output_dir / "health"

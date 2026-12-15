@@ -46,6 +46,7 @@ _COMPANION = "Companion"
 
 
 class KotlinAdapter(LanguageAdapter):
+    VERSION = 1
 
     def __init__(self) -> None:
         super().__init__()

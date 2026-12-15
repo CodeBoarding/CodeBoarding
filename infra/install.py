@@ -43,7 +43,7 @@ from infra.tool_registry import (
     write_manifest,
 )
 from infra.tool_registry.java import find_java_21_or_later
-from infra.tool_registry.manifest import _recorded_tools
+from infra.tool_registry.manifest import recorded_tools
 from infra.tool_registry.registry import ConfigSection, PackageManagerToolSource
 from infra.logging_config import setup_logging
 from infra.vscode_constants import VSCODE_CONFIG
@@ -756,7 +756,7 @@ def run_install(
         except RuntimeError:
             pass  # The native installer logs unsupported platforms and skips them.
         else:
-            recorded = _recorded_tools(read_manifest())
+            recorded = recorded_tools(read_manifest())
             for dep in selected:
                 if dep.kind is ToolKind.NATIVE and dep.is_available_on_host():
                     if recorded.get(dep.key) != tool_fingerprint(dep):

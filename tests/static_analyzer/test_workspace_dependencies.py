@@ -124,7 +124,7 @@ def test_the_cli_installs_before_the_analyzer_starts(tmp_path: Path):
         patch.object(static_analyzer, "install_workspace_dependencies", calls.install),
         patch.object(static_analyzer, "StaticAnalyzer", calls.analyzer),
     ):
-        static_analyzer.get_static_analysis(tmp_path, cache_dir=tmp_path)
+        static_analyzer.get_static_analysis(tmp_path, cache_dir=tmp_path, source_file_hashes={})
 
     assert [name for name, *_ in calls.mock_calls[:2]] == ["install", "analyzer"]
 
