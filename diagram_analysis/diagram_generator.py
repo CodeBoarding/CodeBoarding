@@ -39,6 +39,7 @@ from agents.relation_edges import (
 from agents.scope_ids import ROOT_SCOPE_ID
 from infra.clustering_ids import CodeBoardingClusterIds
 from infra.constants import ROOT_DOCUMENT_NAMES
+from agents.llm_renderers.scope import Previous, shown_name
 from agents.scope_analysis_agent import ScopeAnalysisAgent
 from agents.content_hash import SourceCache, hash_repo_source_files, tree_hash_from_file_hashes
 from diagram_analysis.analysis_json import (
@@ -51,14 +52,15 @@ from diagram_analysis.exceptions import (
     ClusteringScopeUnavailableError,
     ScopeContainmentError,
     ScopeSemanticsError,
+    UnreadableAnalysisError,
 )
 from diagram_analysis.file_coverage import FileCoverage
 from diagram_analysis.file_index import build_files_index, refresh_method_spans_from_cfg
-from diagram_analysis.io_utils import load_analysis_metadata, save_analysis, write_fingerprint
+from diagram_analysis.io_utils import load_analysis_metadata, load_full_analysis, save_analysis, write_fingerprint
 from diagram_analysis.incremental_changes import compute_changed_members
 from diagram_analysis.scope_assembly import ScopeAssembler
 from infra.repo_utils.path_utils import normalize_repo_path
-from infra.utils import sanitize
+from infra.utils import ANALYSIS_FILENAME, sanitize
 from diagram_analysis.scope_plan import plan_scope_result_update
 from diagram_analysis.tree_shape import absorb_single_child_components
 from health.config import initialize_health_dir, load_health_config
@@ -89,6 +91,7 @@ from static_analyzer.config import SOURCE_EXTENSION_TO_LANGUAGE, AdapterName
 from static_analyzer.programming_language import ProgrammingLanguage
 from static_analyzer.scanner import ProjectScanner
 from infra.monitoring.telemetry.events import track_analysis, track_unhashed_members
+from infra.monitoring.telemetry.schemas import Carry
 
 logger = logging.getLogger(__name__)
 
@@ -580,6 +583,9 @@ class DiagramGenerator:
         monitoring_enabled: bool = False,
         static_analyzer: StaticAnalyzer | None = None,
         changes: ChangeSet | None = None,
+        force_full_analysis: bool = False,
+        carry: Carry | None = Carry.NAMES,
+        source_sha: str | None = None,
     ):
         self.repo_location = repo_location
         self.temp_folder = temp_folder
@@ -590,7 +596,13 @@ class DiagramGenerator:
         self.run_id = run_id
         self.log_path = log_path
         self.monitoring_enabled = monitoring_enabled
-        self.force_full_analysis = False  # Set to True to skip incremental updates
+        self.force_full_analysis = force_full_analysis  # Set to True to skip incremental updates
+        self.carry = carry  # None for a run told to start from nothing (the CLI's --force)
+        # What a full run shows the model of the analysis it replaces, and what it reports it carried.
+        self._previous: Previous | None = None
+        self.carry_used: Carry | None = None
+        self.components_carried: int | None = None
+        self.names_reused: int | None = None
         # Source-tree changeset for the iterative path: the files the warm-start re-LSPs and
         # the members whose bodies changed. ``None`` is a full run.
         self.changes: ChangeSet | None = changes
@@ -616,7 +628,7 @@ class DiagramGenerator:
         # Whole-tree content hash, stamped into the pkl's sibling .sha file as the
         # diff base for the next warm-start (NOT a cache gate). ``prepare_analysis``
         # fills it from the live tree when unset; ``None`` is a tag-less save.
-        self.source_sha: str | None = None
+        self.source_sha = source_sha
         # Whole-tree ``{posix_path: sha16}`` fingerprint, computed once per run and
         # reused for source_sha, the sidecar, and every save's source_tree_hash
         # instead of re-walking the tree each time.
@@ -696,9 +708,49 @@ class DiagramGenerator:
             if not static_analysis.present_languages():
                 scanned = ProjectScanner(self.repo_location).scan()
                 raise StaticAnalysisFatalError(_empty_analysis_message(self.repo_name, scanned))
+            # Why not tied to force_full_analysis: that drops the static cache, as the engine-change recovery must,
+            # and the recovery is the rerun that most needs the previous ids and names.
+            carry = self.carry
+            previous_scopes, previous_spec = self._previous_analysis() if carry is not None else ({}, None)
             service = ClusteringService(self.repo_location)
-            self.clustering_hierarchy = service.build_full_hierarchy(static_analysis, depth)
+            self.clustering_hierarchy = service.build_full_hierarchy(
+                static_analysis, depth, previous_scopes, previous_spec
+            )
             self.tree_spec = service.spec
+            new_ids = {old_id: new_id for new_id, old_id in service.carried_from.items()}
+            if carry is Carry.NAMES and previous_scopes:
+                # The save draws relations between the deepest components, so a carried pair takes the label of the
+                # shallowest old relation that runs from inside one of its old components to inside the other.
+                labels: dict[tuple[str, str], str] = {}
+                for relation in sorted(
+                    (relation for scope in previous_scopes.values() for relation in scope.components_relations),
+                    key=lambda relation: relation.src_id.count(".") + relation.dst_id.count("."),
+                ):
+                    sources, targets = (
+                        [".".join(parts[:end]) for end in range(1, len(parts) + 1)]
+                        for parts in (relation.src_id.split("."), relation.dst_id.split("."))
+                    )
+                    for source in sources:
+                        for target in targets:
+                            if source != target and source in new_ids and target in new_ids:
+                                labels.setdefault((new_ids[source], new_ids[target]), relation.relation)
+                self._previous = Previous(
+                    components={
+                        new_ids[component.component_id]: component
+                        for scope in previous_scopes.values()
+                        for component in scope.components
+                        if component.component_id in new_ids
+                    },
+                    relations=labels,
+                    descriptions={
+                        new_ids.get(scope_id, scope_id): scope.description
+                        for scope_id, scope in previous_scopes.items()
+                        if scope_id == ROOT_SCOPE_ID or scope_id in new_ids
+                    },
+                )
+            self.carry_used = carry if previous_scopes else None
+            self.components_carried = len(service.carried_from)
+            self.names_reused = 0
         else:
             # A partial run expands one component of an existing analysis, so it replays the
             # specification that analysis was drawn from rather than drafting a new one.
@@ -733,6 +785,31 @@ class DiagramGenerator:
             with open(code_stats_file, "w", encoding="utf-8") as f:
                 json.dump(static_stats, f, indent=2)
             logger.debug(f"Written code_stats.json to {code_stats_file}")
+
+    def _previous_analysis(self) -> tuple[dict[str, AnalysisInsights], TreeSpec | None]:
+        """The analysis a full run replaces, read before the first progress save overwrites it.
+
+        Why an unreadable file is not fatal: the run rewrites it and loses only the ids it held, while a non-zero
+        exit would fail the GitHub Action.
+        """
+        if not (Path(self.output_dir) / ANALYSIS_FILENAME).is_file():
+            return {}, None
+        try:
+            loaded = load_full_analysis(Path(self.output_dir))
+        except UnreadableAnalysisError as error:
+            logger.warning("Not carrying ids from the previous analysis in %s: %s", self.output_dir, error)
+            return {}, None
+        if loaded is None or not loaded[0].components:
+            return {}, None
+        root_analysis, sub_analyses = loaded
+        stored_spec = (load_analysis_metadata(Path(self.output_dir)) or {}).get("tree_spec")
+        try:
+            spec = TreeSpec.from_dict(stored_spec) if stored_spec else None
+        except (AttributeError, TypeError, ValueError) as error:
+            # Ids carry without it, as from an analysis saved before it existed: only which ids were retired is lost.
+            logger.warning("Carrying ids without the previous tree specification, which does not parse: %s", error)
+            spec = None
+        return {ROOT_SCOPE_ID: root_analysis, **sub_analyses}, spec
 
     def _stored_tree_spec(self) -> TreeSpec:
         """The specification the baseline analysis.json was drawn from."""
@@ -798,6 +875,7 @@ class DiagramGenerator:
                 changed_files,
                 incremental,
                 enclosing_names=enclosing_names,
+                previous=self._previous,
             )
         except (LLMAuthError, LLMQuotaError, ScopeSemanticsError):
             raise
@@ -1391,6 +1469,14 @@ class DiagramGenerator:
 
             # Process components using a frontier queue: submit children as soon as parent finishes.
             _expanded_components, sub_analyses = self._generate_subcomponents(analysis, root_components)
+            if self._previous is not None:
+                # Counted before the save reroots absorbed children, while ids are still those the model was shown.
+                shown = self._previous.components
+                self.names_reused = sum(
+                    component.component_id in shown and component.name == shown_name(shown[component.component_id])
+                    for scope in (analysis, *sub_analyses.values())
+                    for component in scope.components
+                )
 
             analysis_path = self.finalize_and_save(analysis, sub_analyses)
             logger.info(f"Analysis complete. Written unified analysis to {analysis_path}")

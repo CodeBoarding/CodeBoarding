@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
-from agents.agent_responses import AnalysisInsights
+from agents.agent_responses import AnalysisInsights, Component
 from agents.constants import ModelCapabilities
 from agents.llm_errors import ScopeContextTooLargeError
 from infra.repo_utils.path_utils import normalize_repo_path
 from static_analyzer.cfg.edge import EdgeKind
 from static_analyzer.clustering import ClusterConnectionEdge, ClusterGroup, ClusterScopeResult
+from static_analyzer.clustering.names.tokens import is_natural_name
 from static_analyzer.node import Node
 
 logger = logging.getLogger(__name__)
@@ -28,6 +30,15 @@ MAX_EXAMPLE_EDGES = 5
 DEFAULT_GROUPING_REASON = "member of the deterministic group"
 
 
+class Previous(NamedTuple):
+    """What an older analysis said, keyed by the ids a full run carried: shown to the model, never written."""
+
+    components: Mapping[str, Component]
+    relations: Mapping[tuple[str, str], str]
+    descriptions: Mapping[str, str]
+    """By scope id."""
+
+
 def render_scope_context(
     scope: ClusterScopeResult,
     analysis: AnalysisInsights,
@@ -38,6 +49,7 @@ def render_scope_context(
     incremental: bool,
     enclosing_names: Sequence[str] = (),
     max_tokens: int = ModelCapabilities.FALLBACK_INPUT,
+    previous: Previous | None = None,
 ) -> str:
     """Return complete group files, boundary candidates, and known calls as JSON.
 
@@ -47,12 +59,17 @@ def render_scope_context(
     ``max_tokens``: the most this context may take. Over it, the least load-bearing parts are trimmed
     in order; if it still does not fit, :class:`ScopeContextTooLargeError` is raised instead of
     sending a prompt the provider will reject.
+
+    ``previous``: what an older analysis said about the groups a full run carried ids for, shown as ``existing``
+    text the model may reuse. An incremental run shows its own baseline instead.
     """
+    old = Previous({}, {}, {}) if incremental or previous is None else previous
     boundary_reasons = _boundary_reasons(scope, repo_dir)
     components = {component.component_id: component for component in analysis.components}
     groups = []
     for group in scope.groups:
         component = components.get(group.group_id)
+        shown = component if incremental else old.components.get(group.group_id)
         file_reasons = _group_file_reasons(group, scope, repo_dir)
         groups.append(
             {
@@ -71,11 +88,11 @@ def render_scope_context(
                 ],
                 "existing": (
                     {
-                        "name": component.name,
-                        "description": component.description,
-                        "key_entities": [entity.qualified_name for entity in component.key_entities],
+                        "name": shown.name if incremental else shown_name(shown),
+                        "description": shown.description,
+                        "key_entities": [entity.qualified_name for entity in shown.key_entities],
                     }
-                    if incremental and component is not None
+                    if shown is not None
                     else None
                 ),
             }
@@ -84,7 +101,7 @@ def render_scope_context(
     payload = {
         "scope_id": scope.scope_id,
         "mode": "incremental" if incremental else "full",
-        "existing_description": analysis.description if incremental else None,
+        "existing_description": analysis.description if incremental else old.descriptions.get(scope.scope_id) or None,
         "groups": groups,
         "enclosing_components": list(enclosing_names),
         "known_connections": _known_connections(scope, repo_dir),
@@ -92,7 +109,7 @@ def render_scope_context(
             {
                 "source_group_id": relation.src_id,
                 "target_group_id": relation.dst_id,
-                "relation": relation.relation,
+                "relation": old.relations.get((relation.src_id, relation.dst_id), relation.relation),
                 "evidence": relation.evidence,
             }
             for relation in analysis.components_relations
@@ -115,6 +132,15 @@ def render_scope_context(
     if _tokens(text) > max_tokens:
         raise ScopeContextTooLargeError(scope.scope_id, _tokens(text), max_tokens)
     return text
+
+
+def shown_name(component: Component) -> str | None:
+    """An older component's name as a full run shows it: None when it is no natural text.
+
+    Why the id comes off: the save tells two expanded components apart with it, and it names no responsibility.
+    """
+    name = re.sub(rf" \({re.escape(component.component_id)}\)_*$", "", component.name)
+    return name if is_natural_name(name) else None
 
 
 def _dump(payload: dict[str, Any]) -> str:

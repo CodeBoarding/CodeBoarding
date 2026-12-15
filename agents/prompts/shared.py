@@ -60,7 +60,12 @@ Call `ScopeAnalysisResult` with exactly this shape:
 For incremental input, return component metadata only for groups whose status is `changed`. If `name_locked` is
 true, repeat its existing name exactly. Relations may be returned for any pair touching a changed group; leave
 relations between two unchanged groups alone. Include one component entry per editable group. Do not invent group
-IDs, file membership, source symbols, or calls."""
+IDs, file membership, source symbols, or calls.
+
+In full input, `existing`, `existing_description` and an `existing_relations` phrase come from an analysis of an
+older version of this code, which may have changed since. Reuse a name, description, key entity or relation phrase
+where it still holds for the group as it is now, and write afresh what no longer fits. Never give two groups the
+same name."""
 
 SCOPE_NAME_RETRY_MESSAGE = """These component names are identifiers or directory and file names, not natural text:
 {names}
