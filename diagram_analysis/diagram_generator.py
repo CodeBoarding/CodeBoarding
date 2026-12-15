@@ -752,13 +752,13 @@ class DiagramGenerator:
         # Fingerprint the whole tree once; the static cache's source sha, the sidecar, and every
         # save's source_tree_hash reuse it instead of re-walking per call.
         self._source_tree_fingerprint = hash_repo_source_files(self.repo_location)
-        # Why here: every reuse decision keys on the tree hash, so a run that cannot name its source state fails
-        # before any static or LLM work rather than writing an analysis nothing can reuse or compare.
+        # Why here: the tree hash is what the analysis, the static cache and the next run's baseline check record,
+        # so a run that cannot name its source state fails before any static or LLM work.
         if not self._source_tree_fingerprint:
             raise StaticAnalysisFatalError(
-                f"Found no file to analyse in {self.repo_location}, so the run has no source sha to record: every "
-                "file is empty, unreadable, or excluded by .codeboardingignore or the default ignore rules. Point the "
-                "run at the repository root, or check what .codeboardingignore excludes."
+                f"Found no file to analyse in {self.repo_name}, so the run has no source sha to record: every file is "
+                "empty, unreadable, or excluded by .codeboardingignore or the default ignore rules. Check what "
+                ".codeboardingignore excludes."
             )
 
         if self._static_analyzer is not None:

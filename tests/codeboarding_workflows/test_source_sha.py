@@ -23,7 +23,6 @@ def test_a_run_with_no_file_to_hash_fails_before_any_static_analysis(tmp_path: P
     output_dir.mkdir()
 
     with (
-        patch("diagram_analysis.diagram_generator.ProjectScanner.scan", return_value=[]),
         patch("diagram_analysis.diagram_generator.get_static_analysis") as get_static_analysis,
         pytest.raises(StaticAnalysisFatalError, match="no source sha to record") as caught,
     ):
@@ -32,7 +31,7 @@ def test_a_run_with_no_file_to_hash_fails_before_any_static_analysis(tmp_path: P
             RunContext(run_id="run", log_path="repo/run"),
         )
 
-    assert str(repo) in str(caught.value)
+    assert "in repo," in str(caught.value)
     get_static_analysis.assert_not_called()
     assert not (output_dir / ANALYSIS_FILENAME).exists()
     assert not StaticAnalysisCache(output_dir, repo).pkl_path.exists()
