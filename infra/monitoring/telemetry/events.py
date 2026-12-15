@@ -12,6 +12,7 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import stat
 import time
 
 from contextvars import ContextVar
@@ -301,9 +302,15 @@ def _member_hash_sample(repo_dir: Path, path: str, method: MethodEntry) -> Membe
     sample = MemberHashSample(node_kind=method.node_type)
     try:
         source = (repo_dir / path).resolve()
-        if not source.is_relative_to(repo_dir.resolve()):
-            return sample
-        with source.open("rb") as handle:
+    except (OSError, RuntimeError):  # Why: Python 3.12 raises RuntimeError on a symlink loop.
+        return sample
+    if not source.is_relative_to(repo_dir.resolve()):
+        return sample
+    try:
+        # Why: a non-blocking open keeps a FIFO swapped in after indexing from stalling the save.
+        with os.fdopen(os.open(source, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)), "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return sample
             data = handle.read(MAX_MEMBER_HASH_SAMPLE_BYTES + 1)
     except OSError:
         return sample
