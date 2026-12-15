@@ -1,15 +1,15 @@
 {
  "metadata":{
-  "generated_at":"2026-12-15T01:22:54.519883+00:00",
-  "source_tree_hash":"5fc6ecd09e680340838c4bae653f59e8c75ae0363cfa3bf27c7bdef48e0226b5",
+  "generated_at":"2026-12-15T20:41:34.217481+00:00",
+  "source_tree_hash":"6ec39c2376ec4b82ff32488c637f7557cb00ae5f768df70e74c2ea2b22734080",
   "repo_name":".codeboarding-target",
   "depth_level":4,
   "depth_cap":4,
   "file_coverage_summary":{
-   "total_files":357,
+   "total_files":359,
    "analyzed":181,
-   "not_analyzed":176,
-   "not_analyzed_by_reason":{"other":15,"ignored_directory":2,"codeboardingignore":159}
+   "not_analyzed":178,
+   "not_analyzed_by_reason":{"other":15,"ignored_directory":2,"codeboardingignore":161}
   },
   "tree_spec":{
    "version":5,
@@ -732,7 +732,7 @@
   },
   "format_version":"v1"
  },
- "description":"Top-level architecture of Codeboarding, coordinating multi-language static code analysis with language servers, architectural diagram synthesis and scope assembly, LLM-driven semantic scoping, code health diagnostics, and report generation workflows backed by shared infrastructure.",
+ "description":"Top-level architecture of Codeboarding, orchestrating multi-language static code analysis with language servers, architectural diagram synthesis and scope assembly, LLM-driven semantic scoping, code health diagnostics, and report generation workflows backed by shared infrastructure.",
  "files":{
   "static_analyzer/__init__.py":{
    "content_hash":"d28bce4776d09860",
@@ -1008,7 +1008,7 @@
    }
   },
   "static_analyzer/clustering/names/spec.py":{
-   "content_hash":"d368509d94580714",
+   "content_hash":"ffdcb202a6961f3a",
    "module_hash":"10598c7a773bde43",
    "methods":{
     "static_analyzer.clustering.names.spec.ComponentRule":[29,74,"CLASS","326f861fa9f01fd0","ssfQKiFX2OfN"],
@@ -1022,15 +1022,16 @@
     "static_analyzer.clustering.names.spec.ScopeSpec.next_id":[102,108,"METHOD","d5d4062daeadb057","rFS27eUvf8LC"],
     "static_analyzer.clustering.names.spec.ScopeSpec.to_dict":[110,116,"METHOD","760be195889a36b9","tYmoMYaaBSLl"],
     "static_analyzer.clustering.names.spec.ScopeSpec.from_dict":[119,126,"METHOD","f46e2f261ec00485","OfiTX9mV_PoG"],
-    "static_analyzer.clustering.names.spec.TreeSpec":[134,197,"CLASS","53df76d4f65541e6","gm_1Jl8yY4vT"],
+    "static_analyzer.clustering.names.spec.TreeSpec":[134,209,"CLASS","af8ce71df5df4b0e","gm_1Jl8yY4vT"],
     "static_analyzer.clustering.names.spec.TreeSpec.scope":[140,141,"METHOD","0a419ca652fc85c5","oODtS-huQJwV"],
     "static_analyzer.clustering.names.spec.TreeSpec.set_scope":[143,144,"METHOD","ea43739c745d43a6","NfQIrLthW1_B"],
     "static_analyzer.clustering.names.spec.TreeSpec.reroot":[146,178,"METHOD","c5097c67690d2633","kBz1dZdmPd9X"],
     "static_analyzer.clustering.names.spec.TreeSpec.reroot.moved":[155,159,"FUNCTION","7f094c76eedd1c29","E0RjXvB-S7L5"],
-    "static_analyzer.clustering.names.spec.TreeSpec.to_dict":[180,184,"METHOD","b42feac3d6cfecde","f4pQY-H4I5ds"],
-    "static_analyzer.clustering.names.spec.TreeSpec.from_dict":[187,193,"METHOD","84930ec95ca79c46","g7OOlIuGAIwL"],
-    "static_analyzer.clustering.names.spec.TreeSpec._tree_order":[195,197,"METHOD","42fdb797a917d135","9yk1cTiE-lpo"],
-    "static_analyzer.clustering.names.spec.is_root":[200,201,"FUNCTION","8f3f4118772bd97a","MnMxFkaqqCxA"]
+    "static_analyzer.clustering.names.spec.TreeSpec.renumber":[180,190,"METHOD","19c5d51eec30f54d","7jl6z4own_-_"],
+    "static_analyzer.clustering.names.spec.TreeSpec.to_dict":[192,196,"METHOD","b42feac3d6cfecde","f4pQY-H4I5ds"],
+    "static_analyzer.clustering.names.spec.TreeSpec.from_dict":[199,205,"METHOD","84930ec95ca79c46","g7OOlIuGAIwL"],
+    "static_analyzer.clustering.names.spec.TreeSpec._tree_order":[207,209,"METHOD","42fdb797a917d135","9yk1cTiE-lpo"],
+    "static_analyzer.clustering.names.spec.is_root":[212,213,"FUNCTION","8f3f4118772bd97a","MnMxFkaqqCxA"]
    }
   },
   "static_analyzer/clustering/names/split.py":{
@@ -1078,35 +1079,38 @@
    }
   },
   "static_analyzer/clustering/service.py":{
-   "content_hash":"4c9c3f3ab8666b39",
-   "module_hash":"6b60c7c676a1e718",
+   "content_hash":"dd2fb0ea2f701418",
+   "module_hash":"21d32e4ea81d5bd5",
    "methods":{
-    "static_analyzer.clustering.service.file_leaf_clusters":[50,69,"FUNCTION","9cf79d55a311c138","0fu-5QSHqwAO"],
-    "static_analyzer.clustering.service.unit_links":[72,89,"FUNCTION","a60ed65c3a4cf78d","JeArJhUNWXPb"],
-    "static_analyzer.clustering.service.ClusteringService":[92,474,"CLASS","9c81c304fad8264c","z7biHFIMXA52"],
-    "static_analyzer.clustering.service.ClusteringService.__init__":[103,109,"METHOD","f6ac2002a6369921","ossRtqJ8KyzP"],
-    "static_analyzer.clustering.service.ClusteringService.build_full_hierarchy":[111,121,"METHOD","bda544bccdda5725","AaAIvtiL_FD2"],
-    "static_analyzer.clustering.service.ClusteringService.build_incremental_hierarchy":[123,151,"METHOD","64f9b89cdd5206fc","j5bfx1s73P7K"],
-    "static_analyzer.clustering.service.ClusteringService.build_scope_hierarchy":[153,176,"METHOD","f2dd401b87c054df","ngvyGjpuVaoz"],
-    "static_analyzer.clustering.service.ClusteringService._read":[178,181,"METHOD","4f744e5b81bd9e55","oS07pbQeNVTK"],
-    "static_analyzer.clustering.service.ClusteringService._materialize":[183,243,"METHOD","36388eeb0053b95d","saXHyye9ZbdD"],
-    "static_analyzer.clustering.service.ClusteringService._open":[245,276,"METHOD","6d18925e1e95f9d3","P54FL8uxlFsy"],
-    "static_analyzer.clustering.service.ClusteringService._scope_units":[278,286,"METHOD","fccee08eb3132ae5","Iwm1p18oNTgt"],
-    "static_analyzer.clustering.service.ClusteringService._scope_rules":[288,305,"METHOD","44fa7b550e584fab","1ficbD5i159A"],
-    "static_analyzer.clustering.service.ClusteringService._drop_scopes_below":[307,309,"METHOD","59d8df0911a875af","rlJ-x1c-U6OD"],
-    "static_analyzer.clustering.service.ClusteringService._admit_new_scopes":[311,352,"METHOD","dfc6391fc1fb7aba","UtbzcsuU99l9"],
-    "static_analyzer.clustering.service.ClusteringService._admit_by_links":[354,375,"METHOD","0980dcebcf1cd970","GnclJrwIdSSM"],
-    "static_analyzer.clustering.service.ClusteringService._retire_empty_rules":[377,387,"METHOD","7c5935d771415edc","-i5vuuMYQOrm"],
-    "static_analyzer.clustering.service.ClusteringService._placement_reason":[390,407,"METHOD","cc9f5feee98e286a","gxS6rGh3t4tX"],
-    "static_analyzer.clustering.service.ClusteringService._leaf_clusters":[410,428,"METHOD","1a11cf692d6fdae8","bYooaXBpe9q1"],
-    "static_analyzer.clustering.service.ClusteringService._induced_graphs":[431,443,"METHOD","4252434a44b9b818","DLnRYcdP5zXY"],
-    "static_analyzer.clustering.service.ClusteringService._build_connections":[446,474,"METHOD","b34ee2c5e60f6d03","AYHTV5ffhxRt"],
-    "static_analyzer.clustering.service._Baseline":[477,499,"CLASS","45aaf5baccd9dafa","OQ39ebmTouxs"],
-    "static_analyzer.clustering.service._Baseline.__init__":[485,493,"METHOD","30e7e680e6e05ac1","JQw33xm8mIto"],
-    "static_analyzer.clustering.service._Baseline.component_ids":[495,496,"METHOD","8c2e2563ce19bb25","1mZA2axIIav_"],
-    "static_analyzer.clustering.service._Baseline.is_new":[498,499,"METHOD","56a774519d82eeed","FNzwVUJ4izcs"],
-    "static_analyzer.clustering.service.hierarchy_differs":[502,520,"FUNCTION","58c11cbf69223e98","4uIInTTShugU"],
-    "static_analyzer.clustering.service._scopes":[523,527,"FUNCTION","2c9992d822fca100","2hNjMeGAiPMg"]
+    "static_analyzer.clustering.service.file_overlap":[57,67,"FUNCTION","9245f57cdd79f577","DweIcO3dnZyZ"],
+    "static_analyzer.clustering.service.file_leaf_clusters":[70,89,"FUNCTION","9cf79d55a311c138","0fu-5QSHqwAO"],
+    "static_analyzer.clustering.service.unit_links":[92,109,"FUNCTION","a60ed65c3a4cf78d","JeArJhUNWXPb"],
+    "static_analyzer.clustering.service.ClusteringService":[112,602,"CLASS","714cc185fb50e4c1","z7biHFIMXA52"],
+    "static_analyzer.clustering.service.ClusteringService.__init__":[123,131,"METHOD","8813c7cc40ec256d","ossRtqJ8KyzP"],
+    "static_analyzer.clustering.service.ClusteringService.build_full_hierarchy":[133,158,"METHOD","c6c8126e9f1aacce","AaAIvtiL_FD2"],
+    "static_analyzer.clustering.service.ClusteringService.build_incremental_hierarchy":[160,188,"METHOD","64f9b89cdd5206fc","j5bfx1s73P7K"],
+    "static_analyzer.clustering.service.ClusteringService.build_scope_hierarchy":[190,213,"METHOD","f2dd401b87c054df","ngvyGjpuVaoz"],
+    "static_analyzer.clustering.service.ClusteringService._read":[215,218,"METHOD","4f744e5b81bd9e55","oS07pbQeNVTK"],
+    "static_analyzer.clustering.service.ClusteringService._materialize":[220,280,"METHOD","36388eeb0053b95d","saXHyye9ZbdD"],
+    "static_analyzer.clustering.service.ClusteringService._carry_ids":[282,371,"METHOD","991eaf72a801707b","WgYTSyc38Iui"],
+    "static_analyzer.clustering.service.ClusteringService._carry_ids.visit":[306,367,"FUNCTION","9591920ef58e7f30","YkSPugtPoj6Z"],
+    "static_analyzer.clustering.service.ClusteringService._open":[373,404,"METHOD","6d18925e1e95f9d3","P54FL8uxlFsy"],
+    "static_analyzer.clustering.service.ClusteringService._scope_units":[406,414,"METHOD","fccee08eb3132ae5","Iwm1p18oNTgt"],
+    "static_analyzer.clustering.service.ClusteringService._scope_rules":[416,433,"METHOD","44fa7b550e584fab","1ficbD5i159A"],
+    "static_analyzer.clustering.service.ClusteringService._drop_scopes_below":[435,437,"METHOD","59d8df0911a875af","rlJ-x1c-U6OD"],
+    "static_analyzer.clustering.service.ClusteringService._admit_new_scopes":[439,480,"METHOD","dfc6391fc1fb7aba","UtbzcsuU99l9"],
+    "static_analyzer.clustering.service.ClusteringService._admit_by_links":[482,503,"METHOD","0980dcebcf1cd970","GnclJrwIdSSM"],
+    "static_analyzer.clustering.service.ClusteringService._retire_empty_rules":[505,515,"METHOD","7c5935d771415edc","-i5vuuMYQOrm"],
+    "static_analyzer.clustering.service.ClusteringService._placement_reason":[518,535,"METHOD","cc9f5feee98e286a","gxS6rGh3t4tX"],
+    "static_analyzer.clustering.service.ClusteringService._leaf_clusters":[538,556,"METHOD","1a11cf692d6fdae8","bYooaXBpe9q1"],
+    "static_analyzer.clustering.service.ClusteringService._induced_graphs":[559,571,"METHOD","4252434a44b9b818","DLnRYcdP5zXY"],
+    "static_analyzer.clustering.service.ClusteringService._build_connections":[574,602,"METHOD","b34ee2c5e60f6d03","AYHTV5ffhxRt"],
+    "static_analyzer.clustering.service._Baseline":[605,627,"CLASS","45aaf5baccd9dafa","OQ39ebmTouxs"],
+    "static_analyzer.clustering.service._Baseline.__init__":[613,621,"METHOD","30e7e680e6e05ac1","JQw33xm8mIto"],
+    "static_analyzer.clustering.service._Baseline.component_ids":[623,624,"METHOD","8c2e2563ce19bb25","1mZA2axIIav_"],
+    "static_analyzer.clustering.service._Baseline.is_new":[626,627,"METHOD","56a774519d82eeed","FNzwVUJ4izcs"],
+    "static_analyzer.clustering.service.hierarchy_differs":[630,648,"FUNCTION","58c11cbf69223e98","4uIInTTShugU"],
+    "static_analyzer.clustering.service._scopes":[651,655,"FUNCTION","2c9992d822fca100","2hNjMeGAiPMg"]
    }
   },
   "static_analyzer/config.py":{
@@ -2260,7 +2264,7 @@
    }
   },
   "infra/monitoring/telemetry/events.py":{
-   "content_hash":"1fac2e84b0450877",
+   "content_hash":"b954a00e68729383",
    "module_hash":"b16183345b7eb8a0",
    "methods":{
     "infra.monitoring.telemetry.events._app_version":[42,46,"FUNCTION","a60f51e6b22b8fd3","5UblMS1og0O5"],
@@ -2269,23 +2273,24 @@
     "infra.monitoring.telemetry.events.track_tech_stack":[74,93,"FUNCTION","af31649535f483d8","Q0Lvb4mqFgI_"],
     "infra.monitoring.telemetry.events.track_lsp_result":[96,175,"FUNCTION","4a692198711c7989","Btj9NE1jrYYM"],
     "infra.monitoring.telemetry.events.track_unhashed_members":[178,193,"FUNCTION","135e0903e48e1b3c","zCBPzs_vzE_e"],
-    "infra.monitoring.telemetry.events.track_analysis":[196,258,"FUNCTION","3c714e086b4a9f43","B9DFaiRiLIy4"],
-    "infra.monitoring.telemetry.events.track_analysis.wrapper":[206,256,"FUNCTION","03103b06b1442a20","c_9smYe1H1hd"],
-    "infra.monitoring.telemetry.events.capture_error":[261,276,"FUNCTION","5effabc8260b40f5","-9URpjBH7I4G"],
-    "infra.monitoring.telemetry.events._exception_properties":[279,282,"FUNCTION","0c2163d65271c050","RBPuA-JthuM2"]
+    "infra.monitoring.telemetry.events.track_analysis":[196,261,"FUNCTION","2dcb3263eeac4f05","B9DFaiRiLIy4"],
+    "infra.monitoring.telemetry.events.track_analysis.wrapper":[206,259,"FUNCTION","1231442c59db3d23","c_9smYe1H1hd"],
+    "infra.monitoring.telemetry.events.capture_error":[264,279,"FUNCTION","5effabc8260b40f5","-9URpjBH7I4G"],
+    "infra.monitoring.telemetry.events._exception_properties":[282,285,"FUNCTION","0c2163d65271c050","RBPuA-JthuM2"]
    }
   },
   "infra/monitoring/telemetry/schemas.py":{
-   "content_hash":"000bca0f3a910056",
-   "module_hash":"7b1a91e14de057b5",
+   "content_hash":"bc8b2ef0fe781cc5",
+   "module_hash":"4ac3f2a7f96bc8f5",
    "methods":{
-    "infra.monitoring.telemetry.schemas.LanguageStat":[12,15,"CLASS","f996f843ab1fcf79","RSDPaUgUcww1"],
-    "infra.monitoring.telemetry.schemas.RepoScanned":[18,25,"CLASS","6983aa577b86f7e2","JhHwnQ1_NdaL"],
-    "infra.monitoring.telemetry.schemas.LspAnalysisResult":[28,48,"CLASS","35f2fe4436a99345","35aeBS7af7-T"],
-    "infra.monitoring.telemetry.schemas.MemberHashResult":[51,56,"CLASS","0ce6abd28d64577d","qIpjIHnhooT_"],
-    "infra.monitoring.telemetry.schemas.AnalysisStarted":[59,63,"CLASS","82a235e4a38638d0","72EUtLsCSsQM"],
-    "infra.monitoring.telemetry.schemas.AnalysisCompleted":[66,76,"CLASS","91afc5c3eb0f176e","wBR0iFp35cIL"],
-    "infra.monitoring.telemetry.schemas.TokenSnapshot":[79,83,"CLASS","e018d6c4642174a6","uWAHLFQjPRFO"]
+    "infra.monitoring.telemetry.schemas.Carry":[13,19,"CLASS","361674d97537a531","VYhXyMU9encv"],
+    "infra.monitoring.telemetry.schemas.LanguageStat":[22,25,"CLASS","f996f843ab1fcf79","RSDPaUgUcww1"],
+    "infra.monitoring.telemetry.schemas.RepoScanned":[28,35,"CLASS","6983aa577b86f7e2","JhHwnQ1_NdaL"],
+    "infra.monitoring.telemetry.schemas.LspAnalysisResult":[38,58,"CLASS","35f2fe4436a99345","35aeBS7af7-T"],
+    "infra.monitoring.telemetry.schemas.MemberHashResult":[61,66,"CLASS","0ce6abd28d64577d","qIpjIHnhooT_"],
+    "infra.monitoring.telemetry.schemas.AnalysisStarted":[69,73,"CLASS","82a235e4a38638d0","72EUtLsCSsQM"],
+    "infra.monitoring.telemetry.schemas.AnalysisCompleted":[76,90,"CLASS","d4c406f7037d5170","wBR0iFp35cIL"],
+    "infra.monitoring.telemetry.schemas.TokenSnapshot":[93,97,"CLASS","e018d6c4642174a6","uWAHLFQjPRFO"]
    }
   },
   "infra/monitoring/telemetry/service.py":{
@@ -2746,22 +2751,24 @@
    }
   },
   "agents/llm_renderers/scope.py":{
-   "content_hash":"b2ed09da3bc6660c",
-   "module_hash":"7d6ea9315eae3d8c",
+   "content_hash":"1b6849ed74d199d5",
+   "module_hash":"7c6039802f0df6f1",
    "methods":{
-    "agents.llm_renderers.scope.render_scope_context":[31,117,"FUNCTION","3e96bad54dca81c8","Vs69CmVHA2PV"],
-    "agents.llm_renderers.scope._dump":[120,122,"FUNCTION","b04369ba84e04f9d","8cAepfHoOpdz"],
-    "agents.llm_renderers.scope._tokens":[125,126,"FUNCTION","281b26c36081a0c1","ZKjRj7BGyEgj"],
-    "agents.llm_renderers.scope._drop_bordering_files":[129,140,"FUNCTION","b92e4d3e3c6dac20","zfhbpgAQvsKu"],
-    "agents.llm_renderers.scope._one_example_without_locations":[143,147,"FUNCTION","96302c02067f6909","e2F8fTdhiZQ4"],
-    "agents.llm_renderers.scope._files_by_path_only":[150,155,"FUNCTION","3242f1fccc70f750","vqP4KNPbFy1g"],
-    "agents.llm_renderers.scope.scope_file_paths":[166,173,"FUNCTION","196e88458505bf07","PY3hQsHfG4W8"],
-    "agents.llm_renderers.scope.scope_method_names":[176,178,"FUNCTION","6f020d452a78befa","vkBhbbLLEE5b"],
-    "agents.llm_renderers.scope._group_file_reasons":[181,198,"FUNCTION","e1b24414fef3245b","W07LfNyIGkdb"],
-    "agents.llm_renderers.scope._known_connections":[201,230,"FUNCTION","f45bdaebe829a011","gM-zpwi19IH5"],
-    "agents.llm_renderers.scope._example":[233,242,"FUNCTION","2f266fd945e87784","ecBisb9-s4r3"],
-    "agents.llm_renderers.scope._location":[245,246,"FUNCTION","de4e1a81c41b5a7d","lP2VmhZNbCo4"],
-    "agents.llm_renderers.scope._boundary_reasons":[249,290,"FUNCTION","a58537a052f3b159","vGWCgeEMpPpN"]
+    "agents.llm_renderers.scope.Previous":[33,39,"CLASS","dd5540d2c822d25b","r0K79-2Gx0NX"],
+    "agents.llm_renderers.scope.render_scope_context":[42,134,"FUNCTION","d98a37ad565a1517","Vs69CmVHA2PV"],
+    "agents.llm_renderers.scope.shown_name":[137,143,"FUNCTION","a8d06b9050655c5a","lIHmNPYEvCwJ"],
+    "agents.llm_renderers.scope._dump":[146,148,"FUNCTION","b04369ba84e04f9d","8cAepfHoOpdz"],
+    "agents.llm_renderers.scope._tokens":[151,152,"FUNCTION","281b26c36081a0c1","ZKjRj7BGyEgj"],
+    "agents.llm_renderers.scope._drop_bordering_files":[155,166,"FUNCTION","b92e4d3e3c6dac20","zfhbpgAQvsKu"],
+    "agents.llm_renderers.scope._one_example_without_locations":[169,173,"FUNCTION","96302c02067f6909","e2F8fTdhiZQ4"],
+    "agents.llm_renderers.scope._files_by_path_only":[176,181,"FUNCTION","3242f1fccc70f750","vqP4KNPbFy1g"],
+    "agents.llm_renderers.scope.scope_file_paths":[192,199,"FUNCTION","196e88458505bf07","PY3hQsHfG4W8"],
+    "agents.llm_renderers.scope.scope_method_names":[202,204,"FUNCTION","6f020d452a78befa","vkBhbbLLEE5b"],
+    "agents.llm_renderers.scope._group_file_reasons":[207,224,"FUNCTION","e1b24414fef3245b","W07LfNyIGkdb"],
+    "agents.llm_renderers.scope._known_connections":[227,256,"FUNCTION","f45bdaebe829a011","gM-zpwi19IH5"],
+    "agents.llm_renderers.scope._example":[259,268,"FUNCTION","2f266fd945e87784","ecBisb9-s4r3"],
+    "agents.llm_renderers.scope._location":[271,272,"FUNCTION","de4e1a81c41b5a7d","lP2VmhZNbCo4"],
+    "agents.llm_renderers.scope._boundary_reasons":[275,316,"FUNCTION","a58537a052f3b159","vGWCgeEMpPpN"]
    }
   },
   "agents/model_capabilities.py":{
@@ -2848,28 +2855,28 @@
    }
   },
   "agents/scope_analysis_agent.py":{
-   "content_hash":"7805fe95b657d102",
-   "module_hash":"f65794ff03543000",
+   "content_hash":"383c98fc55beba0c",
+   "module_hash":"2198d31ee5a4838f",
    "methods":{
-    "agents.scope_analysis_agent.ScopeComponentSemantics":[52,64,"CLASS","e3134fc375f2f704","RTZT4ILLecYP"],
-    "agents.scope_analysis_agent.ScopeComponentSemantics.llm_str":[63,64,"METHOD","a0ff3a55469bd013","W38-ur5uDyjw"],
-    "agents.scope_analysis_agent.ScopeRelationSemantics":[67,83,"CLASS","ee046c2a0efdfc41","avlfReRM5hj6"],
-    "agents.scope_analysis_agent.ScopeRelationSemantics.llm_str":[82,83,"METHOD","cd63bd6ae8cdf066","50jY2GSRd5nt"],
-    "agents.scope_analysis_agent.ScopeAnalysisResult":[86,96,"CLASS","75ae5d50fd203814","czD7CdHux142"],
-    "agents.scope_analysis_agent.ScopeAnalysisResult.llm_str":[93,96,"METHOD","6228b04cafc73969","iDtZJB8KpR5F"],
-    "agents.scope_analysis_agent.RepositoryToolBudget":[99,107,"CLASS","c7068b9606b736a3","TpuCVjNmlCE8"],
-    "agents.scope_analysis_agent.RepositoryToolBudget._matches_tool_filter":[106,107,"METHOD","b6285b80e2d3aa12","MgNuX4T4ZvZ0"],
-    "agents.scope_analysis_agent.ScopeInputBudget":[110,163,"CLASS","3a99545194271c2b","8M7ja-ESkKGb"],
-    "agents.scope_analysis_agent.ScopeInputBudget.__init__":[113,115,"METHOD","c0c9af8e2f408841","vObadmILQOjf"],
-    "agents.scope_analysis_agent.ScopeInputBudget.count_tokens":[118,128,"METHOD","0e78c84cf05146d7","0yf4WsTi5fQp"],
-    "agents.scope_analysis_agent.ScopeInputBudget.wrap_model_call":[130,163,"METHOD","84a41e84df5c0a70","g6xbyEX66yXI"],
-    "agents.scope_analysis_agent.TransientErrorRetry":[166,181,"CLASS","ced8a62ae91c0fb2","rFVXBchVDmh0"],
-    "agents.scope_analysis_agent.TransientErrorRetry.__init__":[172,173,"METHOD","50fc8ca8f0bc36be","OhgJyLcYKkjt"],
-    "agents.scope_analysis_agent.TransientErrorRetry.wrap_model_call":[175,181,"METHOD","e76b9ad7845c947a","qi_c1iJq2uFG"],
-    "agents.scope_analysis_agent.ScopeAnalysisAgent":[184,300,"CLASS","82b5a219d730a243","orQZCQM7oqUg"],
-    "agents.scope_analysis_agent.ScopeAnalysisAgent.__init__":[187,197,"METHOD","17277fd8c824fe9b","HyMFkIU_AETc"],
-    "agents.scope_analysis_agent.ScopeAnalysisAgent.analyze":[199,300,"METHOD","d1d1be04a84ad2ba","Pd8rX8A4XvrH"],
-    "agents.scope_analysis_agent.ScopeAnalysisAgent.analyze.invoke":[255,266,"FUNCTION","6e08d02011e71608","lY-slTBngf3Q"]
+    "agents.scope_analysis_agent.ScopeComponentSemantics":[53,65,"CLASS","e3134fc375f2f704","RTZT4ILLecYP"],
+    "agents.scope_analysis_agent.ScopeComponentSemantics.llm_str":[64,65,"METHOD","a0ff3a55469bd013","W38-ur5uDyjw"],
+    "agents.scope_analysis_agent.ScopeRelationSemantics":[68,84,"CLASS","ee046c2a0efdfc41","avlfReRM5hj6"],
+    "agents.scope_analysis_agent.ScopeRelationSemantics.llm_str":[83,84,"METHOD","cd63bd6ae8cdf066","50jY2GSRd5nt"],
+    "agents.scope_analysis_agent.ScopeAnalysisResult":[87,97,"CLASS","75ae5d50fd203814","czD7CdHux142"],
+    "agents.scope_analysis_agent.ScopeAnalysisResult.llm_str":[94,97,"METHOD","6228b04cafc73969","iDtZJB8KpR5F"],
+    "agents.scope_analysis_agent.RepositoryToolBudget":[100,108,"CLASS","c7068b9606b736a3","TpuCVjNmlCE8"],
+    "agents.scope_analysis_agent.RepositoryToolBudget._matches_tool_filter":[107,108,"METHOD","b6285b80e2d3aa12","MgNuX4T4ZvZ0"],
+    "agents.scope_analysis_agent.ScopeInputBudget":[111,164,"CLASS","3a99545194271c2b","8M7ja-ESkKGb"],
+    "agents.scope_analysis_agent.ScopeInputBudget.__init__":[114,116,"METHOD","c0c9af8e2f408841","vObadmILQOjf"],
+    "agents.scope_analysis_agent.ScopeInputBudget.count_tokens":[119,129,"METHOD","0e78c84cf05146d7","0yf4WsTi5fQp"],
+    "agents.scope_analysis_agent.ScopeInputBudget.wrap_model_call":[131,164,"METHOD","84a41e84df5c0a70","g6xbyEX66yXI"],
+    "agents.scope_analysis_agent.TransientErrorRetry":[167,182,"CLASS","ced8a62ae91c0fb2","rFVXBchVDmh0"],
+    "agents.scope_analysis_agent.TransientErrorRetry.__init__":[173,174,"METHOD","50fc8ca8f0bc36be","OhgJyLcYKkjt"],
+    "agents.scope_analysis_agent.TransientErrorRetry.wrap_model_call":[176,182,"METHOD","e76b9ad7845c947a","qi_c1iJq2uFG"],
+    "agents.scope_analysis_agent.ScopeAnalysisAgent":[185,303,"CLASS","b3576dd67e8d87b2","orQZCQM7oqUg"],
+    "agents.scope_analysis_agent.ScopeAnalysisAgent.__init__":[188,198,"METHOD","17277fd8c824fe9b","HyMFkIU_AETc"],
+    "agents.scope_analysis_agent.ScopeAnalysisAgent.analyze":[200,303,"METHOD","7d29431cc93597da","Pd8rX8A4XvrH"],
+    "agents.scope_analysis_agent.ScopeAnalysisAgent.analyze.invoke":[258,269,"FUNCTION","6e08d02011e71608","lY-slTBngf3Q"]
    }
   },
   "agents/tools/base.py":{
@@ -2909,17 +2916,17 @@
    }
   },
   "codeboarding_cli/commands/full_analysis.py":{
-   "content_hash":"db1f102a9d4c2356",
-   "module_hash":"b730ae6d41ba0ba6",
+   "content_hash":"4c1563a396358e5a",
+   "module_hash":"b6272f3898fb6f2d",
    "methods":{
-    "codeboarding_cli.commands.full_analysis.add_arguments":[28,61,"FUNCTION","5d7c8a2590986f42","_rzSL4b22otj"],
-    "codeboarding_cli.commands.full_analysis.validate_arguments":[64,81,"FUNCTION","83b7170a4e43fea1","KfK3ikpGErGq"],
-    "codeboarding_cli.commands.full_analysis.run_from_args":[84,90,"FUNCTION","4551f4f41d2ba4b0","Wk9JaBFQvH_A"],
-    "codeboarding_cli.commands.full_analysis._run_local":[93,127,"FUNCTION","bf3074387d2a6e53","XwXg902E5Ti0"],
-    "codeboarding_cli.commands.full_analysis._run_local.scope":[107,115,"FUNCTION","6cd25ad288b45278","pYGzF2pTGqH3"],
-    "codeboarding_cli.commands.full_analysis._run_remote":[130,171,"FUNCTION","c16a04f6aed69cb6","htZdCpONHVpD"],
-    "codeboarding_cli.commands.full_analysis._process_one_remote":[174,219,"FUNCTION","c7f009fe8a0f9731","A6NpNZuTbxyP"],
-    "codeboarding_cli.commands.full_analysis._process_one_remote.scope":[181,214,"FUNCTION","911f7712f60fe12d","C73dC1gRgQTx"]
+    "codeboarding_cli.commands.full_analysis.add_arguments":[29,62,"FUNCTION","5d7c8a2590986f42","_rzSL4b22otj"],
+    "codeboarding_cli.commands.full_analysis.validate_arguments":[65,82,"FUNCTION","83b7170a4e43fea1","KfK3ikpGErGq"],
+    "codeboarding_cli.commands.full_analysis.run_from_args":[85,91,"FUNCTION","4551f4f41d2ba4b0","Wk9JaBFQvH_A"],
+    "codeboarding_cli.commands.full_analysis._run_local":[94,129,"FUNCTION","71a5f5f4567cec9b","XwXg902E5Ti0"],
+    "codeboarding_cli.commands.full_analysis._run_local.scope":[108,117,"FUNCTION","e1fade98a1e6ecee","pYGzF2pTGqH3"],
+    "codeboarding_cli.commands.full_analysis._run_remote":[132,173,"FUNCTION","c16a04f6aed69cb6","htZdCpONHVpD"],
+    "codeboarding_cli.commands.full_analysis._process_one_remote":[176,221,"FUNCTION","c7f009fe8a0f9731","A6NpNZuTbxyP"],
+    "codeboarding_cli.commands.full_analysis._process_one_remote.scope":[183,216,"FUNCTION","911f7712f60fe12d","C73dC1gRgQTx"]
    }
   },
   "codeboarding_cli/commands/incremental_analysis.py":{
@@ -2982,17 +2989,17 @@
    "methods":{"codeboarding_cli.view_instructions.print_view_instructions":[20,41,"FUNCTION","bc747fc4fe414cad","MFSfz18imgGr"]}
   },
   "codeboarding_workflows/analysis.py":{
-   "content_hash":"9382b4d03744b68c",
-   "module_hash":"2afc669af1f2b0a2",
+   "content_hash":"ca2618dcd8940ec3",
+   "module_hash":"2f0a856d03ff22da",
    "methods":{
-    "codeboarding_workflows.analysis.build_generator":[51,70,"FUNCTION","c9107add1f45eca5","IDUaEBkkRmPg"],
-    "codeboarding_workflows.analysis.run_full":[73,99,"FUNCTION","d06ee47eb3ddc21f","2FQ8sKriHby7"],
-    "codeboarding_workflows.analysis.run_partial":[102,180,"FUNCTION","7d3e87861f3d473b","7zcMHGg0bXjh"],
-    "codeboarding_workflows.analysis.run_incremental":[183,222,"FUNCTION","159e755d6942b302","5_C6SVRsxF3N"],
-    "codeboarding_workflows.analysis.run_incremental_workflow":[225,238,"FUNCTION","de1c7e044f647ca9","88oC5DbapVcF"],
-    "codeboarding_workflows.analysis._baseline_metadata":[241,251,"FUNCTION","ea91c60cd0212bf4","Pm9rSp6LQ1So"],
-    "codeboarding_workflows.analysis._load_baseline":[254,265,"FUNCTION","fd138f669fcb0039","WM0A39JVVvnh"],
-    "codeboarding_workflows.analysis._run_from_baseline":[268,289,"FUNCTION","c590d28b1715ce3d","HT2pDBwXWRhQ"]
+    "codeboarding_workflows.analysis.build_generator":[52,77,"FUNCTION","8a897496d307cf77","IDUaEBkkRmPg"],
+    "codeboarding_workflows.analysis.run_full":[80,108,"FUNCTION","d125e961f7bc8288","2FQ8sKriHby7"],
+    "codeboarding_workflows.analysis.run_partial":[111,190,"FUNCTION","54b72d6c5e3a297e","7zcMHGg0bXjh"],
+    "codeboarding_workflows.analysis.run_incremental":[193,232,"FUNCTION","159e755d6942b302","5_C6SVRsxF3N"],
+    "codeboarding_workflows.analysis.run_incremental_workflow":[235,248,"FUNCTION","de1c7e044f647ca9","88oC5DbapVcF"],
+    "codeboarding_workflows.analysis._baseline_metadata":[251,261,"FUNCTION","ea91c60cd0212bf4","Pm9rSp6LQ1So"],
+    "codeboarding_workflows.analysis._load_baseline":[264,275,"FUNCTION","fd138f669fcb0039","WM0A39JVVvnh"],
+    "codeboarding_workflows.analysis._run_from_baseline":[278,299,"FUNCTION","c590d28b1715ce3d","HT2pDBwXWRhQ"]
    }
   },
   "codeboarding_workflows/fingerprint_diff.py":{
@@ -3175,83 +3182,84 @@
    }
   },
   "diagram_analysis/diagram_generator.py":{
-   "content_hash":"d5c52bd101b9d777",
-   "module_hash":"458dc7c5f35b9408",
+   "content_hash":"af35c7d5207443f9",
+   "module_hash":"79aa0ef2ea24334b",
    "methods":{
-    "diagram_analysis.diagram_generator._empty_analysis_message":[98,112,"FUNCTION","3e4a89da2583b09a","pF5v1QX9fZSb"],
-    "diagram_analysis.diagram_generator._component_depth":[115,119,"FUNCTION","0ea9d71686c23da1","a7Sdn_upzhyv"],
-    "diagram_analysis.diagram_generator._component_expansion_seeds":[122,128,"FUNCTION","0a5528dfa0af24e7","oglpxzKUWj0X"],
-    "diagram_analysis.diagram_generator._member_keys":[131,135,"FUNCTION","d4fdba5da7f5a3d7","_mDB2i336A_E"],
-    "diagram_analysis.diagram_generator._owned_method_keys":[138,140,"FUNCTION","2adf4b2943e61f25","xkXd8RXMBvPO"],
-    "diagram_analysis.diagram_generator._key_entity_is_owned":[143,153,"FUNCTION","cefd816878df9699","6aD3u3Ajo0gz"],
-    "diagram_analysis.diagram_generator._reconcile_child_scope":[156,210,"FUNCTION","5049182be6aa645c","DuxMJvKRIcfL"],
-    "diagram_analysis.diagram_generator._graft_entered_methods":[213,234,"FUNCTION","289554826024fab3","wU6G6pY6uWIG"],
-    "diagram_analysis.diagram_generator._append_method":[237,243,"FUNCTION","79df3c2ea1739b83","WELYIuLoZaBv"],
-    "diagram_analysis.diagram_generator._ComponentBaseline":[247,255,"CLASS","251a242615dd8c33","vPOoBXrYVtWu"],
-    "diagram_analysis.diagram_generator._MembershipBaseline":[259,266,"CLASS","1aeede5235f76440","jk0trcjKGEAh"],
-    "diagram_analysis.diagram_generator._IncrementalPreparation":[270,280,"CLASS","f6d344cf994f2da9","SCVZlU3wQjZG"],
-    "diagram_analysis.diagram_generator._IncrementalPreparation.has_changes":[279,280,"METHOD","3209b1ea207fe184","Xl7LYRRD3neh"],
-    "diagram_analysis.diagram_generator._iter_incremental_scopes":[283,290,"FUNCTION","0481810ea7bef063","A8uH_Gr824zA"],
-    "diagram_analysis.diagram_generator._capture_baseline_member_keys":[293,310,"FUNCTION","a3c1ba9d830f7147","rgkaLIU6xsBu"],
-    "diagram_analysis.diagram_generator._capture_membership_baseline":[313,344,"FUNCTION","ea6f95809601be69","yxczjRPi1-zR"],
-    "diagram_analysis.diagram_generator._restore_unchanged_metadata":[347,398,"FUNCTION","2c648f0895c14bae","UJ4d0go9mL7v"],
-    "diagram_analysis.diagram_generator._fully_unchanged_component_ids":[401,432,"FUNCTION","2679d66c8e4bf765","K5Vw2FQ5_k49"],
-    "diagram_analysis.diagram_generator._restore_unchanged_subtrees":[435,467,"FUNCTION","ebc11c8410f1996d","RaNyjxTY0rSQ"],
-    "diagram_analysis.diagram_generator._incremental_changed_component_ids":[470,525,"FUNCTION","5d140468d6757065","TrEhssxirlo0"],
-    "diagram_analysis.diagram_generator.distinguish_expanded_component_names":[528,566,"FUNCTION","2b23efc5075e4fb8","s6fVmWwZMwsw"],
-    "diagram_analysis.diagram_generator.DiagramGenerator":[569,1783,"CLASS","92227a759fa8199a","gtuXnq9RXnjp"],
-    "diagram_analysis.diagram_generator.DiagramGenerator.__init__":[570,648,"METHOD","6965ad806795437b","A8GxZ3EnR9WR"],
-    "diagram_analysis.diagram_generator.DiagramGenerator.process_component":[651,654,"METHOD","dc8a5a3bc49e165b","qMddfp1C1h5o"],
-    "diagram_analysis.diagram_generator.DiagramGenerator.deterministic_analysis":[656,735,"METHOD","5c67abcffd1586ce","eqjpFNIkMuZY"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._stored_tree_spec":[737,750,"METHOD","1c78d597ced6bd6f","mLOPds0br7AQ"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._scope_agent":[752,760,"METHOD","b08b0cbe8b9b5ef5","TO97tO-Ywlen"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._enrich_scope":[762,778,"METHOD","d5e0af0b808bd692","9d0DGuzxK-NU"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._apply_scope_semantics":[780,831,"METHOD","ba871e70c0c423de","9es2qdYpn0ir"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._record_names":[833,837,"METHOD","8645c75172cc722b","tICDVBCtlq7x"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._record_partial_names":[839,846,"METHOD","66178fd0ea80f9e7","Fa8RS5zuYenJ"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._enclosing_names":[848,855,"METHOD","a3e13aabde59b64a","BagmRaIoXXLD"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._enrich_incremental_scopes":[857,907,"METHOD","fc442333a5c3dce5","QANvlW_rYCOS"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._incremental_changed_files":[909,920,"METHOD","26df7c31cff0ce2a","ZtWarHXzNQX3"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._group_files":[922,933,"METHOD","781a6cdeeab15150","K_9zuanqbz1l"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._group_member_keys":[935,946,"METHOD","8a124d69c29d1f40","JCgcf3ZFoPmO"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._cluster_scopes":[949,955,"METHOD","1721b234f77cc8f6","a5nqxTXZzacm"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._tree_spec_dict":[957,958,"METHOD","d36a0006797d89ac","wQigKe_wBjVA"],
-    "diagram_analysis.diagram_generator.DiagramGenerator.agent_init":[960,964,"METHOD","76a1d5e442a1a603","dLRdsabqx1SJ"],
-    "diagram_analysis.diagram_generator.DiagramGenerator.prepare_analysis":[966,981,"METHOD","09aea02fab3356c5","Omw-KjBBpkSx"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._initialize_stats_writer":[983,993,"METHOD","a55108a32ca9f564","HTAiDcxhhXjZ"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._prepare_incremental_clustering":[995,1061,"METHOD","b9577ad21f7d2468","VxhNm0kgT5kE"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._expandable_ids_for_tree":[1063,1095,"METHOD","5505bf1dbcb09a2c","F5BbY6Uad1di"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._expandable_ids_for_tree.is_expandable":[1073,1082,"FUNCTION","fd08ee10c8cc4e08","VVwz6pkUc68b"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._expandable_ids_for_tree.precomputed_ids":[1084,1089,"FUNCTION","75fb0789b7ec6fa5","_zz9E5d_j4dy"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._process_component":[1097,1118,"METHOD","1a4978fdb393943a","ytMP_SQ8JyYV"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._run_health_report":[1120,1138,"METHOD","31b5445440d49d51","hocIH4Ybwsa2"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._strip_ignored":[1140,1160,"METHOD","df8d2b37a36f6225","i0zF9sCXuy3v"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._build_file_coverage":[1162,1171,"METHOD","30bc4b6234e0956e","PC4eBmJ0A6Cm"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._write_file_coverage":[1173,1189,"METHOD","2cceb77171d8f401","MxQV8i7JHN2t"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._changed_files_for_static_analysis":[1191,1204,"METHOD","c7d9de90ea7b5c04","PbF08WyFWWHi"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._get_static_with_injected_analyzer":[1206,1222,"METHOD","926f824e7f1b4706","A6JqZw4aG_tr"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._get_static_with_new_analyzer":[1224,1238,"METHOD","96aeb631a3791346","sKhWvejCsrln"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._persist_static_analysis_artifact":[1240,1246,"METHOD","33fae970899d64e1","Y_jqNpVnP_qJ"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._source_tree_fingerprint_map":[1248,1252,"METHOD","50bccb63b5e441cb","yRzfOasUKlu2"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._source_tree_hash":[1254,1256,"METHOD","91a242ffeae08e87","ZaOU15jP06yo"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._build_component_scope":[1258,1276,"METHOD","01b51411808511ef","A6FRa_OjNNBa"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._generate_subcomponents":[1278,1360,"METHOD","62aba420300ec278","RGaqcBpIMyqS"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._generate_subcomponents.submit_component":[1302,1306,"FUNCTION","caba3a0bd7ec7a98","F7ljJXJtJ8hE"],
-    "diagram_analysis.diagram_generator.DiagramGenerator.generate_analysis":[1363,1397,"METHOD","319724a6ea7fef81","w-_vZgEaIYsk"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._save_progress":[1399,1426,"METHOD","c6a7ff15e4f4dd0b","2NsJGH9ZN9GQ"],
-    "diagram_analysis.diagram_generator.DiagramGenerator.rebuild_global_relations":[1428,1487,"METHOD","9bfe6c9ca76e9ff4","D73r8aQdvs7x"],
-    "diagram_analysis.diagram_generator.DiagramGenerator.finalize_for_save":[1489,1505,"METHOD","137822fb1021237e","52oktfkmQVfB"],
-    "diagram_analysis.diagram_generator.DiagramGenerator.finalize_and_save":[1507,1561,"METHOD","6648af8d131f876c","lRLP-oV2-_Pm"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._build_file_coverage_summary":[1563,1564,"METHOD","fc1f9daec0aecee6","uFq97TWXuJDv"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._rescope_child_analyses":[1566,1600,"METHOD","06f9609d8cd4b0fc","D9sXQVGXwZZB"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._apply_incremental_hierarchy":[1602,1637,"METHOD","de7f48ba0506a878","CGLfhij_aaRc"],
-    "diagram_analysis.diagram_generator.DiagramGenerator.generate_analysis_incremental":[1640,1763,"METHOD","0b9dcdf597113f2f","Z4z7cpYM0Dci"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._refresh_files_index":[1765,1783,"METHOD","2f755384d04325e3","AJDF2O-QXIUN"],
-    "diagram_analysis.diagram_generator.assert_scope_containment":[1786,1814,"FUNCTION","bb3641628652828c","2qB-jJ7y5m_5"],
-    "diagram_analysis.diagram_generator._unhashed_member_counts":[1817,1833,"FUNCTION","0e0a720b62eb2d10","wsc_QNSV7uzA"],
-    "diagram_analysis.diagram_generator._collect_components_by_id":[1836,1851,"FUNCTION","5ddebec0bc81a8ab","kTzoS2vpycLC"],
-    "diagram_analysis.diagram_generator._drop_removed_subtree_analyses":[1854,1858,"FUNCTION","60bded4cd2d7778f","xiIc6ppmlLA_"],
-    "diagram_analysis.diagram_generator._merge_sub_analyses":[1861,1889,"FUNCTION","127520ec08bf03e1","HNFGM6usaXXI"]
+    "diagram_analysis.diagram_generator._empty_analysis_message":[101,115,"FUNCTION","3e4a89da2583b09a","pF5v1QX9fZSb"],
+    "diagram_analysis.diagram_generator._component_depth":[118,122,"FUNCTION","0ea9d71686c23da1","a7Sdn_upzhyv"],
+    "diagram_analysis.diagram_generator._component_expansion_seeds":[125,131,"FUNCTION","0a5528dfa0af24e7","oglpxzKUWj0X"],
+    "diagram_analysis.diagram_generator._member_keys":[134,138,"FUNCTION","d4fdba5da7f5a3d7","_mDB2i336A_E"],
+    "diagram_analysis.diagram_generator._owned_method_keys":[141,143,"FUNCTION","2adf4b2943e61f25","xkXd8RXMBvPO"],
+    "diagram_analysis.diagram_generator._key_entity_is_owned":[146,156,"FUNCTION","cefd816878df9699","6aD3u3Ajo0gz"],
+    "diagram_analysis.diagram_generator._reconcile_child_scope":[159,213,"FUNCTION","5049182be6aa645c","DuxMJvKRIcfL"],
+    "diagram_analysis.diagram_generator._graft_entered_methods":[216,237,"FUNCTION","289554826024fab3","wU6G6pY6uWIG"],
+    "diagram_analysis.diagram_generator._append_method":[240,246,"FUNCTION","79df3c2ea1739b83","WELYIuLoZaBv"],
+    "diagram_analysis.diagram_generator._ComponentBaseline":[250,258,"CLASS","251a242615dd8c33","vPOoBXrYVtWu"],
+    "diagram_analysis.diagram_generator._MembershipBaseline":[262,269,"CLASS","1aeede5235f76440","jk0trcjKGEAh"],
+    "diagram_analysis.diagram_generator._IncrementalPreparation":[273,283,"CLASS","f6d344cf994f2da9","SCVZlU3wQjZG"],
+    "diagram_analysis.diagram_generator._IncrementalPreparation.has_changes":[282,283,"METHOD","3209b1ea207fe184","Xl7LYRRD3neh"],
+    "diagram_analysis.diagram_generator._iter_incremental_scopes":[286,293,"FUNCTION","0481810ea7bef063","A8uH_Gr824zA"],
+    "diagram_analysis.diagram_generator._capture_baseline_member_keys":[296,313,"FUNCTION","a3c1ba9d830f7147","rgkaLIU6xsBu"],
+    "diagram_analysis.diagram_generator._capture_membership_baseline":[316,347,"FUNCTION","ea6f95809601be69","yxczjRPi1-zR"],
+    "diagram_analysis.diagram_generator._restore_unchanged_metadata":[350,401,"FUNCTION","2c648f0895c14bae","UJ4d0go9mL7v"],
+    "diagram_analysis.diagram_generator._fully_unchanged_component_ids":[404,435,"FUNCTION","2679d66c8e4bf765","K5Vw2FQ5_k49"],
+    "diagram_analysis.diagram_generator._restore_unchanged_subtrees":[438,470,"FUNCTION","ebc11c8410f1996d","RaNyjxTY0rSQ"],
+    "diagram_analysis.diagram_generator._incremental_changed_component_ids":[473,528,"FUNCTION","5d140468d6757065","TrEhssxirlo0"],
+    "diagram_analysis.diagram_generator.distinguish_expanded_component_names":[531,569,"FUNCTION","2b23efc5075e4fb8","s6fVmWwZMwsw"],
+    "diagram_analysis.diagram_generator.DiagramGenerator":[572,1869,"CLASS","b480551b57db3c85","gtuXnq9RXnjp"],
+    "diagram_analysis.diagram_generator.DiagramGenerator.__init__":[573,660,"METHOD","ae43e127dbf00461","A8GxZ3EnR9WR"],
+    "diagram_analysis.diagram_generator.DiagramGenerator.process_component":[663,666,"METHOD","dc8a5a3bc49e165b","qMddfp1C1h5o"],
+    "diagram_analysis.diagram_generator.DiagramGenerator.deterministic_analysis":[668,787,"METHOD","ceabe7cd73fa889f","eqjpFNIkMuZY"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._previous_analysis":[789,812,"METHOD","c94c7d88907d341c","P5kc-3dQIZD7"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._stored_tree_spec":[814,827,"METHOD","1c78d597ced6bd6f","mLOPds0br7AQ"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._scope_agent":[829,837,"METHOD","b08b0cbe8b9b5ef5","TO97tO-Ywlen"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._enrich_scope":[839,855,"METHOD","d5e0af0b808bd692","9d0DGuzxK-NU"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._apply_scope_semantics":[857,909,"METHOD","38cb0648179265a4","9es2qdYpn0ir"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._record_names":[911,915,"METHOD","8645c75172cc722b","tICDVBCtlq7x"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._record_partial_names":[917,924,"METHOD","66178fd0ea80f9e7","Fa8RS5zuYenJ"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._enclosing_names":[926,933,"METHOD","a3e13aabde59b64a","BagmRaIoXXLD"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._enrich_incremental_scopes":[935,985,"METHOD","fc442333a5c3dce5","QANvlW_rYCOS"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._incremental_changed_files":[987,998,"METHOD","26df7c31cff0ce2a","ZtWarHXzNQX3"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._group_files":[1000,1011,"METHOD","781a6cdeeab15150","K_9zuanqbz1l"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._group_member_keys":[1013,1024,"METHOD","8a124d69c29d1f40","JCgcf3ZFoPmO"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._cluster_scopes":[1027,1033,"METHOD","1721b234f77cc8f6","a5nqxTXZzacm"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._tree_spec_dict":[1035,1036,"METHOD","d36a0006797d89ac","wQigKe_wBjVA"],
+    "diagram_analysis.diagram_generator.DiagramGenerator.agent_init":[1038,1042,"METHOD","76a1d5e442a1a603","dLRdsabqx1SJ"],
+    "diagram_analysis.diagram_generator.DiagramGenerator.prepare_analysis":[1044,1059,"METHOD","09aea02fab3356c5","Omw-KjBBpkSx"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._initialize_stats_writer":[1061,1071,"METHOD","a55108a32ca9f564","HTAiDcxhhXjZ"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._prepare_incremental_clustering":[1073,1139,"METHOD","b9577ad21f7d2468","VxhNm0kgT5kE"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._expandable_ids_for_tree":[1141,1173,"METHOD","5505bf1dbcb09a2c","F5BbY6Uad1di"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._expandable_ids_for_tree.is_expandable":[1151,1160,"FUNCTION","fd08ee10c8cc4e08","VVwz6pkUc68b"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._expandable_ids_for_tree.precomputed_ids":[1162,1167,"FUNCTION","75fb0789b7ec6fa5","_zz9E5d_j4dy"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._process_component":[1175,1196,"METHOD","1a4978fdb393943a","ytMP_SQ8JyYV"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._run_health_report":[1198,1216,"METHOD","31b5445440d49d51","hocIH4Ybwsa2"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._strip_ignored":[1218,1238,"METHOD","df8d2b37a36f6225","i0zF9sCXuy3v"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._build_file_coverage":[1240,1249,"METHOD","30bc4b6234e0956e","PC4eBmJ0A6Cm"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._write_file_coverage":[1251,1267,"METHOD","2cceb77171d8f401","MxQV8i7JHN2t"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._changed_files_for_static_analysis":[1269,1282,"METHOD","c7d9de90ea7b5c04","PbF08WyFWWHi"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._get_static_with_injected_analyzer":[1284,1300,"METHOD","926f824e7f1b4706","A6JqZw4aG_tr"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._get_static_with_new_analyzer":[1302,1316,"METHOD","96aeb631a3791346","sKhWvejCsrln"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._persist_static_analysis_artifact":[1318,1324,"METHOD","33fae970899d64e1","Y_jqNpVnP_qJ"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._source_tree_fingerprint_map":[1326,1330,"METHOD","50bccb63b5e441cb","yRzfOasUKlu2"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._source_tree_hash":[1332,1334,"METHOD","91a242ffeae08e87","ZaOU15jP06yo"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._build_component_scope":[1336,1354,"METHOD","01b51411808511ef","A6FRa_OjNNBa"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._generate_subcomponents":[1356,1438,"METHOD","62aba420300ec278","RGaqcBpIMyqS"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._generate_subcomponents.submit_component":[1380,1384,"FUNCTION","caba3a0bd7ec7a98","F7ljJXJtJ8hE"],
+    "diagram_analysis.diagram_generator.DiagramGenerator.generate_analysis":[1441,1483,"METHOD","b8d660ef754d00b7","w-_vZgEaIYsk"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._save_progress":[1485,1512,"METHOD","c6a7ff15e4f4dd0b","2NsJGH9ZN9GQ"],
+    "diagram_analysis.diagram_generator.DiagramGenerator.rebuild_global_relations":[1514,1573,"METHOD","9bfe6c9ca76e9ff4","D73r8aQdvs7x"],
+    "diagram_analysis.diagram_generator.DiagramGenerator.finalize_for_save":[1575,1591,"METHOD","137822fb1021237e","52oktfkmQVfB"],
+    "diagram_analysis.diagram_generator.DiagramGenerator.finalize_and_save":[1593,1647,"METHOD","6648af8d131f876c","lRLP-oV2-_Pm"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._build_file_coverage_summary":[1649,1650,"METHOD","fc1f9daec0aecee6","uFq97TWXuJDv"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._rescope_child_analyses":[1652,1686,"METHOD","06f9609d8cd4b0fc","D9sXQVGXwZZB"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._apply_incremental_hierarchy":[1688,1723,"METHOD","de7f48ba0506a878","CGLfhij_aaRc"],
+    "diagram_analysis.diagram_generator.DiagramGenerator.generate_analysis_incremental":[1726,1849,"METHOD","0b9dcdf597113f2f","Z4z7cpYM0Dci"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._refresh_files_index":[1851,1869,"METHOD","2f755384d04325e3","AJDF2O-QXIUN"],
+    "diagram_analysis.diagram_generator.assert_scope_containment":[1872,1900,"FUNCTION","bb3641628652828c","2qB-jJ7y5m_5"],
+    "diagram_analysis.diagram_generator._unhashed_member_counts":[1903,1919,"FUNCTION","0e0a720b62eb2d10","wsc_QNSV7uzA"],
+    "diagram_analysis.diagram_generator._collect_components_by_id":[1922,1937,"FUNCTION","5ddebec0bc81a8ab","kTzoS2vpycLC"],
+    "diagram_analysis.diagram_generator._drop_removed_subtree_analyses":[1940,1944,"FUNCTION","60bded4cd2d7778f","xiIc6ppmlLA_"],
+    "diagram_analysis.diagram_generator._merge_sub_analyses":[1947,1975,"FUNCTION","127520ec08bf03e1","HNFGM6usaXXI"]
    }
   },
   "diagram_analysis/exceptions.py":{
@@ -3575,7 +3583,7 @@
   {
    "name":"Static Code Analysis Engine",
    "component_id":"1",
-   "description":"Parses multi-language source code via language server protocols to extract abstract syntax trees, symbol tables, and control flow graphs.",
+   "description":"Extracts syntax trees, call graphs, and symbol tables across multiple programming languages using language server protocols.",
    "key_entities":[
     {
      "qualified_name":"static_analyzer.__init__.StaticAnalyzer",
@@ -5639,19 +5647,25 @@
     {
      "name":"Component Clustering and Naming",
      "component_id":"1.3",
-     "description":"Clusters code graph entities into architectural hierarchies and generates component names.",
+     "description":"Clusters call graph entities into architectural hierarchies and generates component tree specifications.",
      "key_entities":[
       {
        "qualified_name":"static_analyzer.clustering.service.ClusteringService",
        "reference_file":"static_analyzer/clustering/service.py",
-       "reference_start_line":92,
-       "reference_end_line":474
+       "reference_start_line":112,
+       "reference_end_line":602
       },
       {
        "qualified_name":"static_analyzer.clustering.names.split.Facts",
        "reference_file":"static_analyzer/clustering/names/split.py",
        "reference_start_line":94,
        "reference_end_line":139
+      },
+      {
+       "qualified_name":"static_analyzer.clustering.names.spec.TreeSpec",
+       "reference_file":"static_analyzer/clustering/names/spec.py",
+       "reference_start_line":134,
+       "reference_end_line":209
       }
      ],
      "source_cluster_ids":["1.6","1.7","1.8","1.9","1.10","1.11","1.12","1.13","1.14","1.15"],
@@ -5660,13 +5674,13 @@
       {
        "name":"Tree Specification and Partitioning",
        "component_id":"1.3.1",
-       "description":"Defines hierarchy specifications, directory trie inventories, and partitioning rules to divide call graph scopes into architectural components.",
+       "description":"Defines component rules, scope specifications, directory trie inventories, and partitioning logic to split call graph scopes into hierarchical clusters.",
        "key_entities":[
         {
          "qualified_name":"static_analyzer.clustering.names.spec.TreeSpec",
          "reference_file":"static_analyzer/clustering/names/spec.py",
          "reference_start_line":134,
-         "reference_end_line":197
+         "reference_end_line":209
         },
         {
          "qualified_name":"static_analyzer.clustering.names.spec.ScopeSpec",
@@ -5711,13 +5725,19 @@
         {
          "name":"Scope Partitioning and Replay",
          "component_id":"1.3.1.1",
-         "description":"Generates clustering specifications and partitions repository units through root-level folding, recursive sub-scope splitting, and rule replay.",
+         "description":"Defines clustering specifications and partitions repository units through root-level folding, recursive sub-scope splitting, and rule replay.",
          "key_entities":[
           {
-           "qualified_name":"static_analyzer.clustering.names.root.fold_candidates",
-           "reference_file":"static_analyzer/clustering/names/root.py",
-           "reference_start_line":111,
-           "reference_end_line":130
+           "qualified_name":"static_analyzer.clustering.names.spec.TreeSpec",
+           "reference_file":"static_analyzer/clustering/names/spec.py",
+           "reference_start_line":134,
+           "reference_end_line":209
+          },
+          {
+           "qualified_name":"static_analyzer.clustering.names.spec.ScopeSpec",
+           "reference_file":"static_analyzer/clustering/names/spec.py",
+           "reference_start_line":78,
+           "reference_end_line":126
           },
           {
            "qualified_name":"static_analyzer.clustering.names.split.split_scope",
@@ -5732,16 +5752,16 @@
            "reference_end_line":76
           },
           {
+           "qualified_name":"static_analyzer.clustering.names.root.fold_candidates",
+           "reference_file":"static_analyzer/clustering/names/root.py",
+           "reference_start_line":111,
+           "reference_end_line":130
+          },
+          {
            "qualified_name":"static_analyzer.clustering.names.inventory.Unit",
            "reference_file":"static_analyzer/clustering/names/inventory.py",
            "reference_start_line":34,
            "reference_end_line":45
-          },
-          {
-           "qualified_name":"static_analyzer.clustering.names.spec.ScopeSpec",
-           "reference_file":"static_analyzer/clustering/names/spec.py",
-           "reference_start_line":78,
-           "reference_end_line":126
           }
          ],
          "source_cluster_ids":["1.3.1.1","1.3.1.2","1.3.1.3","1.3.1.4","1.3.1.5"],
@@ -5809,6 +5829,7 @@
           "NfQIrLthW1_B",
           "kBz1dZdmPd9X",
           "E0RjXvB-S7L5",
+          "7jl6z4own_-_",
           "f4pQY-H4I5ds",
           "g7OOlIuGAIwL",
           "9yk1cTiE-lpo",
@@ -5906,11 +5927,8 @@
          "dst_id":"1.3.1.2",
          "is_static":true,
          "key_edges":[
-          ["SEifDr5DxbI-","ADKKk5hCkqR4","term_votes segments qualified names by delimiter."],
-          ["SEifDr5DxbI-","4TtlYWFkbb0V","term_votes stems tokens to match owner terms."],
-          ["SEifDr5DxbI-","ulAVCnDrEeeq","term_votes tokenizes segment names during weighted voting."],
-          ["YX03_sjg-I-u","xvfESsA9SCuW","_is_consumer checks stems of candidate labels against consumer role words."],
-          ["Dn5F2NJZGoO3","jAn83iWkAj3s","_file_rules constructs candidate component descriptors."]
+          ["SEifDr5DxbI-","4TtlYWFkbb0V","Replay voting scores components against token stems and lexical segments"],
+          ["Dn5F2NJZGoO3","jAn83iWkAj3s","Root rule generation constructs component rules from candidate frontier boundaries"]
          ]
         }
        ]
@@ -5918,13 +5936,13 @@
       {
        "name":"Hierarchy Materialization Orchestrator",
        "component_id":"1.3.2",
-       "description":"Coordinates call graph clustering runs, materializing component trees and tracking cluster scope models across languages.",
+       "description":"Orchestrates full and incremental call graph clustering runs, materializing component trees and calculating inter-group connections.",
        "key_entities":[
         {
          "qualified_name":"static_analyzer.clustering.service.ClusteringService",
          "reference_file":"static_analyzer/clustering/service.py",
-         "reference_start_line":92,
-         "reference_end_line":474
+         "reference_start_line":112,
+         "reference_end_line":602
         },
         {
          "qualified_name":"static_analyzer.clustering.models.ClusterScopeResult",
@@ -5956,14 +5974,14 @@
           {
            "qualified_name":"static_analyzer.clustering.service.ClusteringService",
            "reference_file":"static_analyzer/clustering/service.py",
-           "reference_start_line":92,
-           "reference_end_line":474
+           "reference_start_line":112,
+           "reference_end_line":602
           },
           {
            "qualified_name":"static_analyzer.clustering.service.file_leaf_clusters",
            "reference_file":"static_analyzer/clustering/service.py",
-           "reference_start_line":50,
-           "reference_end_line":69
+           "reference_start_line":70,
+           "reference_end_line":89
           },
           {
            "qualified_name":"static_analyzer.clustering.exceptions.IncrementalCacheMissingError",
@@ -5979,6 +5997,7 @@
           "lESwCQlnfgwm",
           "Rw4-Lb526P-b",
           "kW3mteoemmhm",
+          "DweIcO3dnZyZ",
           "0fu-5QSHqwAO",
           "JeArJhUNWXPb",
           "z7biHFIMXA52",
@@ -5988,6 +6007,8 @@
           "ngvyGjpuVaoz",
           "oS07pbQeNVTK",
           "saXHyye9ZbdD",
+          "WgYTSyc38Iui",
+          "YkSPugtPoj6Z",
           "P54FL8uxlFsy",
           "Iwm1p18oNTgt",
           "1ficbD5i159A",
@@ -6075,9 +6096,11 @@
          "dst_id":"1.3.2.2",
          "is_static":true,
          "key_edges":[
-          ["AYHTV5ffhxRt","j__LtIvOslzq","Constructs inter-group connection summaries between sibling groups."],
-          ["saXHyye9ZbdD","aEbNjqHFCg4I","Creates cluster groups partitioned by scoping rules."],
-          ["saXHyye9ZbdD","Xjd9mwZ_1Uw8","Instantiates scope results during tree materialization."]
+          ["AYHTV5ffhxRt","v9UTrcbdtnV6","Builds cross-group connection edges from call graphs"],
+          ["AYHTV5ffhxRt","j__LtIvOslzq","Assembles inter-group connection instances"],
+          ["bYooaXBpe9q1","7TseqGxL44_u","Creates leaf cluster partition results per language"],
+          ["saXHyye9ZbdD","aEbNjqHFCg4I","Instantiates clustered component groups with partitioned unit memberships"],
+          ["saXHyye9ZbdD","Xjd9mwZ_1Uw8","Constructs and returns scope result models holding materialized groups and connections"]
          ]
         }
        ]
@@ -6085,7 +6108,7 @@
      ],
      "components_relations":[
       {
-       "relation":"drafts and replays partitioning via",
+       "relation":"orchestrates partitioning using specifications",
        "src_name":"Hierarchy Materialization Orchestrator",
        "dst_name":"Tree Specification and Partitioning",
        "evidence":"",
@@ -6093,9 +6116,9 @@
        "dst_id":"1.3.1",
        "is_static":true,
        "key_edges":[
-        ["4K_1XgVtLwXY","quvbd9OL9cn3","Formats fallback component rule names into human-readable titles."],
-        ["ossRtqJ8KyzP","gm_1Jl8yY4vT","Initializes hierarchy tree specifications and fact matrices for clustering runs."],
-        ["GnclJrwIdSSM","--Ala6KT05Nn","Replays scope partitioning rules to place units into candidate components."]
+        ["4K_1XgVtLwXY","quvbd9OL9cn3","Constructs human-readable component labels for cluster groups"],
+        ["ossRtqJ8KyzP","gm_1Jl8yY4vT","Initializes tree specifications and split facts during clustering service startup"],
+        ["GnclJrwIdSSM","--Ala6KT05Nn","Replays scope partitioning rules during link admission and hierarchy materialization"]
        ]
       }
      ]
@@ -6240,16 +6263,6 @@
    ],
    "components_relations":[
     {
-     "relation":"inspects graph edges for clustering",
-     "src_name":"Component Clustering and Naming",
-     "dst_name":"Call Graph Data Structures",
-     "evidence":"",
-     "src_id":"1.3",
-     "dst_id":"1.4",
-     "is_static":true,
-     "key_edges":[["AYHTV5ffhxRt","HKcJWgKmFuzU","Extracts call sites and source-destination relationships from graph edges"]]
-    },
-    {
      "relation":"resolves workspace configurations and SDKs",
      "src_name":"Multi Language Semantic Extraction",
      "dst_name":"Workspace Analysis Pipeline Orchestration",
@@ -6300,16 +6313,6 @@
      "key_edges":[["PDCrWw_0yMvb","I-BrLyPcT_XK","Static analyzer and incremental cache re-derive and populate call graph models."]]
     },
     {
-     "relation":"reads static analysis results",
-     "src_name":"Component Clustering and Naming",
-     "dst_name":"Workspace Analysis Pipeline Orchestration",
-     "evidence":"",
-     "src_id":"1.3",
-     "dst_id":"1.2",
-     "is_static":true,
-     "key_edges":[["AaAIvtiL_FD2","djBpnqn8a477","Clustering service inspects static analysis results to partition components."]]
-    },
-    {
      "relation":"links call graph nodes",
      "src_name":"Call Graph Data Structures",
      "dst_name":"Workspace Analysis Pipeline Orchestration",
@@ -6318,13 +6321,33 @@
      "dst_id":"1.2",
      "is_static":true,
      "key_edges":[["xfKTKPI1bw3P","UMNGHIyhxI5Y","Call graph edge endpoints register call connections on destination and source nodes."]]
+    },
+    {
+     "relation":"reads static analysis results",
+     "src_name":"Component Clustering and Naming",
+     "dst_name":"Workspace Analysis Pipeline Orchestration",
+     "evidence":"",
+     "src_id":"1.3",
+     "dst_id":"1.2",
+     "is_static":true,
+     "key_edges":[["AaAIvtiL_FD2","djBpnqn8a477","Retrieves language call graphs from analysis results to partition symbols into clustering units."]]
+    },
+    {
+     "relation":"inspects graph edges for clustering",
+     "src_name":"Component Clustering and Naming",
+     "dst_name":"Call Graph Data Structures",
+     "evidence":"",
+     "src_id":"1.3",
+     "dst_id":"1.4",
+     "is_static":true,
+     "key_edges":[["mOSd9kP-4qHr","q9byDBb-DLGX","Extracts caller and callee endpoints from call graph edges to calculate inter-file link weights."]]
     }
    ]
   },
   {
    "name":"Shared Infrastructure Services",
    "component_id":"2",
-   "description":"Provides cross-cutting utilities for tool management, git change detection, file filtering, telemetry logging, and user configuration.",
+   "description":"Provides shared utilities for tool installation, repository change tracking, file ignoring, configuration, and telemetry.",
    "key_entities":[
     {"qualified_name":"infra.install.ensure_language_servers","reference_file":"infra/install.py","reference_start_line":694,"reference_end_line":703},
     {
@@ -6731,7 +6754,7 @@
     {
      "name":"Telemetry and Monitoring",
      "component_id":"2.2",
-     "description":"Captures runtime telemetry events, execution context, and performance statistics across the platform.",
+     "description":"Captures runtime telemetry events, execution context, token metrics, and performance statistics across the platform.",
      "key_entities":[
       {
        "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry",
@@ -6743,7 +6766,13 @@
        "qualified_name":"infra.monitoring.telemetry.events.track_analysis",
        "reference_file":"infra/monitoring/telemetry/events.py",
        "reference_start_line":196,
-       "reference_end_line":258
+       "reference_end_line":261
+      },
+      {
+       "qualified_name":"infra.monitoring.telemetry.schemas.AnalysisCompleted",
+       "reference_file":"infra/monitoring/telemetry/schemas.py",
+       "reference_start_line":76,
+       "reference_end_line":90
       },
       {
        "qualified_name":"infra.monitoring.paths.get_monitoring_base_dir",
@@ -6971,7 +7000,7 @@
          "qualified_name":"infra.monitoring.telemetry.events.track_analysis",
          "reference_file":"infra/monitoring/telemetry/events.py",
          "reference_start_line":196,
-         "reference_end_line":258
+         "reference_end_line":261
         },
         {
          "qualified_name":"infra.monitoring.telemetry.events.track_tech_stack",
@@ -6988,8 +7017,8 @@
         {
          "qualified_name":"infra.monitoring.telemetry.events.capture_error",
          "reference_file":"infra/monitoring/telemetry/events.py",
-         "reference_start_line":261,
-         "reference_end_line":276
+         "reference_start_line":264,
+         "reference_end_line":279
         },
         {
          "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry",
@@ -7034,19 +7063,19 @@
         {
          "name":"Analysis Event Instrumentation",
          "component_id":"2.2.2.2",
-         "description":"Defines telemetry event schemas, run correlation tracking, and decorators for recording analysis metrics and exceptions.",
+         "description":"Defines telemetry event schemas, execution correlation tracking, and reporting decorators for recording analysis outcomes, language server metrics, and exceptions.",
          "key_entities":[
           {
            "qualified_name":"infra.monitoring.telemetry.events.track_analysis",
            "reference_file":"infra/monitoring/telemetry/events.py",
            "reference_start_line":196,
-           "reference_end_line":258
+           "reference_end_line":261
           },
           {
            "qualified_name":"infra.monitoring.telemetry.events.capture_error",
            "reference_file":"infra/monitoring/telemetry/events.py",
-           "reference_start_line":261,
-           "reference_end_line":276
+           "reference_start_line":264,
+           "reference_end_line":279
           },
           {
            "qualified_name":"infra.monitoring.telemetry.events.track_lsp_result",
@@ -7069,8 +7098,14 @@
           {
            "qualified_name":"infra.monitoring.telemetry.schemas.AnalysisCompleted",
            "reference_file":"infra/monitoring/telemetry/schemas.py",
-           "reference_start_line":66,
-           "reference_end_line":76
+           "reference_start_line":76,
+           "reference_end_line":90
+          },
+          {
+           "qualified_name":"infra.monitoring.telemetry.schemas.LspAnalysisResult",
+           "reference_file":"infra/monitoring/telemetry/schemas.py",
+           "reference_start_line":38,
+           "reference_end_line":58
           }
          ],
          "source_cluster_ids":["2.2.2.1","2.2.2.2"],
@@ -7086,6 +7121,7 @@
           "c_9smYe1H1hd",
           "-9URpjBH7I4G",
           "RBPuA-JthuM2",
+          "VYhXyMU9encv",
           "RSDPaUgUcww1",
           "JhHwnQ1_NdaL",
           "35aeBS7af7-T",
@@ -7135,11 +7171,7 @@
          "src_id":"2.2.2.2",
          "dst_id":"2.2.2.1",
          "is_static":true,
-         "key_edges":[
-          ["-9URpjBH7I4G","gqgv1AYat74n","Dispatches explicit error events and exceptions directly to the telemetry service."],
-          ["c_9smYe1H1hd","7pVQyapYijTi","Emits analysis start and completion telemetry payloads."],
-          ["c_9smYe1H1hd","gqgv1AYat74n","Forwards exception details and telemetry properties to the telemetry service exception handler."]
-         ]
+         "key_edges":[["-9URpjBH7I4G","gqgv1AYat74n","Captures unhandled analysis errors and forwards them to PostHog error tracking."]]
         }
        ]
       }
@@ -7153,7 +7185,7 @@
        "src_id":"2.2.2",
        "dst_id":"2.2.1",
        "is_static":true,
-       "key_edges":[["UvrKn6Xzt_YR","3YyE8_ccR4uc","Queries LLM token counters to snapshot run usage in analysis lifecycle events"]]
+       "key_edges":[["UvrKn6Xzt_YR","3YyE8_ccR4uc","Captures token consumption statistics from the active monitoring callback"]]
       }
      ]
     },
@@ -7711,20 +7743,20 @@
      "src_id":"2.2",
      "dst_id":"2.3",
      "is_static":true,
-     "key_edges":[["x4SRPe3Fxc8J","ZPIJ_lhlv1aI","Resolves the project root path to locate the base monitoring storage directory."]]
+     "key_edges":[["x4SRPe3Fxc8J","ZPIJ_lhlv1aI","Resolves the base monitoring directory from the shared project root path"]]
     }
    ]
   },
   {
    "name":"Language Model Analysis Agents",
    "component_id":"3",
-   "description":"Coordinates prompt rendering and language model interactions to infer architectural scope summaries and component relationships.",
+   "description":"Manages prompt construction, model invocations, and semantic analysis to name and describe architectural scopes.",
    "key_entities":[
     {
      "qualified_name":"agents.scope_analysis_agent.ScopeAnalysisAgent",
      "reference_file":"agents/scope_analysis_agent.py",
-     "reference_start_line":184,
-     "reference_end_line":300
+     "reference_start_line":185,
+     "reference_end_line":303
     },
     {
      "qualified_name":"agents.agent_responses.AnalysisInsights",
@@ -7746,8 +7778,8 @@
       {
        "qualified_name":"agents.scope_analysis_agent.ScopeAnalysisAgent",
        "reference_file":"agents/scope_analysis_agent.py",
-       "reference_start_line":184,
-       "reference_end_line":300
+       "reference_start_line":185,
+       "reference_end_line":303
       },
       {
        "qualified_name":"agents.planner_agent.should_expand_component",
@@ -7774,20 +7806,20 @@
         {
          "qualified_name":"agents.scope_analysis_agent.ScopeAnalysisAgent",
          "reference_file":"agents/scope_analysis_agent.py",
-         "reference_start_line":184,
-         "reference_end_line":300
+         "reference_start_line":185,
+         "reference_end_line":303
         },
         {
          "qualified_name":"agents.scope_analysis_agent.ScopeAnalysisResult",
          "reference_file":"agents/scope_analysis_agent.py",
-         "reference_start_line":86,
-         "reference_end_line":96
+         "reference_start_line":87,
+         "reference_end_line":97
         },
         {
          "qualified_name":"agents.scope_analysis_agent.ScopeInputBudget",
          "reference_file":"agents/scope_analysis_agent.py",
-         "reference_start_line":110,
-         "reference_end_line":163
+         "reference_start_line":111,
+         "reference_end_line":164
         },
         {"qualified_name":"agents.retry.with_retries","reference_file":"agents/retry.py","reference_start_line":70,"reference_end_line":120}
        ],
@@ -7882,20 +7914,20 @@
           {
            "qualified_name":"agents.scope_analysis_agent.ScopeAnalysisAgent",
            "reference_file":"agents/scope_analysis_agent.py",
-           "reference_start_line":184,
-           "reference_end_line":300
+           "reference_start_line":185,
+           "reference_end_line":303
           },
           {
            "qualified_name":"agents.scope_analysis_agent.ScopeInputBudget",
            "reference_file":"agents/scope_analysis_agent.py",
-           "reference_start_line":110,
-           "reference_end_line":163
+           "reference_start_line":111,
+           "reference_end_line":164
           },
           {
            "qualified_name":"agents.scope_analysis_agent.TransientErrorRetry",
            "reference_file":"agents/scope_analysis_agent.py",
-           "reference_start_line":166,
-           "reference_end_line":181
+           "reference_start_line":167,
+           "reference_end_line":182
           },
           {"qualified_name":"agents.retry.classify_llm_error","reference_file":"agents/retry.py","reference_start_line":51,"reference_end_line":63},
           {"qualified_name":"agents.retry.with_retries","reference_file":"agents/retry.py","reference_start_line":70,"reference_end_line":120}
@@ -7943,9 +7975,10 @@
          "dst_id":"3.1.1.1",
          "is_static":true,
          "key_edges":[
-          ["4goHu9QzOzJC","4KF6HClt4Xjl","Checks if an exception represents a retryable transient failure to calculate backoff delays"],
-          ["Pd8rX8A4XvrH","RMWEdxim2Zc_","Retrieves context window limits to enforce input token budgeting before invoking the agent model"],
-          ["lY-slTBngf3Q","HEXmGk7eN01E","Validates and raises terminal authentication errors if agent invocation fails"]
+          ["4goHu9QzOzJC","4KF6HClt4Xjl","Checks whether an exception represents a transient failure eligible for retries."],
+          ["HyMFkIU_AETc","X7m29RTcUbGH","Loads prompt profile configurations when initializing scope analysis prompts."],
+          ["Pd8rX8A4XvrH","RMWEdxim2Zc_","Retrieves context window limits to calculate input token budgets for scope analysis runs."],
+          ["lY-slTBngf3Q","HEXmGk7eN01E","Intercepts model invocation exceptions to diagnose authentication failures."]
          ]
         }
        ]
@@ -8280,26 +8313,6 @@
      ],
      "components_relations":[
       {
-       "relation":"structures analysis output using",
-       "src_name":"Scope Semantic Analysis Agent",
-       "dst_name":"Analysis Response Schema Models",
-       "evidence":"ScopeAnalysisAgent imports and processes AnalysisInsights and LLMBaseModel from agent_responses",
-       "src_id":"3.1.1",
-       "dst_id":"3.1.2",
-       "is_static":false,
-       "key_edges":[["orQZCQM7oqUg","WILelkhnrarw","Scope analysis agent accepts analysis insights for context rendering"]]
-      },
-      {
-       "relation":"configures token budgeting with",
-       "src_name":"Scope Semantic Analysis Agent",
-       "dst_name":"Agent Configuration Constants",
-       "evidence":"ScopeInputBudget references ModelCapabilities.CHARS_PER_TOKEN for token approximation",
-       "src_id":"3.1.1",
-       "dst_id":"3.1.8",
-       "is_static":false,
-       "key_edges":[["0yf4WsTi5fQp","TJ2fV9z6w0O8","Input budget middleware calculates approximate token counts using model character ratios"]]
-      },
-      {
        "relation":"indexes component references from",
        "src_name":"Component Reference Ownership Index",
        "dst_name":"Analysis Response Schema Models",
@@ -8318,6 +8331,16 @@
        "dst_id":"3.1.2",
        "is_static":false,
        "key_edges":[["zBnVRy8PUCKB","WILelkhnrarw","Planner inspects component cluster IDs and file methods to evaluate expansion"]]
+      },
+      {
+       "relation":"structures scope analysis results with",
+       "src_name":"Scope Semantic Analysis Agent",
+       "dst_name":"Analysis Response Schema Models",
+       "evidence":"ScopeAnalysisAgent.analyze renders prompt context and parses responses into schema models",
+       "src_id":"3.1.1",
+       "dst_id":"3.1.2",
+       "is_static":false,
+       "key_edges":[["orQZCQM7oqUg","WILelkhnrarw","passes and validates analysis insights within scope context"]]
       }
      ]
     },
@@ -8329,20 +8352,20 @@
       {
        "qualified_name":"agents.llm_renderers.scope.render_scope_context",
        "reference_file":"agents/llm_renderers/scope.py",
-       "reference_start_line":31,
-       "reference_end_line":117
+       "reference_start_line":42,
+       "reference_end_line":134
       },
       {
        "qualified_name":"agents.llm_renderers.scope.scope_file_paths",
        "reference_file":"agents/llm_renderers/scope.py",
-       "reference_start_line":166,
-       "reference_end_line":173
+       "reference_start_line":192,
+       "reference_end_line":199
       },
       {
        "qualified_name":"agents.llm_renderers.scope.scope_method_names",
        "reference_file":"agents/llm_renderers/scope.py",
-       "reference_start_line":176,
-       "reference_end_line":178
+       "reference_start_line":202,
+       "reference_end_line":204
       }
      ],
      "source_cluster_ids":["3.9","3.10"],
@@ -8352,7 +8375,9 @@
       "4mHI17w-4yLN",
       "n8Xdf1qZfuhs",
       "6xNB2q2sRvh6",
+      "r0K79-2Gx0NX",
       "Vs69CmVHA2PV",
+      "lIHmNPYEvCwJ",
       "8cAepfHoOpdz",
       "ZKjRj7BGyEgj",
       "zfhbpgAQvsKu",
@@ -8435,9 +8460,9 @@
      "dst_id":"3.2",
      "is_static":true,
      "key_edges":[
-      ["Pd8rX8A4XvrH","Vs69CmVHA2PV","Analysis agent formats scope context and resolves file paths and symbol names for the prompt."],
-      ["Pd8rX8A4XvrH","PY3hQsHfG4W8","Analysis agent retrieves scope file paths."],
-      ["Pd8rX8A4XvrH","vkBhbbLLEE5b","Analysis agent retrieves scope method names."]
+      ["Pd8rX8A4XvrH","Vs69CmVHA2PV","Formats cluster scope results into serialized prompt context"],
+      ["Pd8rX8A4XvrH","PY3hQsHfG4W8","Extracts analyzed file paths for scope inspection tools"],
+      ["Pd8rX8A4XvrH","vkBhbbLLEE5b","Extracts method names for scope inspection tools"]
      ]
     },
     {
@@ -8449,9 +8474,9 @@
      "dst_id":"3.3",
      "is_static":true,
      "key_edges":[
-      ["Pd8rX8A4XvrH","lLE_efOD_EVp","Analysis agent constructs repo context for tool operations."],
-      ["Pd8rX8A4XvrH","hikjUwnpk7bh","Analysis agent provisions method call graph inspection tool."],
-      ["Pd8rX8A4XvrH","RBJwp54slUso","Analysis agent provisions file read tool."]
+      ["Pd8rX8A4XvrH","lLE_efOD_EVp","Initializes repository context and inspection tools for scope exploration"],
+      ["Pd8rX8A4XvrH","hikjUwnpk7bh","Configures method call inspection tool for LLM agent"],
+      ["Pd8rX8A4XvrH","RBJwp54slUso","Configures file reading tool for LLM agent"]
      ]
     },
     {
@@ -8463,8 +8488,8 @@
      "dst_id":"3.4",
      "is_static":true,
      "key_edges":[
-      ["X7m29RTcUbGH","dgPlAsv_kgtV","Configuration loads prompt profiles for the active model."],
-      ["HyMFkIU_AETc","N_vzqkBnbx-O","Analysis agent initializes prompts from the resolved profile."]
+      ["X7m29RTcUbGH","dgPlAsv_kgtV","Resolves active prompt profile configuration"],
+      ["HyMFkIU_AETc","N_vzqkBnbx-O","Loads system and analysis prompt templates for scope agent"]
      ]
     },
     {
@@ -8475,7 +8500,7 @@
      "src_id":"3.2",
      "dst_id":"3.1",
      "is_static":true,
-     "key_edges":[["Vs69CmVHA2PV","FhYpycAyyY3H","Scope context renderer raises error when payload exceeds token constraints."]]
+     "key_edges":[["Vs69CmVHA2PV","FhYpycAyyY3H","Raises context limit error when rendered payload exceeds token threshold"]]
     }
    ]
   },
@@ -8493,8 +8518,8 @@
     {
      "qualified_name":"codeboarding_workflows.analysis.run_incremental",
      "reference_file":"codeboarding_workflows/analysis.py",
-     "reference_start_line":183,
-     "reference_end_line":222
+     "reference_start_line":193,
+     "reference_end_line":232
     },
     {
      "qualified_name":"output_generators.markdown.generate_markdown",
@@ -8510,7 +8535,21 @@
      "name":"CLI Commands and Automation",
      "component_id":"4.1",
      "description":"Parses command-line inputs and GitHub Action invocations to trigger repository analysis and rendering pipelines.",
-     "key_entities":[],
+     "key_entities":[
+      {"qualified_name":"codeboarding_cli.main.main","reference_file":"codeboarding_cli/main.py","reference_start_line":125,"reference_end_line":132},
+      {
+       "qualified_name":"codeboarding_cli.commands.full_analysis.run_from_args",
+       "reference_file":"codeboarding_cli/commands/full_analysis.py",
+       "reference_start_line":85,
+       "reference_end_line":91
+      },
+      {
+       "qualified_name":"codeboarding_cli.github_action.generate_markdown",
+       "reference_file":"codeboarding_cli/github_action.py",
+       "reference_start_line":17,
+       "reference_end_line":31
+      }
+     ],
      "source_cluster_ids":["4.0","4.1","4.2","4.3","4.4","4.5","4.6","4.7"],
      "can_expand":true,
      "components":[
@@ -8574,14 +8613,14 @@
         {
          "qualified_name":"codeboarding_cli.commands.full_analysis.run_from_args",
          "reference_file":"codeboarding_cli/commands/full_analysis.py",
-         "reference_start_line":84,
-         "reference_end_line":90
+         "reference_start_line":85,
+         "reference_end_line":91
         },
         {
          "qualified_name":"codeboarding_cli.commands.full_analysis.add_arguments",
          "reference_file":"codeboarding_cli/commands/full_analysis.py",
-         "reference_start_line":28,
-         "reference_end_line":61
+         "reference_start_line":29,
+         "reference_end_line":62
         },
         {
          "qualified_name":"codeboarding_cli.commands.incremental_analysis.run_from_args",
@@ -8631,8 +8670,8 @@
        "dst_id":"4.1.2",
        "is_static":true,
        "key_edges":[
-        ["HoZJepXCICFH","Wk9JaBFQvH_A","Dispatches parsed CLI arguments to the requested analysis command runner."],
-        ["BD4kbcNOmsRz","_rzSL4b22otj","Registers command-specific CLI arguments with the shared argument parser."]
+        ["HoZJepXCICFH","Wk9JaBFQvH_A","Dispatches parsed CLI commands to analysis subcommand entry points."],
+        ["BD4kbcNOmsRz","_rzSL4b22otj","Registers subcommand command-line arguments into the main parser."]
        ]
       },
       {
@@ -8644,8 +8683,9 @@
        "dst_id":"4.1.1",
        "is_static":true,
        "key_edges":[
-        ["XwXg902E5Ti0","zYOZoUvKx3NL","Prepares tools, credentials, and plugins before initiating analysis execution."],
-        ["XwXg902E5Ti0","MFSfz18imgGr","Prints instructions for viewing generated documentation after analysis completes."]
+        ["XwXg902E5Ti0","zYOZoUvKx3NL","Initializes runtime settings and verifies LLM configurations prior to analysis."],
+        ["XwXg902E5Ti0","FioE5WKTAG-Z","Resolves local filesystem paths for repository and artifact outputs."],
+        ["XwXg902E5Ti0","MFSfz18imgGr","Displays user guidance on inspecting generated analysis results."]
        ]
       }
      ]
@@ -8734,20 +8774,20 @@
       {
        "qualified_name":"codeboarding_workflows.analysis.run_full",
        "reference_file":"codeboarding_workflows/analysis.py",
-       "reference_start_line":73,
-       "reference_end_line":99
+       "reference_start_line":80,
+       "reference_end_line":108
       },
       {
        "qualified_name":"codeboarding_workflows.analysis.run_incremental",
        "reference_file":"codeboarding_workflows/analysis.py",
-       "reference_start_line":183,
-       "reference_end_line":222
+       "reference_start_line":193,
+       "reference_end_line":232
       },
       {
        "qualified_name":"codeboarding_workflows.analysis.run_partial",
        "reference_file":"codeboarding_workflows/analysis.py",
-       "reference_start_line":102,
-       "reference_end_line":180
+       "reference_start_line":111,
+       "reference_end_line":190
       }
      ],
      "source_cluster_ids":["4.8","4.9","4.10","4.11","4.12"],
@@ -8761,20 +8801,20 @@
         {
          "qualified_name":"codeboarding_workflows.analysis.run_full",
          "reference_file":"codeboarding_workflows/analysis.py",
-         "reference_start_line":73,
-         "reference_end_line":99
+         "reference_start_line":80,
+         "reference_end_line":108
         },
         {
          "qualified_name":"codeboarding_workflows.analysis.run_incremental",
          "reference_file":"codeboarding_workflows/analysis.py",
-         "reference_start_line":183,
-         "reference_end_line":222
+         "reference_start_line":193,
+         "reference_end_line":232
         },
         {
          "qualified_name":"codeboarding_workflows.analysis.run_partial",
          "reference_file":"codeboarding_workflows/analysis.py",
-         "reference_start_line":102,
-         "reference_end_line":180
+         "reference_start_line":111,
+         "reference_end_line":190
         },
         {
          "qualified_name":"codeboarding_workflows.orchestration.run_analysis_pipeline",
@@ -8838,14 +8878,14 @@
      ],
      "components_relations":[
       {
-       "relation":"consumes materialized context from",
+       "relation":"consumes materialized source context from",
        "src_name":"Analysis Pipeline Execution",
        "dst_name":"Repository Source Materialization",
-       "evidence":"run_analysis_pipeline accepts a SourceContext context manager and extracts project_name to initialize the run context and analysis scope.",
+       "evidence":"run_analysis_pipeline manages context managers yielding SourceContext to execute analysis workflow scopes.",
        "src_id":"4.3.1",
        "dst_id":"4.3.2",
        "is_static":false,
-       "key_edges":[["p6DSCO3ybtAr","-UZheY8RFSsv","Unpacks the materialized source context to resolve project configuration and execute the analysis scope."]]
+       "key_edges":[["p6DSCO3ybtAr","-UZheY8RFSsv","run_analysis_pipeline accepts and unpacks context managers yielding SourceContext"]]
       }
      ]
     }
@@ -8860,8 +8900,8 @@
      "dst_id":"4.2",
      "is_static":true,
      "key_edges":[
-      ["C73dC1gRgQTx","Wbqpt2mdDCAu","CLI full analysis triggers multi-format document rendering."],
-      ["OzQv5LvKrLpG","Wbqpt2mdDCAu","GitHub Action invokes Markdown document rendering."]
+      ["OzQv5LvKrLpG","Wbqpt2mdDCAu","Triggers markdown documentation generation from GitHub Action workflows."],
+      ["C73dC1gRgQTx","Wbqpt2mdDCAu","Renders generated analysis documentation into markdown and other target formats."]
      ]
     },
     {
@@ -8873,8 +8913,8 @@
      "dst_id":"4.3",
      "is_static":true,
      "key_edges":[
-      ["C73dC1gRgQTx","2FQ8sKriHby7","CLI remote analysis invokes full repository analysis."],
-      ["XwXg902E5Ti0","p6DSCO3ybtAr","CLI full analysis runs analysis pipelines on local source targets."]
+      ["C73dC1gRgQTx","2FQ8sKriHby7","Invokes the full analysis pipeline workflow to rebuild architecture models."],
+      ["XwXg902E5Ti0","p6DSCO3ybtAr","Executes analysis workflows within local or remote repository context scopes."]
      ]
     }
    ]
@@ -8882,13 +8922,13 @@
   {
    "name":"Diagram Analysis and Scope Pipeline",
    "component_id":"5",
-   "description":"Orchestrates component clustering, scope boundary assembly, and incremental diagram generation across codebase modules.",
+   "description":"Coordinates component clustering, scope boundary generation, and incremental architectural diagram generation.",
    "key_entities":[
     {
      "qualified_name":"diagram_analysis.diagram_generator.DiagramGenerator",
      "reference_file":"diagram_analysis/diagram_generator.py",
-     "reference_start_line":569,
-     "reference_end_line":1783
+     "reference_start_line":572,
+     "reference_end_line":1869
     },
     {
      "qualified_name":"diagram_analysis.cluster_relations.build_component_relations",
@@ -8914,8 +8954,8 @@
       {
        "qualified_name":"diagram_analysis.diagram_generator.DiagramGenerator",
        "reference_file":"diagram_analysis/diagram_generator.py",
-       "reference_start_line":569,
-       "reference_end_line":1783
+       "reference_start_line":572,
+       "reference_end_line":1869
       }
      ],
      "source_cluster_ids":["5.1","5.2","5.3","5.4","5.5","5.7","5.9","5.14","5.15"],
@@ -8924,13 +8964,13 @@
       {
        "name":"Diagram Generation and Scope Planning",
        "component_id":"5.1.1",
-       "description":"Coordinates multi-level architectural analysis, planning scope updates, tracking file coverage, and assembling hierarchical component diagrams.",
+       "description":"Coordinates hierarchical diagram generation, scope planning updates, coverage tracking, and cluster relation synthesis.",
        "key_entities":[
         {
          "qualified_name":"diagram_analysis.diagram_generator.DiagramGenerator",
          "reference_file":"diagram_analysis/diagram_generator.py",
-         "reference_start_line":569,
-         "reference_end_line":1783
+         "reference_start_line":572,
+         "reference_end_line":1869
         },
         {
          "qualified_name":"diagram_analysis.scope_plan.plan_scope_result_update",
@@ -8974,8 +9014,8 @@
           {
            "qualified_name":"diagram_analysis.diagram_generator.DiagramGenerator",
            "reference_file":"diagram_analysis/diagram_generator.py",
-           "reference_start_line":569,
-           "reference_end_line":1783
+           "reference_start_line":572,
+           "reference_end_line":1869
           }
          ],
          "source_cluster_ids":["5.1.1.1"],
@@ -9006,6 +9046,7 @@
           "A8GxZ3EnR9WR",
           "qMddfp1C1h5o",
           "eqjpFNIkMuZY",
+          "P5kc-3dQIZD7",
           "mLOPds0br7AQ",
           "TO97tO-Ywlen",
           "9d0DGuzxK-NU",
@@ -9212,8 +9253,8 @@
          "dst_id":"5.1.1.2",
          "is_static":true,
          "key_edges":[
-          ["D73r8aQdvs7x","-OzBKYQnWRsa","Rebuilds global component relations and maps nodes to components."],
-          ["D73r8aQdvs7x","gVa26IVVuu6H","Builds global relations across component clusters."]
+          ["D73r8aQdvs7x","-OzBKYQnWRsa","Builds global component mapping and cross-component relations from call flow graph edges."],
+          ["D73r8aQdvs7x","gVa26IVVuu6H","Constructs global relation edges across components."]
          ]
         },
         {
@@ -9224,7 +9265,7 @@
          "src_id":"5.1.1.1",
          "dst_id":"5.1.1.3",
          "is_static":true,
-         "key_edges":[["52oktfkmQVfB","0x_IMeGKGH5N","Normalizes tree structure by absorbing single-child components before persisting diagrams."]]
+         "key_edges":[["52oktfkmQVfB","0x_IMeGKGH5N","Normalizes tree hierarchy by collapsing single-child scopes before final saving."]]
         },
         {
          "relation":"computes analyzed file coverage",
@@ -9234,7 +9275,10 @@
          "src_id":"5.1.1.1",
          "dst_id":"5.1.1.4",
          "is_static":true,
-         "key_edges":[["PC4eBmJ0A6Cm","EG4Y9kZ9uodF","Constructs file coverage statistics for repository files."]]
+         "key_edges":[
+          ["PC4eBmJ0A6Cm","s39d6SWUslXE","Initializes and builds file coverage statistics for repository files."],
+          ["PC4eBmJ0A6Cm","EG4Y9kZ9uodF","Invokes coverage report generation on analyzed and excluded files."]
+         ]
         },
         {
          "relation":"plans incremental scope operations",
@@ -9244,7 +9288,7 @@
          "src_id":"5.1.1.1",
          "dst_id":"5.1.1.5",
          "is_static":true,
-         "key_edges":[["CGLfhij_aaRc","UTlJg_9NaIVY","Plans creation, update, and deletion operations for hierarchical components."]]
+         "key_edges":[["CGLfhij_aaRc","UTlJg_9NaIVY","Plans component additions, updates, and removals when applying incremental hierarchy changes."]]
         },
         {
          "relation":"detects changed code members",
@@ -9254,7 +9298,12 @@
          "src_id":"5.1.1.1",
          "dst_id":"5.1.1.6",
          "is_static":true,
-         "key_edges":[["VxhNm0kgT5kE","aRs19A90460A","Computes changed and deleted code members across revisions."]]
+         "key_edges":[
+          ["VxhNm0kgT5kE","yodZiG7YCrSr","Instantiates changed member tracking during incremental clustering preparation."],
+          ["VxhNm0kgT5kE","81PRaaSnf9S7","Checks whether any membership changes occurred across scanned members."],
+          ["VxhNm0kgT5kE","Tpf_vUsU1Ary","Retrieves collection of member changes to prepare clustering inputs."],
+          ["VxhNm0kgT5kE","aRs19A90460A","Computes changed members and inspects membership change status."]
+         ]
         }
        ]
       },
@@ -9540,7 +9589,7 @@
      ],
      "components_relations":[
       {
-       "relation":"serializes results and signals domain errors using",
+       "relation":"persists analysis models and handles domain exceptions",
        "src_name":"Diagram Generation and Scope Planning",
        "dst_name":"Analysis Serialization and Persistence",
        "evidence":"",
@@ -9548,9 +9597,9 @@
        "dst_id":"5.1.2",
        "is_static":true,
        "key_edges":[
-        ["9es2qdYpn0ir","N4pVoWy2U2k9","Raises scope semantics error when scope semantic validation or enrichment fails."],
-        ["A6FRa_OjNNBa","zRElNzlUORq7","Raises clustering scope unavailable error during component hierarchy resolution."],
-        ["uFq97TWXuJDv","k-_F1i7WkzNP","Constructs file coverage summary data transfer models for unified analysis output."]
+        ["9es2qdYpn0ir","N4pVoWy2U2k9","Raises semantic errors when LLM scope enrichment violates structure or ownership."],
+        ["A6FRa_OjNNBa","zRElNzlUORq7","Raises scope errors when clustering scopes are missing during diagram generation."],
+        ["uFq97TWXuJDv","k-_F1i7WkzNP","Constructs file coverage summaries for serialized analysis documents."]
        ]
       }
      ]
@@ -9884,9 +9933,8 @@
      "dst_id":"5.2",
      "is_static":true,
      "key_edges":[
-      ["A8GxZ3EnR9WR","jseWkkmosQnz","Instantiates ScopeAssembler to construct scope structures."],
-      ["CGLfhij_aaRc","OnOvWVnf0-kF","Applies incremental scope updates using IncrementalUpdater."],
-      ["9es2qdYpn0ir","jbBNactT7eHQ","Resolves code references across scope components via StaticReferenceResolver."]
+      ["A8GxZ3EnR9WR","jseWkkmosQnz","Instantiates scope assembler for repository structural analysis."],
+      ["CGLfhij_aaRc","kz6CL_9gelBj","Applies incremental updates to child and root scopes."]
      ]
     },
     {
@@ -9897,7 +9945,7 @@
      "src_id":"5.3",
      "dst_id":"5.1",
      "is_static":true,
-     "key_edges":[["ria0-HjOxxk9","gtuXnq9RXnjp","Dynamically exports and accesses DiagramGenerator through package attributes."]]
+     "key_edges":[["ria0-HjOxxk9","gtuXnq9RXnjp","Dynamically resolves and exposes the DiagramGenerator class at the package root."]]
     }
    ]
   },
@@ -11161,11 +11209,11 @@
    "dst_id":"1.3.1.2",
    "is_static":true,
    "key_edges":[
-    ["SEifDr5DxbI-","ADKKk5hCkqR4","term_votes segments qualified names by delimiter."],
     ["SEifDr5DxbI-","4TtlYWFkbb0V","term_votes stems tokens to match owner terms."],
+    ["Dn5F2NJZGoO3","jAn83iWkAj3s","_file_rules constructs candidate component descriptors."],
+    ["SEifDr5DxbI-","ADKKk5hCkqR4","term_votes segments qualified names by delimiter."],
     ["SEifDr5DxbI-","ulAVCnDrEeeq","term_votes tokenizes segment names during weighted voting."],
-    ["YX03_sjg-I-u","xvfESsA9SCuW","_is_consumer checks stems of candidate labels against consumer role words."],
-    ["Dn5F2NJZGoO3","jAn83iWkAj3s","_file_rules constructs candidate component descriptors."]
+    ["YX03_sjg-I-u","xvfESsA9SCuW","_is_consumer checks stems of candidate labels against consumer role words."]
    ]
   },
   {
@@ -11176,7 +11224,7 @@
    "src_id":"1.3.1.1",
    "dst_id":"1.4.2",
    "is_static":true,
-   "key_edges":[]
+   "key_edges":[["mOSd9kP-4qHr","q9byDBb-DLGX","Extracts caller and callee endpoints from call graph edges to calculate inter-file link weights."]]
   },
   {
    "relation":"invokes infrastructure utilities",
@@ -11212,7 +11260,7 @@
    ]
   },
   {
-   "relation":"drafts and replays partitioning via",
+   "relation":"orchestrates partitioning using specifications",
    "src_name":"Hierarchy Construction Service",
    "dst_name":"Scope Partitioning and Replay",
    "evidence":"",
@@ -11220,8 +11268,8 @@
    "dst_id":"1.3.1.1",
    "is_static":true,
    "key_edges":[
-    ["ossRtqJ8KyzP","gm_1Jl8yY4vT","Initializes hierarchy tree specifications and fact matrices for clustering runs."],
-    ["GnclJrwIdSSM","--Ala6KT05Nn","Replays scope partitioning rules to place units into candidate components."]
+    ["ossRtqJ8KyzP","gm_1Jl8yY4vT","Initializes tree specifications and split facts during clustering service startup"],
+    ["GnclJrwIdSSM","--Ala6KT05Nn","Replays scope partitioning rules during link admission and hierarchy materialization"]
    ]
   },
   {
@@ -11233,7 +11281,9 @@
    "dst_id":"1.3.2.2",
    "is_static":true,
    "key_edges":[
+    ["AYHTV5ffhxRt","v9UTrcbdtnV6","Builds cross-group connection edges from call graphs"],
     ["AYHTV5ffhxRt","j__LtIvOslzq","Constructs inter-group connection summaries between sibling groups."],
+    ["bYooaXBpe9q1","7TseqGxL44_u","Creates leaf cluster partition results per language"],
     ["saXHyye9ZbdD","aEbNjqHFCg4I","Creates cluster groups partitioned by scoping rules."],
     ["saXHyye9ZbdD","Xjd9mwZ_1Uw8","Instantiates scope results during tree materialization."]
    ]
@@ -11259,7 +11309,17 @@
    "key_edges":[["AYHTV5ffhxRt","HKcJWgKmFuzU","Extracts call sites and source-destination relationships from graph edges"]]
   },
   {
-   "relation":"invokes infrastructure utilities",
+   "relation":"provisions tooling and records telemetry",
+   "src_name":"Hierarchy Construction Service",
+   "dst_name":"Clustering Identifier Operations",
+   "evidence":"",
+   "src_id":"1.3.2.1",
+   "dst_id":"2.3.3",
+   "is_static":true,
+   "key_edges":[]
+  },
+  {
+   "relation":"provisions tooling and records telemetry",
    "src_name":"Hierarchy Construction Service",
    "dst_name":"Repository Path Formatter",
    "evidence":"",
@@ -11632,6 +11692,7 @@
    "is_static":true,
    "key_edges":[
     ["4goHu9QzOzJC","4KF6HClt4Xjl","Checks if an exception represents a retryable transient failure to calculate backoff delays"],
+    ["HyMFkIU_AETc","X7m29RTcUbGH","Loads prompt profile configurations when initializing scope analysis prompts."],
     ["Pd8rX8A4XvrH","RMWEdxim2Zc_","Retrieves context window limits to enforce input token budgeting before invoking the agent model"],
     ["lY-slTBngf3Q","HEXmGk7eN01E","Validates and raises terminal authentication errors if agent invocation fails"]
    ]
@@ -11645,16 +11706,6 @@
    "dst_id":"3.1.2.1",
    "is_static":false,
    "key_edges":[["orQZCQM7oqUg","WILelkhnrarw","Scope analysis agent accepts analysis insights for context rendering"]]
-  },
-  {
-   "relation":"configures token budgeting with",
-   "src_name":"Scope Analysis Execution Runtime",
-   "dst_name":"Agent Configuration Constants",
-   "evidence":"ScopeInputBudget references ModelCapabilities.CHARS_PER_TOKEN for token approximation",
-   "src_id":"3.1.1.2",
-   "dst_id":"3.1.8",
-   "is_static":false,
-   "key_edges":[["0yf4WsTi5fQp","TJ2fV9z6w0O8","Input budget middleware calculates approximate token counts using model character ratios"]]
   },
   {
    "relation":"formats prompt context via",
@@ -11776,6 +11827,16 @@
    "dst_id":"1.2.2.2",
    "is_static":true,
    "key_edges":[["n8Xdf1qZfuhs","tqNdD4JAcgZ0","Extracts node entity labels for prompt serialization"]]
+  },
+  {
+   "relation":"reads static call graph entities",
+   "src_name":"Scope Context Rendering",
+   "dst_name":"Candidate Frontier and Token Analysis",
+   "evidence":"",
+   "src_id":"3.2",
+   "dst_id":"1.3.1.2",
+   "is_static":true,
+   "key_edges":[]
   },
   {
    "relation":"inspects graph definitions and nodes",
@@ -12050,6 +12111,7 @@
    "is_static":true,
    "key_edges":[
     ["XwXg902E5Ti0","zYOZoUvKx3NL","Prepares tools, credentials, and plugins before initiating analysis execution."],
+    ["XwXg902E5Ti0","FioE5WKTAG-Z","Resolves local filesystem paths for repository and artifact outputs."],
     ["XwXg902E5Ti0","MFSfz18imgGr","Prints instructions for viewing generated documentation after analysis completes."]
    ]
   },
@@ -12297,7 +12359,7 @@
    "key_edges":[]
   },
   {
-   "relation":"extracts control flow and call graph structures",
+   "relation":"queries control flow edges and static analysis results",
    "src_name":"Diagram Generation Engine",
    "dst_name":"Scope Partitioning and Replay",
    "evidence":"",
@@ -12487,6 +12549,16 @@
    "key_edges":[]
   },
   {
+   "relation":"requests semantic analysis and parses scope outputs",
+   "src_name":"Diagram Generation Engine",
+   "dst_name":"Scope Context Rendering",
+   "evidence":"",
+   "src_id":"5.1.1.1",
+   "dst_id":"3.2",
+   "is_static":true,
+   "key_edges":[]
+  },
+  {
    "relation":"builds global component relations",
    "src_name":"Diagram Generation Engine",
    "dst_name":"Component Relation Builder",
@@ -12518,8 +12590,8 @@
    "dst_id":"5.1.1.4",
    "is_static":true,
    "key_edges":[
-    ["PC4eBmJ0A6Cm","EG4Y9kZ9uodF","builds coverage summary report across repository text files"],
-    ["PC4eBmJ0A6Cm","s39d6SWUslXE","instantiates coverage tracker to audit analyzed versus excluded files"]
+    ["PC4eBmJ0A6Cm","s39d6SWUslXE","instantiates coverage tracker to audit analyzed versus excluded files"],
+    ["PC4eBmJ0A6Cm","EG4Y9kZ9uodF","builds coverage summary report across repository text files"]
    ]
   },
   {
@@ -12541,8 +12613,10 @@
    "dst_id":"5.1.1.6",
    "is_static":true,
    "key_edges":[
-    ["VxhNm0kgT5kE","aRs19A90460A","computes member-level diffs and content changes between baseline and new static analysis"],
-    ["VxhNm0kgT5kE","yodZiG7YCrSr","inspects changed member collections to check for additions or removals"]
+    ["VxhNm0kgT5kE","yodZiG7YCrSr","inspects changed member collections to check for additions or removals"],
+    ["VxhNm0kgT5kE","81PRaaSnf9S7","Checks whether any membership changes occurred across scanned members."],
+    ["VxhNm0kgT5kE","Tpf_vUsU1Ary","Retrieves collection of member changes to prepare clustering inputs."],
+    ["VxhNm0kgT5kE","aRs19A90460A","computes member-level diffs and content changes between baseline and new static analysis"]
    ]
   },
   {
@@ -12556,7 +12630,7 @@
    "key_edges":[["uFq97TWXuJDv","k-_F1i7WkzNP","Constructs file coverage summary data transfer models for unified analysis output."]]
   },
   {
-   "relation":"serializes results and signals domain errors using",
+   "relation":"persists analysis models and handles domain exceptions",
    "src_name":"Diagram Generation Engine",
    "dst_name":"Analysis File Storage Manager",
    "evidence":"",
@@ -12566,7 +12640,7 @@
    "key_edges":[]
   },
   {
-   "relation":"serializes results and signals domain errors using",
+   "relation":"persists analysis models and handles domain exceptions",
    "src_name":"Diagram Generation Engine",
    "dst_name":"Analysis Pipeline Domain Exceptions",
    "evidence":"",
@@ -12574,8 +12648,8 @@
    "dst_id":"5.1.2.3",
    "is_static":true,
    "key_edges":[
-    ["9es2qdYpn0ir","N4pVoWy2U2k9","DiagramGenerator raises ScopeSemanticsError when LLM semantic naming fails for a scope."],
-    ["A6FRa_OjNNBa","zRElNzlUORq7","DiagramGenerator raises ClusteringScopeUnavailableError when a component cannot be mapped to a valid clustering scope."]
+    ["9es2qdYpn0ir","N4pVoWy2U2k9","Raises semantic errors when LLM scope enrichment violates structure or ownership."],
+    ["A6FRa_OjNNBa","zRElNzlUORq7","Raises scope errors when clustering scopes are missing during diagram generation."]
    ]
   },
   {
@@ -12587,8 +12661,8 @@
    "dst_id":"5.2.1",
    "is_static":true,
    "key_edges":[
-    ["CGLfhij_aaRc","OnOvWVnf0-kF","Applies incremental scope updates using IncrementalUpdater."],
-    ["CGLfhij_aaRc","kz6CL_9gelBj","Invokes IncrementalUpdater to update persisted scopes against clustering updates"]
+    ["CGLfhij_aaRc","kz6CL_9gelBj","Invokes IncrementalUpdater to update persisted scopes against clustering updates"],
+    ["CGLfhij_aaRc","OnOvWVnf0-kF","Applies incremental scope updates using IncrementalUpdater."]
    ]
   },
   {
@@ -12630,8 +12704,8 @@
    "dst_id":"6.1",
    "is_static":true,
    "key_edges":[
-    ["hocIH4Ybwsa2","Xg4YpJyiqeyF","Loads diagnostic configuration for health reports."],
-    ["hocIH4Ybwsa2","o7EAkvUpMGQN","Executes health checks as part of diagram analysis reports."]
+    ["hocIH4Ybwsa2","o7EAkvUpMGQN","Executes health checks as part of diagram analysis reports."],
+    ["hocIH4Ybwsa2","Xg4YpJyiqeyF","Loads diagnostic configuration for health reports."]
    ]
   },
   {
@@ -13281,7 +13355,7 @@
    "src_id":"6.1",
    "dst_id":"2.3.6",
    "is_static":true,
-   "key_edges":[]
+   "key_edges":[["QiWyTH-3zCFP","kz9uhZ76lCmp","Configures logging and VSCode settings for health runs"]]
   },
   {
    "relation":"applies ignore rules and logging",
@@ -13376,11 +13450,12 @@
   ["n8Xdf1qZfuhs","c8nPQXBCa7vD",[[57,26]]],
   ["n8Xdf1qZfuhs","tqNdD4JAcgZ0",[[67,30]]],
   ["n8Xdf1qZfuhs","2MqmTVcYFXVT",[[67,30]]],
-  ["vGWCgeEMpPpN","GS8ALg5sXgiS",[[268,24],[271,24],[285,24],[288,24]]],
-  ["W07LfNyIGkdb","GS8ALg5sXgiS",[[187,9],[190,9]]],
-  ["lP2VmhZNbCo4","GS8ALg5sXgiS",[[246,15]]],
-  ["Vs69CmVHA2PV","FhYpycAyyY3H",[[116,15]]],
-  ["PY3hQsHfG4W8","GS8ALg5sXgiS",[[169,9]]],
+  ["vGWCgeEMpPpN","GS8ALg5sXgiS",[[294,24],[297,24],[311,24],[314,24]]],
+  ["W07LfNyIGkdb","GS8ALg5sXgiS",[[213,9],[216,9]]],
+  ["lP2VmhZNbCo4","GS8ALg5sXgiS",[[272,15]]],
+  ["Vs69CmVHA2PV","FhYpycAyyY3H",[[133,15]]],
+  ["PY3hQsHfG4W8","GS8ALg5sXgiS",[[195,9]]],
+  ["lIHmNPYEvCwJ","PVWFLRxVVor6",[[143,20]]],
   ["n1MCpdWVXow4","g9KaXzCZmLcO",[[187,12]]],
   ["z1yhycCSorTI","sCZBm4uzi1Um",[[79,12]]],
   ["zBnVRy8PUCKB","WILelkhnrarw",[],"Planner inspects component cluster IDs and file methods to evaluate expansion"],
@@ -13403,23 +13478,22 @@
   ["Kd3GpM9lnUI5","Clr0ubVCEDRL",[[165,12],[165,53],[168,16],[168,59]]],
   ["4goHu9QzOzJC","4KF6HClt4Xjl",[[57,12]]],
   ["4goHu9QzOzJC","YyJLrnvmsT-W",[[59,13]]],
-  ["orQZCQM7oqUg","WILelkhnrarw",[],"Scope analysis agent accepts analysis insights for context rendering"],
-  ["HyMFkIU_AETc","X7m29RTcUbGH",[[197,79]]],
-  ["HyMFkIU_AETc","N_vzqkBnbx-O",[[197,52]]],
-  ["HyMFkIU_AETc","IZiVRE0ZPBXI",[[193,17]]],
-  ["HyMFkIU_AETc","dmbULe0l_HVP",[[193,17]]],
-  ["Pd8rX8A4XvrH","RMWEdxim2Zc_",[[219,24]]],
-  ["Pd8rX8A4XvrH","Vs69CmVHA2PV",[[243,25]]],
-  ["Pd8rX8A4XvrH","PY3hQsHfG4W8",[[214,25]]],
-  ["Pd8rX8A4XvrH","vkBhbbLLEE5b",[[215,27]]],
-  ["Pd8rX8A4XvrH","lLE_efOD_EVp",[[210,19]]],
-  ["Pd8rX8A4XvrH","hikjUwnpk7bh",[[218,49]]],
-  ["Pd8rX8A4XvrH","RBJwp54slUso",[[218,18]]],
-  ["Pd8rX8A4XvrH","9WkgIQ61fJRq",[[276,22]]],
-  ["Pd8rX8A4XvrH","PVWFLRxVVor6",[[282,21],[299,42]]],
-  ["lY-slTBngf3Q","HEXmGk7eN01E",[[265,17]]],
-  ["0yf4WsTi5fQp","TJ2fV9z6w0O8",[],"Input budget middleware calculates approximate token counts using model character ratios"],
-  ["g6xbyEX66yXI","FhYpycAyyY3H",[[153,23]]],
+  ["orQZCQM7oqUg","WILelkhnrarw",[],"passes and validates analysis insights within scope context"],
+  ["HyMFkIU_AETc","X7m29RTcUbGH",[[198,79]]],
+  ["HyMFkIU_AETc","N_vzqkBnbx-O",[[198,52]]],
+  ["HyMFkIU_AETc","IZiVRE0ZPBXI",[[194,17]]],
+  ["HyMFkIU_AETc","dmbULe0l_HVP",[[194,17]]],
+  ["Pd8rX8A4XvrH","RMWEdxim2Zc_",[[221,24]]],
+  ["Pd8rX8A4XvrH","Vs69CmVHA2PV",[[245,25]]],
+  ["Pd8rX8A4XvrH","PY3hQsHfG4W8",[[216,25]]],
+  ["Pd8rX8A4XvrH","vkBhbbLLEE5b",[[217,27]]],
+  ["Pd8rX8A4XvrH","lLE_efOD_EVp",[[212,19]]],
+  ["Pd8rX8A4XvrH","hikjUwnpk7bh",[[220,49]]],
+  ["Pd8rX8A4XvrH","RBJwp54slUso",[[220,18]]],
+  ["Pd8rX8A4XvrH","9WkgIQ61fJRq",[[279,22]]],
+  ["Pd8rX8A4XvrH","PVWFLRxVVor6",[[285,21],[302,42]]],
+  ["lY-slTBngf3Q","HEXmGk7eN01E",[[268,17]]],
+  ["g6xbyEX66yXI","FhYpycAyyY3H",[[154,23]]],
   ["ySoSMbNW5aU4","nqgWqBT1hKUr",[[37,44],[37,99]]],
   ["ySoSMbNW5aU4","VIsaYYc_mzwt",[[37,44]]],
   ["ySoSMbNW5aU4","lfyoxNsMjogd",[[37,99]]],
@@ -13438,37 +13512,37 @@
   ["zYOZoUvKx3NL","sCZBm4uzi1Um",[[34,16]]],
   ["zYOZoUvKx3NL","kz9uhZ76lCmp",[[41,9]]],
   ["FioE5WKTAG-Z","OIpTZZmgXxcf",[[27,12]]],
-  ["A6NpNZuTbxyP","p6DSCO3ybtAr",[[216,5]]],
-  ["A6NpNZuTbxyP","MPQyTZWajH37",[[217,16]]],
-  ["C73dC1gRgQTx","2FQ8sKriHby7",[[193,29]]],
-  ["C73dC1gRgQTx","qiKKUEVIN_yK",[[187,14]]],
-  ["C73dC1gRgQTx","rDOjzILgSwOF",[[192,17]]],
-  ["C73dC1gRgQTx","dmQZkyiQSJtj",[[192,17]]],
-  ["C73dC1gRgQTx","lRkFrllUf_cW",[[192,17]]],
-  ["C73dC1gRgQTx","aSmAbiGBvdGO",[[192,17]]],
-  ["C73dC1gRgQTx","yH1BU-OMYLUU",[[186,26]]],
-  ["C73dC1gRgQTx","lT1n8WIOeaC4",[[203,45]]],
-  ["C73dC1gRgQTx","1szdBssTPUtF",[[198,28]]],
-  ["C73dC1gRgQTx","IwSd15k8crln",[[184,9]]],
-  ["C73dC1gRgQTx","oO4g2izXFyDl",[[212,17]]],
-  ["C73dC1gRgQTx","Wbqpt2mdDCAu",[[200,13]]],
-  ["XwXg902E5Ti0","Q_1prkHwvmjR",[[98,12]]],
-  ["XwXg902E5Ti0","zYOZoUvKx3NL",[[97,9]]],
-  ["XwXg902E5Ti0","FioE5WKTAG-Z",[[94,17]]],
-  ["XwXg902E5Ti0","MFSfz18imgGr",[[127,5]]],
-  ["XwXg902E5Ti0","p6DSCO3ybtAr",[[117,5]]],
-  ["XwXg902E5Ti0","-iZMDz8JIN5M",[[118,16]]],
-  ["XwXg902E5Ti0","IwSd15k8crln",[[105,5]]],
-  ["XwXg902E5Ti0","qtbjxZrd2js4",[[103,48]]],
-  ["pYGzF2pTGqH3","2FQ8sKriHby7",[[108,9]]],
-  ["pYGzF2pTGqH3","1szdBssTPUtF",[[114,24]]],
-  ["htZdCpONHVpD","Q_1prkHwvmjR",[[136,12]]],
-  ["htZdCpONHVpD","iJG2QU-IayiS",[[164,17]]],
-  ["htZdCpONHVpD","JXa9HB-Q3xl5",[[164,31]]],
-  ["htZdCpONHVpD","zYOZoUvKx3NL",[[135,9]]],
-  ["htZdCpONHVpD","N4pVoWy2U2k9",[[164,46]]],
-  ["htZdCpONHVpD","anZJp7ukDj7z",[[149,13]]],
-  ["htZdCpONHVpD","qtbjxZrd2js4",[[145,48]]],
+  ["A6NpNZuTbxyP","p6DSCO3ybtAr",[[218,5]]],
+  ["A6NpNZuTbxyP","MPQyTZWajH37",[[219,16]]],
+  ["C73dC1gRgQTx","2FQ8sKriHby7",[[195,29]]],
+  ["C73dC1gRgQTx","qiKKUEVIN_yK",[[189,14]]],
+  ["C73dC1gRgQTx","rDOjzILgSwOF",[[194,17]]],
+  ["C73dC1gRgQTx","dmQZkyiQSJtj",[[194,17]]],
+  ["C73dC1gRgQTx","lRkFrllUf_cW",[[194,17]]],
+  ["C73dC1gRgQTx","aSmAbiGBvdGO",[[194,17]]],
+  ["C73dC1gRgQTx","yH1BU-OMYLUU",[[188,26]]],
+  ["C73dC1gRgQTx","lT1n8WIOeaC4",[[205,45]]],
+  ["C73dC1gRgQTx","1szdBssTPUtF",[[200,28]]],
+  ["C73dC1gRgQTx","IwSd15k8crln",[[186,9]]],
+  ["C73dC1gRgQTx","oO4g2izXFyDl",[[214,17]]],
+  ["C73dC1gRgQTx","Wbqpt2mdDCAu",[[202,13]]],
+  ["XwXg902E5Ti0","Q_1prkHwvmjR",[[99,12]]],
+  ["XwXg902E5Ti0","zYOZoUvKx3NL",[[98,9]]],
+  ["XwXg902E5Ti0","FioE5WKTAG-Z",[[95,17]]],
+  ["XwXg902E5Ti0","MFSfz18imgGr",[[129,5]]],
+  ["XwXg902E5Ti0","p6DSCO3ybtAr",[[119,5]]],
+  ["XwXg902E5Ti0","-iZMDz8JIN5M",[[120,16]]],
+  ["XwXg902E5Ti0","IwSd15k8crln",[[106,5]]],
+  ["XwXg902E5Ti0","qtbjxZrd2js4",[[104,48]]],
+  ["pYGzF2pTGqH3","2FQ8sKriHby7",[[109,9]]],
+  ["pYGzF2pTGqH3","1szdBssTPUtF",[[116,24]]],
+  ["htZdCpONHVpD","Q_1prkHwvmjR",[[138,12]]],
+  ["htZdCpONHVpD","iJG2QU-IayiS",[[166,17]]],
+  ["htZdCpONHVpD","JXa9HB-Q3xl5",[[166,31]]],
+  ["htZdCpONHVpD","zYOZoUvKx3NL",[[137,9]]],
+  ["htZdCpONHVpD","N4pVoWy2U2k9",[[166,46]]],
+  ["htZdCpONHVpD","anZJp7ukDj7z",[[151,13]]],
+  ["htZdCpONHVpD","qtbjxZrd2js4",[[147,48]]],
   ["X8WuVS2jhH9s","Q_1prkHwvmjR",[[41,12]]],
   ["X8WuVS2jhH9s","iJG2QU-IayiS",[[74,13]]],
   ["X8WuVS2jhH9s","JXa9HB-Q3xl5",[[74,27]]],
@@ -13514,27 +13588,27 @@
   ["BD4kbcNOmsRz","bjY7UYg-yRhB",[[73,22]]],
   ["Ub_G8YGMt6tU","KpXt5a9qvUsK",[[55,5]]],
   ["Ub_G8YGMt6tU","XZJiL5QsGm6w",[[56,5]]],
-  ["Pm9rSp6LQ1So","qhm1ljIs3eB1",[[246,13]]],
-  ["Pm9rSp6LQ1So","e_ZaHXcy-Hcx",[[247,12]]],
-  ["Pm9rSp6LQ1So","j6FBQSU86O0I",[[244,20]]],
-  ["WM0A39JVVvnh","e_ZaHXcy-Hcx",[[261,12]]],
-  ["WM0A39JVVvnh","vetAZMmx2KoL",[[260,20]]],
-  ["HT2pDBwXWRhQ","viIlbJ6XwSrH",[[288,9]]],
-  ["HT2pDBwXWRhQ","6lvHcHOSHpUU",[[274,14]]],
-  ["2FQ8sKriHby7","viIlbJ6XwSrH",[[98,9]]],
-  ["2FQ8sKriHby7","6lvHcHOSHpUU",[[94,14]]],
-  ["5_C6SVRsxF3N","kUisXJjHcGV4",[[205,71],[205,8]]],
-  ["5_C6SVRsxF3N","BJy3HEXLWqls",[[205,71]]],
-  ["88oC5DbapVcF","e_ZaHXcy-Hcx",[[234,12]]],
-  ["88oC5DbapVcF","vetAZMmx2KoL",[[233,20]]],
-  ["7zcMHGg0bXjh","l7h9JBlAABaU",[[124,27]]],
-  ["7zcMHGg0bXjh","0ixkofPbVQ9e",[[132,32]]],
-  ["7zcMHGg0bXjh","9J2SutaB8-KD",[[154,86]]],
+  ["Pm9rSp6LQ1So","qhm1ljIs3eB1",[[256,13]]],
+  ["Pm9rSp6LQ1So","e_ZaHXcy-Hcx",[[257,12]]],
+  ["Pm9rSp6LQ1So","j6FBQSU86O0I",[[254,20]]],
+  ["WM0A39JVVvnh","e_ZaHXcy-Hcx",[[271,12]]],
+  ["WM0A39JVVvnh","vetAZMmx2KoL",[[270,20]]],
+  ["HT2pDBwXWRhQ","viIlbJ6XwSrH",[[298,9]]],
+  ["HT2pDBwXWRhQ","6lvHcHOSHpUU",[[284,14]]],
+  ["2FQ8sKriHby7","viIlbJ6XwSrH",[[107,9]]],
+  ["2FQ8sKriHby7","6lvHcHOSHpUU",[[103,14]]],
+  ["5_C6SVRsxF3N","kUisXJjHcGV4",[[215,71],[215,8]]],
+  ["5_C6SVRsxF3N","BJy3HEXLWqls",[[215,71]]],
+  ["88oC5DbapVcF","e_ZaHXcy-Hcx",[[244,12]]],
+  ["88oC5DbapVcF","vetAZMmx2KoL",[[243,20]]],
+  ["7zcMHGg0bXjh","l7h9JBlAABaU",[[133,27]]],
+  ["7zcMHGg0bXjh","0ixkofPbVQ9e",[[141,32]]],
+  ["7zcMHGg0bXjh","9J2SutaB8-KD",[[164,62]]],
   ["iWYNafxZ7QV7","ZaZN4DSQdWtL",[[85,15]]],
   ["iWYNafxZ7QV7","1G829QnnMWvp",[[79,15]]],
   ["GLKcJowcPJkO","9J2SutaB8-KD",[[65,22]]],
   ["GLKcJowcPJkO","MynkxZbif0IJ",[[65,22]]],
-  ["p6DSCO3ybtAr","-UZheY8RFSsv",[[23,5]],"Unpacks the materialized source context to resolve project configuration and execute the analysis scope."],
+  ["p6DSCO3ybtAr","-UZheY8RFSsv",[[15,35]],"run_analysis_pipeline accepts and unpacks context managers yielding SourceContext"],
   ["p6DSCO3ybtAr","mHd3yQNjPTOI",[[26,34]]],
   ["p6DSCO3ybtAr","5wT8qKqNxmQc",[[26,34]]],
   ["MPQyTZWajH37","gK8ck4lB_0Rq",[[54,19]]],
@@ -13593,153 +13667,160 @@
   ["gVa26IVVuu6H","nHsI2kyEwBWt",[[220,16]]],
   ["gVa26IVVuu6H","WNMhFcatiSSY",[[194,36]]],
   ["gVa26IVVuu6H","Clr0ubVCEDRL",[[177,21],[178,21]]],
-  ["A8GxZ3EnR9WR","jseWkkmosQnz",[[633,32]]],
-  ["CGLfhij_aaRc","IqcCBBnHEfX9",[[1612,20],[1621,18]]],
-  ["CGLfhij_aaRc","OnOvWVnf0-kF",[[1615,44]]],
-  ["CGLfhij_aaRc","kz6CL_9gelBj",[[1615,44]]],
-  ["CGLfhij_aaRc","UTlJg_9NaIVY",[[1614,20]]],
-  ["9es2qdYpn0ir","iJG2QU-IayiS",[[802,17]]],
-  ["9es2qdYpn0ir","JXa9HB-Q3xl5",[[806,23],[802,31]]],
-  ["9es2qdYpn0ir","tGd6aPIFH2VR",[[805,16]]],
-  ["9es2qdYpn0ir","8gBNT94RjvyO",[[807,76]]],
-  ["9es2qdYpn0ir","orQZCQM7oqUg",[[793,45]]],
-  ["9es2qdYpn0ir","Pd8rX8A4XvrH",[[793,45]]],
-  ["9es2qdYpn0ir","N4pVoWy2U2k9",[[807,19],[802,46]]],
-  ["9es2qdYpn0ir","jbBNactT7eHQ",[[819,13]]],
-  ["9es2qdYpn0ir","jseWkkmosQnz",[[813,40]]],
-  ["9es2qdYpn0ir","sUzjH9alYj8W",[[813,40]]],
-  ["A6FRa_OjNNBa","zRElNzlUORq7",[[1263,19],[1273,19]]],
-  ["A6FRa_OjNNBa","nqgWqBT1hKUr",[[1261,39]]],
-  ["A6FRa_OjNNBa","djBpnqn8a477",[[1261,39]]],
-  ["A6FRa_OjNNBa","gm_1Jl8yY4vT",[[1272,38]]],
-  ["A6FRa_OjNNBa","oODtS-huQJwV",[[1272,38]]],
-  ["A6FRa_OjNNBa","z7biHFIMXA52",[[1266,19],[1269,25]]],
-  ["A6FRa_OjNNBa","ngvyGjpuVaoz",[[1269,25]]],
-  ["PC4eBmJ0A6Cm","s39d6SWUslXE",[[1165,20],[1171,25]]],
-  ["PC4eBmJ0A6Cm","EG4Y9kZ9uodF",[[1171,25]]],
-  ["PC4eBmJ0A6Cm","ZN0_c9GF_d1k",[[1164,26]]],
-  ["PC4eBmJ0A6Cm","nqgWqBT1hKUr",[[1169,60]]],
-  ["PC4eBmJ0A6Cm","h8a0ISRUsg6p",[[1169,60]]],
-  ["uFq97TWXuJDv","k-_F1i7WkzNP",[[1564,16]]],
-  ["PbF08WyFWWHi","9J2SutaB8-KD",[[1203,34],[1203,61],[1203,91]]],
-  ["PbF08WyFWWHi","wldZvtbu8Z6w",[[1203,34]]],
-  ["PbF08WyFWWHi","75LX6p97DUn9",[[1203,91]]],
-  ["PbF08WyFWWHi","Yuru_bnPi9Iz",[[1203,61]]],
-  ["QANvlW_rYCOS","aEbNjqHFCg4I",[[888,31]]],
-  ["QANvlW_rYCOS","AIOEtXHNxyVM",[[888,31]]],
-  ["QANvlW_rYCOS","PVWFLRxVVor6",[[880,84]]],
-  ["RGaqcBpIMyqS","iJG2QU-IayiS",[[1328,29]]],
-  ["RGaqcBpIMyqS","JXa9HB-Q3xl5",[[1328,43]]],
-  ["RGaqcBpIMyqS","N4pVoWy2U2k9",[[1328,58]]],
-  ["A6JqZw4aG_tr","Kp7WrOGQy8RE",[[1216,40]]],
-  ["A6JqZw4aG_tr","DsOOY514fZ80",[[1216,40]]],
-  ["sKhWvejCsrln","VTLw2QoDpbAN",[[1232,16]]],
-  ["K_9zuanqbz1l","GS8ALg5sXgiS",[[932,31]]],
-  ["JCgcf3ZFoPmO","GS8ALg5sXgiS",[[945,31]]],
-  ["ZtWarHXzNQX3","GS8ALg5sXgiS",[[916,39],[919,35]]],
-  ["ZtWarHXzNQX3","nqgWqBT1hKUr",[[912,43]]],
-  ["ZtWarHXzNQX3","djBpnqn8a477",[[912,43]]],
-  ["HTAiDcxhhXjZ","yH1BU-OMYLUU",[[986,30]]],
-  ["HTAiDcxhhXjZ","GXLeHO_MZLZt",[[987,33]]],
-  ["Y_jqNpVnP_qJ","kUisXJjHcGV4",[[1246,66],[1246,9]]],
-  ["Y_jqNpVnP_qJ","JOKDu6GMqPU3",[[1246,66]]],
-  ["VxhNm0kgT5kE","yodZiG7YCrSr",[[1039,49],[1059,52]]],
-  ["VxhNm0kgT5kE","81PRaaSnf9S7",[[1059,52]]],
-  ["VxhNm0kgT5kE","Tpf_vUsU1Ary",[[1039,49]]],
-  ["VxhNm0kgT5kE","aRs19A90460A",[[1030,13]]],
-  ["VxhNm0kgT5kE","0F5MyLaDGSXW",[[1027,9]]],
-  ["VxhNm0kgT5kE","GS8ALg5sXgiS",[[1022,13]]],
-  ["VxhNm0kgT5kE","nqgWqBT1hKUr",[[1023,47]]],
-  ["VxhNm0kgT5kE","djBpnqn8a477",[[1023,47]]],
-  ["VxhNm0kgT5kE","AC_tdTdPOMHk",[[1004,21]]],
-  ["VxhNm0kgT5kE","z7biHFIMXA52",[[1046,19],[1047,45]]],
-  ["VxhNm0kgT5kE","j5bfx1s73P7K",[[1047,45]]],
-  ["VxhNm0kgT5kE","4uIInTTShugU",[[1057,31]]],
-  ["ytMP_SQ8JyYV","iJG2QU-IayiS",[[1113,17]]],
-  ["ytMP_SQ8JyYV","JXa9HB-Q3xl5",[[1113,31]]],
-  ["ytMP_SQ8JyYV","zRElNzlUORq7",[[1104,19]]],
-  ["ytMP_SQ8JyYV","N4pVoWy2U2k9",[[1113,46]]],
-  ["ytMP_SQ8JyYV","jseWkkmosQnz",[[1107,45],[1108,34]]],
-  ["ytMP_SQ8JyYV","dqBRv-YQlKd4",[[1107,45]]],
-  ["ytMP_SQ8JyYV","Rtt2iRWendL7",[[1108,34]]],
-  ["AJDF2O-QXIUN","JaOF5t6IwY5B",[[1782,59],[1782,46]]],
-  ["AJDF2O-QXIUN","-aCeTIJzUvZe",[[1782,59]]],
-  ["AJDF2O-QXIUN","f-CejQOlf9q4",[[1777,13]]],
-  ["AJDF2O-QXIUN","up0DrvPJWLw3",[[1776,30]]],
-  ["AJDF2O-QXIUN","ZhZR3DDtoGlI",[[1775,13]]],
-  ["hocIH4Ybwsa2","FSut055KfErT",[[1123,9]]],
-  ["hocIH4Ybwsa2","Xg4YpJyiqeyF",[[1124,25]]],
-  ["hocIH4Ybwsa2","o7EAkvUpMGQN",[[1126,25]]],
-  ["2NsJGH9ZN9GQ","o4BZ6qS8H-VE",[[1411,13]]],
-  ["TO97tO-Ywlen","y1qqMHMzDaQw",[[757,35]]],
-  ["TO97tO-Ywlen","orQZCQM7oqUg",[[758,41]]],
-  ["yRzfOasUKlu2","ZaZN4DSQdWtL",[[1251,45]]],
-  ["ZaOU15jP06yo","3HQhmrA324Zf",[[1256,16]]],
-  ["mLOPds0br7AQ","j6FBQSU86O0I",[[739,19]]],
-  ["mLOPds0br7AQ","AC_tdTdPOMHk",[[741,19],[746,19]]],
-  ["mLOPds0br7AQ","gm_1Jl8yY4vT",[[750,25]]],
-  ["mLOPds0br7AQ","g7OOlIuGAIwL",[[750,25]]],
-  ["i0zF9sCXuy3v","ZN0_c9GF_d1k",[[1157,26],[1158,24],[1160,28]]],
-  ["i0zF9sCXuy3v","fQTrB6bAlK3l",[[1158,24],[1160,28]]],
-  ["wQigKe_wBjVA","gm_1Jl8yY4vT",[[958,31]]],
-  ["wQigKe_wBjVA","f4pQY-H4I5ds",[[958,31]]],
-  ["MxQV8i7JHN2t","8pJk3XEq4Ukl",[[1178,18]]],
-  ["MxQV8i7JHN2t","k-_F1i7WkzNP",[[1183,21]]],
-  ["MxQV8i7JHN2t","eoZDEIEhG7Mr",[[1182,33]]],
-  ["dLRdsabqx1SJ","OnOvWVnf0-kF",[[963,36]]],
-  ["eqjpFNIkMuZY","ZaZN4DSQdWtL",[[671,41]]],
-  ["eqjpFNIkMuZY","yH1BU-OMYLUU",[[728,30]]],
-  ["eqjpFNIkMuZY","nqgWqBT1hKUr",[[696,36],[715,48],[716,37]]],
-  ["eqjpFNIkMuZY","uXvufqX88G9I",[[696,36],[715,48]]],
-  ["eqjpFNIkMuZY","PRZ36-qin5Nq",[[716,37]]],
-  ["eqjpFNIkMuZY","Xjd9mwZ_1Uw8",[[708,41],[709,39]]],
-  ["eqjpFNIkMuZY","6qfN_8Tk5Ke8",[[709,39]]],
-  ["eqjpFNIkMuZY","z7biHFIMXA52",[[699,23],[700,49]]],
-  ["eqjpFNIkMuZY","AaAIvtiL_FD2",[[700,49]]],
-  ["eqjpFNIkMuZY","8YVPXKyfiFIq",[[698,23]]],
-  ["eqjpFNIkMuZY","2wOIQhkHRlEQ",[[697,62],[697,27],[713,19],[714,67]]],
-  ["eqjpFNIkMuZY","QVbXBijnKYwf",[[697,62],[714,67]]],
-  ["lRLP-oV2-_Pm","j6FBQSU86O0I",[[1534,30]]],
-  ["lRLP-oV2-_Pm","o4BZ6qS8H-VE",[[1541,25]]],
-  ["lRLP-oV2-_Pm","ZmZ_8x50E25b",[[1560,13]]],
-  ["lRLP-oV2-_Pm","zCBPzs_vzE_e",[[1554,9]]],
-  ["52oktfkmQVfB","0x_IMeGKGH5N",[[1499,24]]],
-  ["52oktfkmQVfB","Xjd9mwZ_1Uw8",[[1501,39]]],
-  ["52oktfkmQVfB","xfIWB8lSrNMe",[[1501,39]]],
-  ["52oktfkmQVfB","gm_1Jl8yY4vT",[[1503,28]]],
-  ["52oktfkmQVfB","kBz1dZdmPd9X",[[1503,28]]],
-  ["w-_vZgEaIYsk","jseWkkmosQnz",[[1379,45]]],
-  ["w-_vZgEaIYsk","dqBRv-YQlKd4",[[1379,45]]],
-  ["w-_vZgEaIYsk","B9DFaiRiLIy4",[[1362,6]]],
-  ["Z4z7cpYM0Dci","OnOvWVnf0-kF",[[1733,42]]],
-  ["Z4z7cpYM0Dci","Nl4GTv5xYJOb",[[1733,42]]],
-  ["Z4z7cpYM0Dci","qXHaHBqxznMa",[[1703,27]]],
-  ["Z4z7cpYM0Dci","B9DFaiRiLIy4",[[1639,6]]],
-  ["qMddfp1C1h5o","B9DFaiRiLIy4",[[650,6]]],
-  ["D73r8aQdvs7x","10qP8ZwfisiX",[[1444,45],[1481,27]]],
-  ["D73r8aQdvs7x","LV1Z1RoykKlP",[[1444,45]]],
-  ["D73r8aQdvs7x","yWC4nYflrpjb",[[1481,27]]],
-  ["D73r8aQdvs7x","FDfJg63jsuXV",[[1469,32]]],
-  ["D73r8aQdvs7x","Hfw9uIiyj_dY",[[1479,32]]],
-  ["D73r8aQdvs7x","2MvEQFiQNeHV",[[1486,9]]],
-  ["D73r8aQdvs7x","-OzBKYQnWRsa",[[1445,13]]],
-  ["D73r8aQdvs7x","gVa26IVVuu6H",[[1443,28]]],
-  ["D73r8aQdvs7x","jbBNactT7eHQ",[[1482,17],[1482,83]]],
-  ["D73r8aQdvs7x","ihgxnFTw52v1",[[1482,83]]],
-  ["D73r8aQdvs7x","nqgWqBT1hKUr",[[1442,55],[1442,102],[1466,50],[1467,60]]],
-  ["D73r8aQdvs7x","VIsaYYc_mzwt",[[1442,55],[1467,60]]],
-  ["D73r8aQdvs7x","lfyoxNsMjogd",[[1442,102],[1466,50]]],
-  ["WELYIuLoZaBv","qvlJpUeiEU-Q",[[243,35]]],
-  ["xiIc6ppmlLA_","Clr0ubVCEDRL",[[1857,16]]],
-  ["pF5v1QX9fZSb","oevXSS-Ml9lu",[[100,27]]],
-  ["K5Vw2FQ5_k49","Clr0ubVCEDRL",[[428,20]]],
-  ["6aD3u3Ajo0gz","GS8ALg5sXgiS",[[151,19],[152,25]]],
-  ["DuxMJvKRIcfL","up0DrvPJWLw3",[[210,25]]],
-  ["RaNyjxTY0rSQ","Clr0ubVCEDRL",[[465,20]]],
-  ["2qB-jJ7y5m_5","1gZmdjqZrWgY",[[1814,15]]],
-  ["s6fVmWwZMwsw","d1SxXYP1vlZm",[[546,48]]],
-  ["s6fVmWwZMwsw","3eKxNbVmsT5_",[[546,48]]],
-  ["s6fVmWwZMwsw","tLreA-KewhPZ",[[545,14],[548,15],[553,15],[555,19]]],
+  ["A8GxZ3EnR9WR","jseWkkmosQnz",[[645,32]]],
+  ["CGLfhij_aaRc","IqcCBBnHEfX9",[[1698,20],[1707,18]]],
+  ["CGLfhij_aaRc","OnOvWVnf0-kF",[[1701,44]]],
+  ["CGLfhij_aaRc","kz6CL_9gelBj",[[1701,44]]],
+  ["CGLfhij_aaRc","UTlJg_9NaIVY",[[1700,20]]],
+  ["9es2qdYpn0ir","iJG2QU-IayiS",[[880,17]]],
+  ["9es2qdYpn0ir","JXa9HB-Q3xl5",[[884,23],[880,31]]],
+  ["9es2qdYpn0ir","tGd6aPIFH2VR",[[883,16]]],
+  ["9es2qdYpn0ir","8gBNT94RjvyO",[[885,76]]],
+  ["9es2qdYpn0ir","orQZCQM7oqUg",[[870,45]]],
+  ["9es2qdYpn0ir","Pd8rX8A4XvrH",[[870,45]]],
+  ["9es2qdYpn0ir","N4pVoWy2U2k9",[[885,19],[880,46]]],
+  ["9es2qdYpn0ir","jbBNactT7eHQ",[[897,13]]],
+  ["9es2qdYpn0ir","jseWkkmosQnz",[[891,40]]],
+  ["9es2qdYpn0ir","sUzjH9alYj8W",[[891,40]]],
+  ["A6FRa_OjNNBa","zRElNzlUORq7",[[1341,19],[1351,19]]],
+  ["A6FRa_OjNNBa","nqgWqBT1hKUr",[[1339,39]]],
+  ["A6FRa_OjNNBa","djBpnqn8a477",[[1339,39]]],
+  ["A6FRa_OjNNBa","gm_1Jl8yY4vT",[[1350,38]]],
+  ["A6FRa_OjNNBa","oODtS-huQJwV",[[1350,38]]],
+  ["A6FRa_OjNNBa","z7biHFIMXA52",[[1344,19],[1347,25]]],
+  ["A6FRa_OjNNBa","ngvyGjpuVaoz",[[1347,25]]],
+  ["PC4eBmJ0A6Cm","s39d6SWUslXE",[[1243,20],[1249,25]]],
+  ["PC4eBmJ0A6Cm","EG4Y9kZ9uodF",[[1249,25]]],
+  ["PC4eBmJ0A6Cm","ZN0_c9GF_d1k",[[1242,26]]],
+  ["PC4eBmJ0A6Cm","nqgWqBT1hKUr",[[1247,60]]],
+  ["PC4eBmJ0A6Cm","h8a0ISRUsg6p",[[1247,60]]],
+  ["uFq97TWXuJDv","k-_F1i7WkzNP",[[1650,16]]],
+  ["PbF08WyFWWHi","9J2SutaB8-KD",[[1281,34],[1281,61],[1281,91]]],
+  ["PbF08WyFWWHi","wldZvtbu8Z6w",[[1281,34]]],
+  ["PbF08WyFWWHi","75LX6p97DUn9",[[1281,91]]],
+  ["PbF08WyFWWHi","Yuru_bnPi9Iz",[[1281,61]]],
+  ["QANvlW_rYCOS","aEbNjqHFCg4I",[[966,31]]],
+  ["QANvlW_rYCOS","AIOEtXHNxyVM",[[966,31]]],
+  ["QANvlW_rYCOS","PVWFLRxVVor6",[[958,84]]],
+  ["RGaqcBpIMyqS","iJG2QU-IayiS",[[1406,29]]],
+  ["RGaqcBpIMyqS","JXa9HB-Q3xl5",[[1406,43]]],
+  ["RGaqcBpIMyqS","N4pVoWy2U2k9",[[1406,58]]],
+  ["A6JqZw4aG_tr","Kp7WrOGQy8RE",[[1294,40]]],
+  ["A6JqZw4aG_tr","DsOOY514fZ80",[[1294,40]]],
+  ["sKhWvejCsrln","VTLw2QoDpbAN",[[1310,16]]],
+  ["K_9zuanqbz1l","GS8ALg5sXgiS",[[1010,31]]],
+  ["JCgcf3ZFoPmO","GS8ALg5sXgiS",[[1023,31]]],
+  ["ZtWarHXzNQX3","GS8ALg5sXgiS",[[994,39],[997,35]]],
+  ["ZtWarHXzNQX3","nqgWqBT1hKUr",[[990,43]]],
+  ["ZtWarHXzNQX3","djBpnqn8a477",[[990,43]]],
+  ["HTAiDcxhhXjZ","yH1BU-OMYLUU",[[1064,30]]],
+  ["HTAiDcxhhXjZ","GXLeHO_MZLZt",[[1065,33]]],
+  ["Y_jqNpVnP_qJ","kUisXJjHcGV4",[[1324,66],[1324,9]]],
+  ["Y_jqNpVnP_qJ","JOKDu6GMqPU3",[[1324,66]]],
+  ["VxhNm0kgT5kE","yodZiG7YCrSr",[[1117,49],[1137,52]]],
+  ["VxhNm0kgT5kE","81PRaaSnf9S7",[[1137,52]]],
+  ["VxhNm0kgT5kE","Tpf_vUsU1Ary",[[1117,49]]],
+  ["VxhNm0kgT5kE","aRs19A90460A",[[1108,13]]],
+  ["VxhNm0kgT5kE","0F5MyLaDGSXW",[[1105,9]]],
+  ["VxhNm0kgT5kE","GS8ALg5sXgiS",[[1100,13]]],
+  ["VxhNm0kgT5kE","nqgWqBT1hKUr",[[1101,47]]],
+  ["VxhNm0kgT5kE","djBpnqn8a477",[[1101,47]]],
+  ["VxhNm0kgT5kE","AC_tdTdPOMHk",[[1082,21]]],
+  ["VxhNm0kgT5kE","z7biHFIMXA52",[[1124,19],[1125,45]]],
+  ["VxhNm0kgT5kE","j5bfx1s73P7K",[[1125,45]]],
+  ["VxhNm0kgT5kE","4uIInTTShugU",[[1135,31]]],
+  ["P5kc-3dQIZD7","e_ZaHXcy-Hcx",[[799,16]]],
+  ["P5kc-3dQIZD7","j6FBQSU86O0I",[[805,24]]],
+  ["P5kc-3dQIZD7","vetAZMmx2KoL",[[798,22]]],
+  ["P5kc-3dQIZD7","gm_1Jl8yY4vT",[[807,29]]],
+  ["P5kc-3dQIZD7","g7OOlIuGAIwL",[[807,29]]],
+  ["ytMP_SQ8JyYV","iJG2QU-IayiS",[[1191,17]]],
+  ["ytMP_SQ8JyYV","JXa9HB-Q3xl5",[[1191,31]]],
+  ["ytMP_SQ8JyYV","zRElNzlUORq7",[[1182,19]]],
+  ["ytMP_SQ8JyYV","N4pVoWy2U2k9",[[1191,46]]],
+  ["ytMP_SQ8JyYV","jseWkkmosQnz",[[1185,45],[1186,34]]],
+  ["ytMP_SQ8JyYV","dqBRv-YQlKd4",[[1185,45]]],
+  ["ytMP_SQ8JyYV","Rtt2iRWendL7",[[1186,34]]],
+  ["AJDF2O-QXIUN","JaOF5t6IwY5B",[[1868,59],[1868,46]]],
+  ["AJDF2O-QXIUN","-aCeTIJzUvZe",[[1868,59]]],
+  ["AJDF2O-QXIUN","f-CejQOlf9q4",[[1863,13]]],
+  ["AJDF2O-QXIUN","up0DrvPJWLw3",[[1862,30]]],
+  ["AJDF2O-QXIUN","ZhZR3DDtoGlI",[[1861,13]]],
+  ["hocIH4Ybwsa2","FSut055KfErT",[[1201,9]]],
+  ["hocIH4Ybwsa2","Xg4YpJyiqeyF",[[1202,25]]],
+  ["hocIH4Ybwsa2","o7EAkvUpMGQN",[[1204,25]]],
+  ["2NsJGH9ZN9GQ","o4BZ6qS8H-VE",[[1497,13]]],
+  ["TO97tO-Ywlen","y1qqMHMzDaQw",[[834,35]]],
+  ["TO97tO-Ywlen","orQZCQM7oqUg",[[835,41]]],
+  ["yRzfOasUKlu2","ZaZN4DSQdWtL",[[1329,45]]],
+  ["ZaOU15jP06yo","3HQhmrA324Zf",[[1334,16]]],
+  ["mLOPds0br7AQ","j6FBQSU86O0I",[[816,19]]],
+  ["mLOPds0br7AQ","AC_tdTdPOMHk",[[818,19],[823,19]]],
+  ["mLOPds0br7AQ","gm_1Jl8yY4vT",[[827,25]]],
+  ["mLOPds0br7AQ","g7OOlIuGAIwL",[[827,25]]],
+  ["i0zF9sCXuy3v","ZN0_c9GF_d1k",[[1235,26],[1236,24],[1238,28]]],
+  ["i0zF9sCXuy3v","fQTrB6bAlK3l",[[1236,24],[1238,28]]],
+  ["wQigKe_wBjVA","gm_1Jl8yY4vT",[[1036,31]]],
+  ["wQigKe_wBjVA","f4pQY-H4I5ds",[[1036,31]]],
+  ["MxQV8i7JHN2t","8pJk3XEq4Ukl",[[1256,18]]],
+  ["MxQV8i7JHN2t","k-_F1i7WkzNP",[[1261,21]]],
+  ["MxQV8i7JHN2t","eoZDEIEhG7Mr",[[1260,33]]],
+  ["dLRdsabqx1SJ","OnOvWVnf0-kF",[[1041,36]]],
+  ["eqjpFNIkMuZY","ZaZN4DSQdWtL",[[683,41]]],
+  ["eqjpFNIkMuZY","r0K79-2Gx0NX",[[737,34]]],
+  ["eqjpFNIkMuZY","yH1BU-OMYLUU",[[780,30]]],
+  ["eqjpFNIkMuZY","nqgWqBT1hKUr",[[708,36],[767,48],[768,37]]],
+  ["eqjpFNIkMuZY","uXvufqX88G9I",[[708,36],[767,48]]],
+  ["eqjpFNIkMuZY","PRZ36-qin5Nq",[[768,37]]],
+  ["eqjpFNIkMuZY","Xjd9mwZ_1Uw8",[[760,41],[761,39]]],
+  ["eqjpFNIkMuZY","6qfN_8Tk5Ke8",[[761,39]]],
+  ["eqjpFNIkMuZY","z7biHFIMXA52",[[715,23],[716,49]]],
+  ["eqjpFNIkMuZY","AaAIvtiL_FD2",[[716,49]]],
+  ["eqjpFNIkMuZY","8YVPXKyfiFIq",[[710,23]]],
+  ["eqjpFNIkMuZY","2wOIQhkHRlEQ",[[709,62],[709,27],[765,19],[766,67]]],
+  ["eqjpFNIkMuZY","QVbXBijnKYwf",[[709,62],[766,67]]],
+  ["lRLP-oV2-_Pm","j6FBQSU86O0I",[[1620,30]]],
+  ["lRLP-oV2-_Pm","o4BZ6qS8H-VE",[[1627,25]]],
+  ["lRLP-oV2-_Pm","ZmZ_8x50E25b",[[1646,13]]],
+  ["lRLP-oV2-_Pm","zCBPzs_vzE_e",[[1640,9]]],
+  ["52oktfkmQVfB","0x_IMeGKGH5N",[[1585,24]]],
+  ["52oktfkmQVfB","Xjd9mwZ_1Uw8",[[1587,39]]],
+  ["52oktfkmQVfB","xfIWB8lSrNMe",[[1587,39]]],
+  ["52oktfkmQVfB","gm_1Jl8yY4vT",[[1589,28]]],
+  ["52oktfkmQVfB","kBz1dZdmPd9X",[[1589,28]]],
+  ["w-_vZgEaIYsk","lIHmNPYEvCwJ",[[1476,75]]],
+  ["w-_vZgEaIYsk","jseWkkmosQnz",[[1457,45]]],
+  ["w-_vZgEaIYsk","dqBRv-YQlKd4",[[1457,45]]],
+  ["w-_vZgEaIYsk","B9DFaiRiLIy4",[[1440,6]]],
+  ["Z4z7cpYM0Dci","OnOvWVnf0-kF",[[1819,42]]],
+  ["Z4z7cpYM0Dci","Nl4GTv5xYJOb",[[1819,42]]],
+  ["Z4z7cpYM0Dci","qXHaHBqxznMa",[[1789,27]]],
+  ["Z4z7cpYM0Dci","B9DFaiRiLIy4",[[1725,6]]],
+  ["qMddfp1C1h5o","B9DFaiRiLIy4",[[662,6]]],
+  ["D73r8aQdvs7x","10qP8ZwfisiX",[[1530,45],[1567,27]]],
+  ["D73r8aQdvs7x","LV1Z1RoykKlP",[[1530,45]]],
+  ["D73r8aQdvs7x","yWC4nYflrpjb",[[1567,27]]],
+  ["D73r8aQdvs7x","FDfJg63jsuXV",[[1555,32]]],
+  ["D73r8aQdvs7x","Hfw9uIiyj_dY",[[1565,32]]],
+  ["D73r8aQdvs7x","2MvEQFiQNeHV",[[1572,9]]],
+  ["D73r8aQdvs7x","-OzBKYQnWRsa",[[1531,13]]],
+  ["D73r8aQdvs7x","gVa26IVVuu6H",[[1529,28]]],
+  ["D73r8aQdvs7x","jbBNactT7eHQ",[[1568,17],[1568,83]]],
+  ["D73r8aQdvs7x","ihgxnFTw52v1",[[1568,83]]],
+  ["D73r8aQdvs7x","nqgWqBT1hKUr",[[1528,55],[1528,102],[1552,50],[1553,60]]],
+  ["D73r8aQdvs7x","VIsaYYc_mzwt",[[1528,55],[1553,60]]],
+  ["D73r8aQdvs7x","lfyoxNsMjogd",[[1528,102],[1552,50]]],
+  ["WELYIuLoZaBv","qvlJpUeiEU-Q",[[246,35]]],
+  ["xiIc6ppmlLA_","Clr0ubVCEDRL",[[1943,16]]],
+  ["pF5v1QX9fZSb","oevXSS-Ml9lu",[[103,27]]],
+  ["K5Vw2FQ5_k49","Clr0ubVCEDRL",[[431,20]]],
+  ["6aD3u3Ajo0gz","GS8ALg5sXgiS",[[154,19],[155,25]]],
+  ["DuxMJvKRIcfL","up0DrvPJWLw3",[[213,25]]],
+  ["RaNyjxTY0rSQ","Clr0ubVCEDRL",[[468,20]]],
+  ["2qB-jJ7y5m_5","1gZmdjqZrWgY",[[1900,15]]],
+  ["s6fVmWwZMwsw","d1SxXYP1vlZm",[[549,48]]],
+  ["s6fVmWwZMwsw","3eKxNbVmsT5_",[[549,48]]],
+  ["s6fVmWwZMwsw","tLreA-KewhPZ",[[548,14],[551,15],[556,15],[558,19]]],
   ["yXg5WCNInI3G","0srTVJxrur1g",[[158,34],[164,30],[165,30]]],
   ["yXg5WCNInI3G","9J2SutaB8-KD",[[157,32],[163,43]]],
   ["yXg5WCNInI3G","75LX6p97DUn9",[[157,32]]],
@@ -14020,13 +14101,13 @@
   ["UvrKn6Xzt_YR","3YyE8_ccR4uc",[[62,37]]],
   ["UvrKn6Xzt_YR","su6JGx619y7u",[[62,43]]],
   ["UvrKn6Xzt_YR","9paqfCdKU6P4",[[62,43]]],
-  ["-9URpjBH7I4G","dC9e6kiKANkh",[[275,15],[276,15]]],
-  ["-9URpjBH7I4G","gqgv1AYat74n",[[275,15]]],
-  ["-9URpjBH7I4G","OnGq2EzugBew",[[276,15]]],
-  ["c_9smYe1H1hd","dC9e6kiKANkh",[[212,19],[235,23],[255,27],[256,23]]],
+  ["-9URpjBH7I4G","dC9e6kiKANkh",[[278,15],[279,15]]],
+  ["-9URpjBH7I4G","gqgv1AYat74n",[[278,15]]],
+  ["-9URpjBH7I4G","OnGq2EzugBew",[[279,15]]],
+  ["c_9smYe1H1hd","dC9e6kiKANkh",[[212,19],[235,23],[258,27],[259,23]]],
   ["c_9smYe1H1hd","7pVQyapYijTi",[[212,19],[235,23]]],
-  ["c_9smYe1H1hd","gqgv1AYat74n",[[255,27]]],
-  ["c_9smYe1H1hd","OnGq2EzugBew",[[256,23]]],
+  ["c_9smYe1H1hd","gqgv1AYat74n",[[258,27]]],
+  ["c_9smYe1H1hd","OnGq2EzugBew",[[259,23]]],
   ["Btj9NE1jrYYM","dC9e6kiKANkh",[[175,15]]],
   ["Btj9NE1jrYYM","7pVQyapYijTi",[[175,15]]],
   ["Q0Lvb4mqFgI_","dC9e6kiKANkh",[[93,15]]],
@@ -14331,87 +14412,98 @@
   ["rFS27eUvf8LC","d1SxXYP1vlZm",[[104,41],[108,39]]],
   ["rFS27eUvf8LC","KxDvDC0pR1jG",[[104,41]]],
   ["rFS27eUvf8LC","TOaMXJnNACzb",[[108,39]]],
-  ["9yk1cTiE-lpo","d1SxXYP1vlZm",[[196,39]]],
-  ["9yk1cTiE-lpo","3eKxNbVmsT5_",[[196,39]]],
+  ["9yk1cTiE-lpo","d1SxXYP1vlZm",[[208,39]]],
+  ["9yk1cTiE-lpo","3eKxNbVmsT5_",[[208,39]]],
   ["mOSd9kP-4qHr","q9byDBb-DLGX",[[134,41],[134,79]]],
   ["mOSd9kP-4qHr","OvOKTsgxqL7x",[[134,79]]],
   ["mOSd9kP-4qHr","c8nPQXBCa7vD",[[134,41]]],
   ["H1ghnpJ8TBRn","4TtlYWFkbb0V",[[404,33],[408,22],[438,19]]],
   ["H1ghnpJ8TBRn","ulAVCnDrEeeq",[[404,50],[407,26],[438,36]]],
-  ["ossRtqJ8KyzP","gm_1Jl8yY4vT",[[106,21]]],
-  ["ossRtqJ8KyzP","UV_B5gT_M5sb",[[108,29]]],
-  ["ossRtqJ8KyzP","mOSd9kP-4qHr",[[108,29]]],
-  ["GnclJrwIdSSM","--Ala6KT05Nn",[[375,16]]],
-  ["GnclJrwIdSSM","ssfQKiFX2OfN",[[368,72]]],
-  ["GnclJrwIdSSM","WmS_SyDqvTks",[[368,72]]],
-  ["GnclJrwIdSSM","Hgh4KtI1wJt8",[[370,21]]],
-  ["UtbzcsuU99l9","vOzGLQVTM6Vn",[[333,30]]],
-  ["UtbzcsuU99l9","--Ala6KT05Nn",[[352,16]]],
-  ["UtbzcsuU99l9","ssfQKiFX2OfN",[[348,17]]],
-  ["UtbzcsuU99l9","QZUWgx94TTZh",[[348,37]]],
-  ["UtbzcsuU99l9","rFS27eUvf8LC",[[348,37]]],
-  ["AYHTV5ffhxRt","q9byDBb-DLGX",[[456,31],[457,31],[471,41]]],
-  ["AYHTV5ffhxRt","HKcJWgKmFuzU",[[471,41]]],
-  ["AYHTV5ffhxRt","OvOKTsgxqL7x",[[457,31]]],
-  ["AYHTV5ffhxRt","c8nPQXBCa7vD",[[456,31]]],
-  ["AYHTV5ffhxRt","v9UTrcbdtnV6",[[467,21]]],
-  ["AYHTV5ffhxRt","j__LtIvOslzq",[[464,21]]],
-  ["DLnRYcdP5zXY","-ocPMgqcDmgp",[[442,48]]],
-  ["DLnRYcdP5zXY","HoI1kwPncLEC",[[442,48]]],
-  ["bYooaXBpe9q1","7TseqGxL44_u",[[416,32]]],
-  ["saXHyye9ZbdD","aEbNjqHFCg4I",[[220,21]]],
-  ["saXHyye9ZbdD","Xjd9mwZ_1Uw8",[[196,18]]],
-  ["saXHyye9ZbdD","NSS2rRzE5mjS",[[233,27]]],
-  ["P54FL8uxlFsy","--Ala6KT05Nn",[[260,21],[268,25]]],
-  ["P54FL8uxlFsy","IK-L-YeoTaFu",[[267,40]]],
-  ["P54FL8uxlFsy","QZUWgx94TTZh",[[267,78],[272,33],[258,18]]],
-  ["P54FL8uxlFsy","I-3d6AN9ICed",[[258,18]]],
-  ["P54FL8uxlFsy","rFS27eUvf8LC",[[267,78]]],
-  ["P54FL8uxlFsy","gm_1Jl8yY4vT",[[272,23]]],
-  ["P54FL8uxlFsy","NfQIrLthW1_B",[[272,23]]],
-  ["P54FL8uxlFsy","MnMxFkaqqCxA",[[271,16]]],
-  ["oS07pbQeNVTK","UV_B5gT_M5sb",[[181,29]]],
-  ["oS07pbQeNVTK","mOSd9kP-4qHr",[[181,29]]],
-  ["-i5vuuMYQOrm","q4J9fhJGrvHb",[[383,51]]],
-  ["-i5vuuMYQOrm","m-NKvP6l-wca",[[383,51]]],
-  ["-i5vuuMYQOrm","ssfQKiFX2OfN",[[383,21]]],
-  ["-i5vuuMYQOrm","WmS_SyDqvTks",[[383,21]]],
-  ["1ficbD5i159A","g5Y_viSoF74h",[[298,21]]],
-  ["1ficbD5i159A","gm_1Jl8yY4vT",[[294,27],[300,32],[304,19]]],
-  ["1ficbD5i159A","oODtS-huQJwV",[[294,27],[300,32]]],
-  ["1ficbD5i159A","NfQIrLthW1_B",[[304,19]]],
-  ["1ficbD5i159A","MnMxFkaqqCxA",[[297,12]]],
-  ["1ficbD5i159A","EMmyM-PhWMRZ",[[303,17]]],
-  ["1ficbD5i159A","DoQ-AYY02VvK",[[302,21]]],
-  ["Iwm1p18oNTgt","--Ala6KT05Nn",[[286,16]]],
-  ["Iwm1p18oNTgt","gm_1Jl8yY4vT",[[283,28]]],
-  ["Iwm1p18oNTgt","oODtS-huQJwV",[[283,28]]],
-  ["Iwm1p18oNTgt","MnMxFkaqqCxA",[[280,12]]],
-  ["AaAIvtiL_FD2","nqgWqBT1hKUr",[[115,34]]],
-  ["AaAIvtiL_FD2","djBpnqn8a477",[[115,34]]],
-  ["AaAIvtiL_FD2","Xjd9mwZ_1Uw8",[[120,19]]],
-  ["AaAIvtiL_FD2","2TaZA9jhJEui",[[120,19]]],
-  ["AaAIvtiL_FD2","NSS2rRzE5mjS",[[116,17]]],
-  ["AaAIvtiL_FD2","gm_1Jl8yY4vT",[[118,21]]],
-  ["j5bfx1s73P7K","nqgWqBT1hKUr",[[136,34],[141,32],[147,81]]],
-  ["j5bfx1s73P7K","djBpnqn8a477",[[136,34],[141,32],[147,81]]],
-  ["j5bfx1s73P7K","Xjd9mwZ_1Uw8",[[150,19]]],
-  ["j5bfx1s73P7K","2TaZA9jhJEui",[[150,19]]],
-  ["j5bfx1s73P7K","NSS2rRzE5mjS",[[145,17],[147,58]]],
-  ["j5bfx1s73P7K","gm_1Jl8yY4vT",[[139,17]]],
-  ["j5bfx1s73P7K","oODtS-huQJwV",[[139,17]]],
-  ["ngvyGjpuVaoz","Xjd9mwZ_1Uw8",[[175,19]]],
-  ["ngvyGjpuVaoz","2TaZA9jhJEui",[[175,19]]],
-  ["ngvyGjpuVaoz","NSS2rRzE5mjS",[[169,35]]],
-  ["ngvyGjpuVaoz","MnMxFkaqqCxA",[[170,16]]],
-  ["JQw33xm8mIto","GS8ALg5sXgiS",[[493,24]]],
-  ["FNzwVUJ4izcs","GS8ALg5sXgiS",[[499,16]]],
-  ["0fu-5QSHqwAO","7TseqGxL44_u",[[64,12]]],
-  ["4uIInTTShugU","aEbNjqHFCg4I",[[515,47]]],
-  ["4uIInTTShugU","AIOEtXHNxyVM",[[515,47]]],
-  ["JeArJhUNWXPb","q9byDBb-DLGX",[[80,24],[80,43]]],
-  ["JeArJhUNWXPb","OvOKTsgxqL7x",[[80,43]]],
-  ["JeArJhUNWXPb","c8nPQXBCa7vD",[[80,24]]],
+  ["ossRtqJ8KyzP","gm_1Jl8yY4vT",[[126,21]]],
+  ["ossRtqJ8KyzP","UV_B5gT_M5sb",[[128,29]]],
+  ["ossRtqJ8KyzP","mOSd9kP-4qHr",[[128,29]]],
+  ["GnclJrwIdSSM","--Ala6KT05Nn",[[503,16]]],
+  ["GnclJrwIdSSM","ssfQKiFX2OfN",[[496,72]]],
+  ["GnclJrwIdSSM","WmS_SyDqvTks",[[496,72]]],
+  ["GnclJrwIdSSM","Hgh4KtI1wJt8",[[498,21]]],
+  ["UtbzcsuU99l9","vOzGLQVTM6Vn",[[461,30]]],
+  ["UtbzcsuU99l9","--Ala6KT05Nn",[[480,16]]],
+  ["UtbzcsuU99l9","ssfQKiFX2OfN",[[476,17]]],
+  ["UtbzcsuU99l9","QZUWgx94TTZh",[[476,37]]],
+  ["UtbzcsuU99l9","rFS27eUvf8LC",[[476,37]]],
+  ["AYHTV5ffhxRt","q9byDBb-DLGX",[[584,31],[585,31],[599,41]]],
+  ["AYHTV5ffhxRt","HKcJWgKmFuzU",[[599,41]]],
+  ["AYHTV5ffhxRt","OvOKTsgxqL7x",[[585,31]]],
+  ["AYHTV5ffhxRt","c8nPQXBCa7vD",[[584,31]]],
+  ["AYHTV5ffhxRt","v9UTrcbdtnV6",[[595,21]]],
+  ["AYHTV5ffhxRt","j__LtIvOslzq",[[592,21]]],
+  ["WgYTSyc38Iui","gm_1Jl8yY4vT",[[370,19]]],
+  ["WgYTSyc38Iui","7jl6z4own_-_",[[370,19]]],
+  ["YkSPugtPoj6Z","d1SxXYP1vlZm",[[330,58],[353,45],[357,53],[361,53]]],
+  ["YkSPugtPoj6Z","KxDvDC0pR1jG",[[330,58],[353,45]]],
+  ["YkSPugtPoj6Z","TOaMXJnNACzb",[[357,53],[361,53]]],
+  ["YkSPugtPoj6Z","GS8ALg5sXgiS",[[315,22]]],
+  ["YkSPugtPoj6Z","--Ala6KT05Nn",[[312,25]]],
+  ["YkSPugtPoj6Z","QZUWgx94TTZh",[[310,39],[343,62]]],
+  ["YkSPugtPoj6Z","I-3d6AN9ICed",[[310,39],[343,62]]],
+  ["YkSPugtPoj6Z","gm_1Jl8yY4vT",[[309,31],[337,47],[342,36]]],
+  ["YkSPugtPoj6Z","oODtS-huQJwV",[[309,31],[337,47],[342,36]]],
+  ["DLnRYcdP5zXY","-ocPMgqcDmgp",[[570,48]]],
+  ["DLnRYcdP5zXY","HoI1kwPncLEC",[[570,48]]],
+  ["bYooaXBpe9q1","7TseqGxL44_u",[[544,32]]],
+  ["saXHyye9ZbdD","aEbNjqHFCg4I",[[257,21]]],
+  ["saXHyye9ZbdD","Xjd9mwZ_1Uw8",[[233,18]]],
+  ["saXHyye9ZbdD","NSS2rRzE5mjS",[[270,27]]],
+  ["P54FL8uxlFsy","--Ala6KT05Nn",[[388,21],[396,25]]],
+  ["P54FL8uxlFsy","IK-L-YeoTaFu",[[395,40]]],
+  ["P54FL8uxlFsy","QZUWgx94TTZh",[[395,78],[400,33],[386,18]]],
+  ["P54FL8uxlFsy","I-3d6AN9ICed",[[386,18]]],
+  ["P54FL8uxlFsy","rFS27eUvf8LC",[[395,78]]],
+  ["P54FL8uxlFsy","gm_1Jl8yY4vT",[[400,23]]],
+  ["P54FL8uxlFsy","NfQIrLthW1_B",[[400,23]]],
+  ["P54FL8uxlFsy","MnMxFkaqqCxA",[[399,16]]],
+  ["oS07pbQeNVTK","UV_B5gT_M5sb",[[218,29]]],
+  ["oS07pbQeNVTK","mOSd9kP-4qHr",[[218,29]]],
+  ["-i5vuuMYQOrm","q4J9fhJGrvHb",[[511,51]]],
+  ["-i5vuuMYQOrm","m-NKvP6l-wca",[[511,51]]],
+  ["-i5vuuMYQOrm","ssfQKiFX2OfN",[[511,21]]],
+  ["-i5vuuMYQOrm","WmS_SyDqvTks",[[511,21]]],
+  ["1ficbD5i159A","g5Y_viSoF74h",[[426,21]]],
+  ["1ficbD5i159A","gm_1Jl8yY4vT",[[422,27],[428,32],[432,19]]],
+  ["1ficbD5i159A","oODtS-huQJwV",[[422,27],[428,32]]],
+  ["1ficbD5i159A","NfQIrLthW1_B",[[432,19]]],
+  ["1ficbD5i159A","MnMxFkaqqCxA",[[425,12]]],
+  ["1ficbD5i159A","EMmyM-PhWMRZ",[[431,17]]],
+  ["1ficbD5i159A","DoQ-AYY02VvK",[[430,21]]],
+  ["Iwm1p18oNTgt","--Ala6KT05Nn",[[414,16]]],
+  ["Iwm1p18oNTgt","gm_1Jl8yY4vT",[[411,28]]],
+  ["Iwm1p18oNTgt","oODtS-huQJwV",[[411,28]]],
+  ["Iwm1p18oNTgt","MnMxFkaqqCxA",[[408,12]]],
+  ["AaAIvtiL_FD2","nqgWqBT1hKUr",[[147,34]]],
+  ["AaAIvtiL_FD2","djBpnqn8a477",[[147,34]]],
+  ["AaAIvtiL_FD2","Xjd9mwZ_1Uw8",[[157,19]]],
+  ["AaAIvtiL_FD2","2TaZA9jhJEui",[[157,19]]],
+  ["AaAIvtiL_FD2","NSS2rRzE5mjS",[[148,17]]],
+  ["AaAIvtiL_FD2","gm_1Jl8yY4vT",[[150,21]]],
+  ["j5bfx1s73P7K","nqgWqBT1hKUr",[[173,34],[178,32],[184,81]]],
+  ["j5bfx1s73P7K","djBpnqn8a477",[[173,34],[178,32],[184,81]]],
+  ["j5bfx1s73P7K","Xjd9mwZ_1Uw8",[[187,19]]],
+  ["j5bfx1s73P7K","2TaZA9jhJEui",[[187,19]]],
+  ["j5bfx1s73P7K","NSS2rRzE5mjS",[[182,17],[184,58]]],
+  ["j5bfx1s73P7K","gm_1Jl8yY4vT",[[176,17]]],
+  ["j5bfx1s73P7K","oODtS-huQJwV",[[176,17]]],
+  ["ngvyGjpuVaoz","Xjd9mwZ_1Uw8",[[212,19]]],
+  ["ngvyGjpuVaoz","2TaZA9jhJEui",[[212,19]]],
+  ["ngvyGjpuVaoz","NSS2rRzE5mjS",[[206,35]]],
+  ["ngvyGjpuVaoz","MnMxFkaqqCxA",[[207,16]]],
+  ["JQw33xm8mIto","GS8ALg5sXgiS",[[621,24]]],
+  ["FNzwVUJ4izcs","GS8ALg5sXgiS",[[627,16]]],
+  ["0fu-5QSHqwAO","7TseqGxL44_u",[[84,12]]],
+  ["4uIInTTShugU","aEbNjqHFCg4I",[[643,47]]],
+  ["4uIInTTShugU","AIOEtXHNxyVM",[[643,47]]],
+  ["JeArJhUNWXPb","q9byDBb-DLGX",[[100,24],[100,43]]],
+  ["JeArJhUNWXPb","OvOKTsgxqL7x",[[100,43]]],
+  ["JeArJhUNWXPb","c8nPQXBCa7vD",[[100,24]]],
   ["8ufOdxpvdnWa","ZN0_c9GF_d1k",[[47,69]]],
   ["9X1-zVCQfAZj","ZN0_c9GF_d1k",[[107,44]]],
   ["9X1-zVCQfAZj","vdimEmdtcHFk",[[107,44]]],
