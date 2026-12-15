@@ -2285,6 +2285,30 @@ class TestDiagramGenerator(unittest.TestCase):
         gen._persist_static_analysis_artifact = Mock()
         return gen
 
+    @patch("infra.monitoring.telemetry.events.telemetry.capture")
+    def test_final_save_reports_merged_hashes_once_per_language(self, capture):
+        gen = self._finalize_gen()
+        missing = MethodEntry(qualified_name="missing", start_line=1, end_line=3, node_type="FUNCTION")
+        repaired = missing.model_copy(update={"qualified_name": "repaired"})
+        root = AnalysisInsights(description="root", components=[], components_relations=[])
+        root.files = {"a.cs": FileEntry(methods=[missing]), "b.py": FileEntry(methods=[repaired])}
+        child = root.model_copy(deep=True)
+        child.files["b.py"].methods[0].content_hash = "abc"
+
+        with patch.dict(os.environ):
+            os.environ.pop("CODEBOARDING_RUN_ID", None)
+            gen._save_progress(root, {"1": child})
+            capture.assert_not_called()
+            path = gen.finalize_and_save(root, {"1": child}, persist_side_artifacts=False)
+
+        files = json.loads(path.read_text())["files"]
+        self.assertEqual(files["b.py"]["methods"]["repaired"][3], "abc")
+        results = [props for (event, props), _ in capture.call_args_list if event == "member_hash_result"]
+        self.assertEqual(
+            [(p["language"], p["unhashed_member_count"], p["quality_status"], p["run_id"]) for p in results],
+            [("csharp", 1, "warning", "test-run-id"), ("python", 0, "ok", "test-run-id")],
+        )
+
     @patch("diagram_analysis.diagram_generator.save_analysis")
     def test_finalize_and_save_persists_side_artifacts_by_default(self, mock_save):
         mock_save.return_value = self.output_dir / "analysis.json"
