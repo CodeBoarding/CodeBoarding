@@ -7,7 +7,7 @@ import pytest
 
 from agents.agent_responses import AnalysisInsights
 from codeboarding_workflows.analysis import run_full
-from diagram_analysis.analysis_json import FileCoverageSummary
+from diagram_analysis.analysis_json import FileCoverageSummary, RunRecord
 from diagram_analysis.io_utils import load_analysis_metadata, load_full_analysis, save_analysis
 from diagram_analysis.run_context import RunContext, RunPaths
 from infra.constants import ANALYSIS_FILENAME
@@ -46,8 +46,7 @@ def test_an_analysis_and_a_cache_that_recorded_no_sha_still_read(tmp_path: Path)
         repo_name="repo",
         sub_analyses={},
         file_coverage_summary=FileCoverageSummary(total_files=0, analyzed=0, not_analyzed=0),
-        depth_cap=1,
-        built_with=None,
+        record=RunRecord(1, None),
         tree_spec={},
     )
     cache = StaticAnalysisCache(tmp_path, tmp_path)
