@@ -1,4 +1,4 @@
-"""Option C renderer contract: old text from a previous analysis changes nothing unless a full run shows it."""
+"""Renderer contract: old text from a previous analysis changes nothing unless a full run shows it."""
 
 from pathlib import Path
 

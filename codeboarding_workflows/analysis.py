@@ -17,7 +17,7 @@ from agents.scope_ids import ROOT_SCOPE_ID
 from codeboarding_workflows.fingerprint_diff import BaselineUnavailableError, detect_changes_from_fingerprint
 from diagram_analysis import DiagramGenerator
 from diagram_analysis.analysis_json import OUTPUT_VERSION, require_format_version
-from diagram_analysis.diagram_generator import CarryMode, component_depth
+from diagram_analysis.diagram_generator import component_depth
 from diagram_analysis.exceptions import UnreadableAnalysisError
 from diagram_analysis.io_utils import (
     load_analysis_metadata,
@@ -30,6 +30,7 @@ from diagram_analysis.run_context import DEFAULT_DEPTH_CAP, RunContext, RunPaths
 from diagram_analysis.run_mode import Reuse
 from infra.constants import ANALYSIS_FILENAME
 from infra.repo_utils.change_detector import ChangeSet
+from infra.monitoring.telemetry.schemas import Carry
 from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache, moved_languages
 from static_analyzer.clustering import GROUPING_VERSION
 from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
@@ -52,6 +53,9 @@ def build_generator(
     monitoring_enabled: bool = False,
     static_analyzer=None,
     changes=None,
+    force_full: bool = False,
+    carry: Carry | None = Carry.NAMES,
+    source_sha: str | None = None,
 ) -> DiagramGenerator:
     return DiagramGenerator(
         repo_location=run_paths.repo_path,
@@ -64,6 +68,9 @@ def build_generator(
         monitoring_enabled=monitoring_enabled,
         static_analyzer=static_analyzer,
         changes=changes,
+        force_full_analysis=force_full,
+        carry=carry,
+        source_sha=source_sha,
     )
 
 
@@ -75,7 +82,7 @@ def run_full(
     force_full: bool = False,
     static_analyzer=None,
     source_sha: str | None = None,
-    carry: CarryMode = "names",
+    carry: Carry | None = Carry.NAMES,
 ) -> Path:
     """Full analysis scope — rebuild the whole diagram from scratch."""
     logger.info(f"Running FULL analysis workflow for repo '{run_paths.project_name}'.")
@@ -85,10 +92,10 @@ def run_full(
         depth_cap=depth_cap,
         monitoring_enabled=monitoring_enabled,
         static_analyzer=static_analyzer,
+        force_full=force_full,
+        carry=carry,
+        source_sha=source_sha,
     )
-    generator.force_full_analysis = force_full
-    generator.carry = carry
-    generator.source_sha = source_sha
     # Progress saves land mid-run, so a failed run must not leave its partial analysis.json behind.
     before = snapshot_analysis(run_paths.output_dir)
     try:
@@ -150,8 +157,9 @@ def run_partial(
         logger.error(f"Component with ID '{component_id}' not found in analysis")
         return
 
-    generator = build_generator(run_paths, run_context, depth_cap=depth_cap, changes=ChangeSet(files=[]))
-    generator.source_sha = current_source_hash
+    generator = build_generator(
+        run_paths, run_context, depth_cap=depth_cap, changes=ChangeSet(files=[]), source_sha=current_source_hash
+    )
     # A component at the persisted cap needs one additional level prepared for expansion.
     generator.prepare_analysis(
         hierarchy_depth=depth_cap + 1,
@@ -218,7 +226,7 @@ def update_analysis(
     """
     output_dir = run_paths.output_dir
 
-    def regroup(carry: CarryMode, why: str) -> tuple[Reuse, Path]:
+    def regroup(carry: Carry, why: str) -> tuple[Reuse, Path]:
         if depth_cap is None:
             raise BaselineUnavailableError(f"{output_dir / ANALYSIS_FILENAME} cannot be updated: {why}.")
         logger.info(f"Regrouping the analysis in '{output_dir}' (carry {carry}): {why}.")
@@ -251,9 +259,9 @@ def update_analysis(
         LLM_VERSION,
         get_current_agent_model_ref(),
     ):
-        return regroup("ids", "another version of CodeBoarding's LLM stage or another model built it")
+        return regroup(Carry.IDS, "another version of CodeBoarding's LLM stage or another model built it")
     if (built_with["static_tag"], built_with["grouping_version"]) != (STATIC_ANALYSIS_TAG, GROUPING_VERSION):
-        return regroup("names", "another version of CodeBoarding's static analysis or grouping built it")
+        return regroup(Carry.NAMES, "another version of CodeBoarding's static analysis or grouping built it")
     try:
         changes = detect_changes_from_fingerprint(run_paths.repo_path, output_dir)
     except BaselineUnavailableError:
@@ -264,7 +272,7 @@ def update_analysis(
     sub_analyses = {scope_id: sub for scope_id, sub in sub_analyses.items() if component_depth(scope_id) < depth}
 
     if changes is None:
-        return regroup("names", "it has no fingerprint of the tree it was built from")
+        return regroup(Carry.NAMES, "it has no fingerprint of the tree it was built from")
     recorded_keys = built_with["static_keys"]
     moved = sorted(moved_languages(recorded_keys, recorded_keys.keys()))
     if not changes.files and not moved and depth == stored_depth and built_with["output_version"] == OUTPUT_VERSION:
@@ -273,11 +281,11 @@ def update_analysis(
     # Why the static cache: the update diffs the graph against the one the analysis was built over.
     cache = StaticAnalysisCache(output_dir, run_paths.repo_path)
     if changes.files and not cache.pkl_path.exists():
-        return regroup("names", "the static analysis it was built over is gone")
+        return regroup(Carry.NAMES, "the static analysis it was built over is gone")
     # A moved language's calls are diffed against the cache, which a failed run may have rebuilt already.
     built_over = (cache.keys() or {}) if moved else {}
     if any(built_over.get(key) != recorded_keys[key] for key in moved):
-        return regroup("names", f"the static analysis of {moved} it was built over is gone")
+        return regroup(Carry.NAMES, f"the static analysis of {moved} it was built over is gone")
     reuse = Reuse.DEPTH if depth != stored_depth else Reuse.INCREMENTAL if changes.files else Reuse.RESAVED
     logger.info(
         f"Updating the analysis of '{run_paths.project_name}' ({len(changes.files)} changed file(s), "
@@ -302,7 +310,7 @@ def update_analysis(
         restore_analysis(output_dir, before)
         if depth_cap is None:
             raise
-        return regroup("names", str(error))
+        return regroup(Carry.NAMES, str(error))
     except BaseException:
         restore_analysis(output_dir, before)
         raise

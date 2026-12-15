@@ -1,4 +1,4 @@
-"""Option C end to end: a full rerun carries ids and shows the model the old text, and writes none of it itself."""
+"""End to end: a full rerun carries ids and shows the model the old text, and writes none of it itself."""
 
 import json
 from pathlib import Path
@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 import infra.monitoring.telemetry.events as events
+from infra.monitoring.telemetry.schemas import Carry
 from agents.agent_responses import SourceCodeReference
 from codeboarding_workflows.analysis import run_full
 from agents.llm_renderers import render_scope_context
@@ -19,6 +20,7 @@ from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
 from static_analyzer.config import Language, NodeType
 from static_analyzer.node import Node
+from static_analyzer.scanner import ProjectScanner
 
 V1 = {
     "billing": ["invoice", "tax", "ledger", "refund", "credit", "payout"],
@@ -96,14 +98,13 @@ def _generator(repo: Path, out: Path, depth: int = 1) -> DiagramGenerator:
     )
 
 
-def _run(repo, out, layout, agent, carry=None, depth=1, force=False):
+def _run(repo, out, layout, agent, carry=Carry.NAMES, depth=1, force=False):
     """One full run; returns components by package and their relations as package pairs -> label."""
     generator = _generator(repo, out, depth)
     generator._get_static_with_new_analyzer = Mock(return_value=_static(repo, layout))
     generator.scope_analysis_agent = agent
     generator.force_full_analysis = force
-    if carry is not None:
-        generator.carry = carry
+    generator.carry = carry
     generator.generate_analysis()
     loaded = load_full_analysis(out)
     assert loaded is not None
@@ -112,6 +113,12 @@ def _run(repo, out, layout, agent, carry=None, depth=1, force=False):
     package_of = {c.component_id: package for package, c in by_package.items()}
     relations = [r for r in root.components_relations if {r.src_id, r.dst_id} <= package_of.keys()]
     return by_package, {(package_of[r.src_id], package_of[r.dst_id]): r.relation for r in relations}
+
+
+@pytest.fixture(autouse=True)
+def no_tokei(monkeypatch):
+    """The line count is not under test, and CI has no tokei."""
+    monkeypatch.setattr(ProjectScanner, "scan", lambda self: [])
 
 
 @pytest.fixture
@@ -128,7 +135,7 @@ def previous(tmp_path):
     """A saved V1 analysis; shipping's name carries the save's ` (2)` suffix and accounts' is an identifier."""
     repo, out = tmp_path / "repo", tmp_path / "out"
     out.mkdir(parents=True)
-    _run(repo, out, V1, RecordingScopeAgent(repo, OLD_NAMES, OLD_LABELS, "Old root story."), carry="none")
+    _run(repo, out, V1, RecordingScopeAgent(repo, OLD_NAMES, OLD_LABELS, "Old root story."), carry=None)
     document = json.loads((out / "analysis.json").read_text())
     for component in document["components"]:
         component["name"] = {"2": "Parcel Shipping (2)", "3": "accounts_pkg"}.get(
@@ -151,9 +158,9 @@ def _rerun(tmp_path, previous, carry, names=OLD_NAMES | {"reports": "Report Buil
 def test_names_rerun_shows_carried_groups_their_cleaned_old_text_and_writes_none_of_it(tmp_path, previous, captured):
     # The model reuses the two names it is shown, and omits accounts and every relation.
     answer = {"billing": "Invoice Billing", "shipping": "Parcel Shipping", "reports": "Report Builder"}
-    agent, components, relations = _rerun(tmp_path, previous, "names", answer)
+    agent, components, relations = _rerun(tmp_path, previous, Carry.NAMES, answer)
     telemetry = captured("generate_analysis")
-    _, main_components, main_relations = _rerun(tmp_path, previous, "none", answer, out="main")
+    _, main_components, main_relations = _rerun(tmp_path, previous, None, answer, out="main")
 
     assert {package: c.component_id for package, c in components.items()} == CARRIED
     context = agent.contexts[ROOT_SCOPE_ID]
@@ -180,7 +187,7 @@ def test_names_rerun_shows_carried_groups_their_cleaned_old_text_and_writes_none
 
 
 def test_ids_rerun_keeps_ids_but_shows_nothing_old(tmp_path, previous, captured):
-    agent, components, _ = _rerun(tmp_path, previous, "ids")
+    agent, components, _ = _rerun(tmp_path, previous, Carry.IDS)
     telemetry = captured("generate_analysis")
 
     assert {package: c.component_id for package, c in components.items()} == CARRIED
@@ -191,7 +198,7 @@ def test_ids_rerun_keeps_ids_but_shows_nothing_old(tmp_path, previous, captured)
     assert (telemetry["carry"], telemetry["components_carried"], telemetry["names_reused"]) == ("ids", 3, 0)
 
 
-@pytest.mark.parametrize("carry, damaged", [("none", False), ("names", True)])
+@pytest.mark.parametrize("carry, damaged", [(None, False), (Carry.NAMES, True)])
 def test_carry_none_or_an_unreadable_previous_analysis_runs_exactly_like_main(
     tmp_path, previous, captured, carry, damaged
 ):
@@ -205,7 +212,7 @@ def test_carry_none_or_an_unreadable_previous_analysis_runs_exactly_like_main(
 
     assert components["accounts"].component_id == "1"  # size order, as on main
     assert agent.raw == main_agent.raw
-    assert telemetry["carry"] == "none"
+    assert "carry" not in telemetry
 
 
 def test_an_unchanged_names_rerun_still_sends_every_scope_to_the_model(tmp_path):
@@ -216,8 +223,8 @@ def test_an_unchanged_names_rerun_still_sends_every_scope_to_the_model(tmp_path)
     out.mkdir(parents=True)
     names = {"billing": "Invoice Billing", "shipping": "Parcel Shipping"}
     first, second = RecordingScopeAgent(repo, names, OLD_LABELS), RecordingScopeAgent(repo, names)
-    _run(repo, out, layout, first, carry="none", depth=2)
-    _run(repo, out, layout, second, carry="names", depth=2)
+    _run(repo, out, layout, first, carry=None, depth=2)
+    _run(repo, out, layout, second, carry=Carry.NAMES, depth=2)
 
     assert len(first.contexts) > 1 and set(second.contexts) == set(first.contexts)
     assert all(not g["name_locked"] for context in second.contexts.values() for g in context["groups"])
@@ -246,7 +253,7 @@ def test_a_tree_specification_that_does_not_parse_still_carries_ids(tmp_path, pr
     document["metadata"]["tree_spec"] = {"scopes": 5}
     (previous[1] / "analysis.json").write_text(json.dumps(document))
 
-    _, components, _ = _rerun(tmp_path, previous, "names")
+    _, components, _ = _rerun(tmp_path, previous, Carry.NAMES)
 
     assert {package: c.component_id for package, c in components.items()} == CARRIED
 
@@ -258,14 +265,16 @@ def test_a_rerun_that_drops_the_static_cache_still_carries_ids(tmp_path, previou
     for path in previous_out.iterdir():
         if path.is_file():
             (tmp_path / "rerun" / path.name).write_bytes(path.read_bytes())
-    components, _ = _run(repo, tmp_path / "rerun", V2, RecordingScopeAgent(repo, OLD_NAMES), "names", force=True)
+    components, _ = _run(repo, tmp_path / "rerun", V2, RecordingScopeAgent(repo, OLD_NAMES), Carry.NAMES, force=True)
 
     assert {package: c.component_id for package, c in components.items()} == CARRIED
 
 
 def test_run_full_hands_the_carry_mode_to_the_generator(tmp_path):
     with patch.object(DiagramGenerator, "generate_analysis", autospec=True) as generate:
-        run_full(RunPaths(repo_path=tmp_path, output_dir=tmp_path, project_name="p"), RunContext("r", "l"), carry="ids")
+        run_full(
+            RunPaths(repo_path=tmp_path, output_dir=tmp_path, project_name="p"), RunContext("r", "l"), carry=Carry.IDS
+        )
 
     [generator] = generate.call_args.args
-    assert (generator.carry, generator.force_full_analysis) == ("ids", False)
+    assert (generator.carry, generator.force_full_analysis) == (Carry.IDS, False)

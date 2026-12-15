@@ -94,11 +94,11 @@ from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
 from static_analyzer.clustering.names.spec import SPEC_VERSION, TreeSpec
 from static_analyzer.clustering.names.tokens import is_natural_name
 from static_analyzer.clustering.service import ClusteringService, hierarchy_differs
-from static_analyzer.config import AdapterName
+from static_analyzer.config import SOURCE_EXTENSION_TO_LANGUAGE, AdapterName
 from static_analyzer.programming_language import ProgrammingLanguage
 from static_analyzer.scanner import ProjectScanner
-from infra.monitoring.telemetry.events import track_analysis
-from infra.monitoring.telemetry.schemas import CarryMode
+from infra.monitoring.telemetry.events import track_analysis, track_unhashed_members
+from infra.monitoring.telemetry.schemas import Carry
 
 logger = logging.getLogger(__name__)
 
@@ -645,6 +645,9 @@ class DiagramGenerator:
         monitoring_enabled: bool = False,
         static_analyzer: StaticAnalyzer | None = None,
         changes: ChangeSet | None = None,
+        force_full_analysis: bool = False,
+        carry: Carry | None = Carry.NAMES,
+        source_sha: str | None = None,
     ):
         self.repo_location = repo_location
         self.temp_folder = temp_folder
@@ -655,11 +658,11 @@ class DiagramGenerator:
         self.run_id = run_id
         self.log_path = log_path
         self.monitoring_enabled = monitoring_enabled
-        self.force_full_analysis = False  # Set to True to skip incremental updates
-        self.carry: CarryMode = "names"  # "none" for a run told to start from nothing (the CLI's --force)
+        self.force_full_analysis = force_full_analysis  # Set to True to skip incremental updates
+        self.carry = carry  # None for a run told to start from nothing (the CLI's --force)
         # What a full run shows the model of the analysis it replaces, and what it reports it carried.
         self._previous: Previous | None = None
-        self.carry_used: CarryMode | None = None
+        self.carry_used: Carry | None = None
         self.components_carried: int | None = None
         self.names_reused: int | None = None
         # Source-tree changeset for the iterative path: the files the warm-start re-LSPs and
@@ -696,7 +699,7 @@ class DiagramGenerator:
         # Whole-tree content hash, stamped into the pkl's sibling .sha file to name
         # the source state it reflects (NOT a cache gate). ``prepare_analysis``
         # fills it from the live tree when unset; ``None`` is a tag-less save.
-        self.source_sha: str | None = None
+        self.source_sha = source_sha
         # Whole-tree ``{posix_path: sha16}`` fingerprint, computed once per run and
         # reused for source_sha, the sidecar, and every save's source_tree_hash
         # instead of re-walking the tree each time.
@@ -811,14 +814,14 @@ class DiagramGenerator:
             # Why not tied to force_full_analysis: that drops the static cache, as the engine-change recovery must,
             # and the recovery is the rerun that most needs the previous ids and names.
             carry = self.carry
-            previous_scopes, previous_spec = self._previous_analysis() if carry != "none" else ({}, None)
+            previous_scopes, previous_spec = self._previous_analysis() if carry is not None else ({}, None)
             service = ClusteringService(self.repo_location)
             self.clustering_hierarchy = service.build_full_hierarchy(
                 static_analysis, depth, previous_scopes, previous_spec
             )
             self.tree_spec = service.spec
             new_ids = {old_id: new_id for new_id, old_id in service.carried_from.items()}
-            if carry == "names" and previous_scopes:
+            if carry is Carry.NAMES and previous_scopes:
                 # The save draws relations between the deepest components, so a carried pair takes the label of the
                 # shallowest old relation that runs from inside one of its old components to inside the other.
                 labels: dict[tuple[str, str], str] = {}
@@ -848,7 +851,7 @@ class DiagramGenerator:
                         if scope_id == ROOT_SCOPE_ID or scope_id in new_ids
                     },
                 )
-            self.carry_used = carry if previous_scopes else "none"
+            self.carry_used = carry if previous_scopes else None
             self.components_carried = len(service.carried_from)
             self.names_reused = 0
         else:
@@ -1798,6 +1801,7 @@ class DiagramGenerator:
             tree_spec=self._tree_spec_dict(),
             built_with=self.built_with,
         ).resolve()
+        track_unhashed_members(_unhashed_member_counts((root_analysis, *sub_analyses.values())), self.run_id)
         if persist_side_artifacts:
             if self._static_analysis_unsaved:
                 self._persist_static_analysis_artifact()
@@ -2067,6 +2071,25 @@ def assert_scope_containment(
             violations.append(f"{component_id} holds {len(owned - held)} method(s) none of its children holds")
     if violations:
         raise ScopeContainmentError(violations)
+
+
+def _unhashed_member_counts(scopes: Iterable[AnalysisInsights]) -> dict[str, int]:
+    """Count missing hashes after the same per-file merge used by the JSON writer."""
+    by_path: defaultdict[str, list[FileEntry]] = defaultdict(list)
+    for scope in scopes:
+        for path, entry in scope.files.items():
+            if path or entry.methods:
+                by_path[path].append(entry)
+
+    counts: Counter[str] = Counter()
+    for path, entries in by_path.items():
+        language = SOURCE_EXTENSION_TO_LANGUAGE.get(Path(path).suffix.lower())
+        key = language.value if language else "unknown"
+        missing = {m.qualified_name for entry in entries for m in entry.methods if not m.content_hash}
+        if missing:
+            missing.difference_update(m.qualified_name for entry in entries for m in entry.methods if m.content_hash)
+        counts[key] += len(missing)
+    return counts
 
 
 def _collect_components_by_id(

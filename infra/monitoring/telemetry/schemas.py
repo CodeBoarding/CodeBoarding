@@ -4,13 +4,19 @@ Event models are dumped with ``model_dump(exclude_none=True)`` at the call site
 so optional fields are simply absent rather than arriving as ``null``.
 """
 
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel
 
-CarryMode = Literal["names", "ids", "none"]
-"""What a full run takes from the analysis it replaces: its ids, with its text shown to the model; its ids only;
-or nothing."""
+
+class Carry(StrEnum):
+    """What a full run takes from the analysis it replaces. ``None`` where one is expected: nothing."""
+
+    NAMES = "names"
+    """Its ids, with its names and descriptions shown to the model."""
+    IDS = "ids"
+    """Its ids only."""
 
 
 class LanguageStat(BaseModel):
@@ -52,6 +58,14 @@ class LspAnalysisResult(BaseModel):
     run_id: str | None = None
 
 
+class MemberHashResult(BaseModel):
+    version: str
+    language: str
+    unhashed_member_count: int
+    quality_status: Literal["ok", "warning"]
+    run_id: str | None = None
+
+
 class AnalysisStarted(BaseModel):
     command: str
     version: str
@@ -71,7 +85,7 @@ class AnalysisCompleted(BaseModel):
     run_id: str | None = None
     depth_cap: int | None = None
     # Set by a full run only.
-    carry: CarryMode | None = None
+    carry: Carry | None = None
     components_carried: int | None = None
     names_reused: int | None = None
 

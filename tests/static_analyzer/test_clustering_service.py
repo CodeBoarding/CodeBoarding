@@ -840,6 +840,13 @@ class TestFullHierarchyOverPrevious(unittest.TestCase):
         # A respelled qualified name in the same file is still the same file's code, so the id continues.
         self.assertEqual(file_overlap({("a.py", "A.f"), ("a.py", "A.g"), ("b.py", "B.f")}, old), 1.0)
 
+    def test_code_added_to_a_shared_file_does_not_make_a_split_off_part_continue_the_old_component(self):
+        old = {("a.py", "a.f")} | {("b.py", f"b.f{i}") for i in range(4)}
+        # The part that kept a.py and grew it to 10 members holds a fifth of the old code.
+        grown = {("a.py", f"a.f{i}") for i in range(10)}
+        self.assertEqual(file_overlap(grown, old), 1 / 14)
+        self.assertEqual(file_overlap({("b.py", f"b.f{i}") for i in range(4)}, old), 4 / 5)
+
     def test_a_first_expansion_numbers_its_children_from_one(self):
         """A depth-1 run drafts depth-2 rules it never builds; they must not push the first built children's ids up."""
         shallow = ClusteringService(repo_dir=REPO)

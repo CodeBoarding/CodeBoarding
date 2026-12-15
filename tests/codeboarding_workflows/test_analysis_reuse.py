@@ -25,6 +25,7 @@ from diagram_analysis.diagram_generator import DiagramGenerator
 from diagram_analysis.io_utils import save_analysis, write_fingerprint
 from diagram_analysis.run_context import RunContext, RunPaths
 from diagram_analysis.run_mode import Reuse
+from infra.monitoring.telemetry.schemas import Carry
 from infra.repo_utils.ignore import RepoIgnoreManager
 from static_analyzer import EngineConfig, StaticAnalyzer
 from static_analyzer.analysis_cache import FAILED, STATIC_ANALYSIS_TAG, StaticAnalysisCache, held_languages, static_keys
@@ -446,7 +447,7 @@ class TestUpdateAnalysisReusesWhatStillHolds:
 
         reuse, full, build = self._update(repo, analysed, depth_cap=depth_cap)
 
-        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, "names")
+        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, Carry.NAMES)
         build.assert_not_called()
         with pytest.raises(BaselineUnavailableError, match="static analysis it was built over is gone"):
             self._update(repo, analysed, depth_cap=None)
@@ -457,7 +458,7 @@ class TestUpdateAnalysisReusesWhatStillHolds:
 
         reuse, full, build = self._update(repo, analysed)
 
-        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, "names")
+        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, Carry.NAMES)
         build.assert_not_called()
         with pytest.raises(BaselineUnavailableError):
             self._update(repo, analysed, depth_cap=None)
@@ -465,10 +466,10 @@ class TestUpdateAnalysisReusesWhatStillHolds:
     @pytest.mark.parametrize(
         ("moved", "carry"),
         [
-            ({"model": "another/model"}, "ids"),
-            ({"llm_version": LLM_VERSION - 1}, "ids"),
-            ({"static_tag": "v1"}, "names"),
-            ({"grouping_version": GROUPING_VERSION - 1}, "names"),
+            ({"model": "another/model"}, Carry.IDS),
+            ({"llm_version": LLM_VERSION - 1}, Carry.IDS),
+            ({"static_tag": "v1"}, Carry.NAMES),
+            ({"grouping_version": GROUPING_VERSION - 1}, Carry.NAMES),
         ],
     )
     def test_a_moved_stage_regroups_it(self, repo: Path, analysed: Path, moved: dict, carry: str) -> None:
@@ -515,7 +516,7 @@ class TestUpdateAnalysisReusesWhatStillHolds:
 
         reuse, full, build = self._update(repo, analysed)
 
-        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, "names")
+        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, Carry.NAMES)
         build.assert_not_called()
 
     def test_a_moved_adapter_whose_cache_a_failed_run_rebuilt_regroups_keeping_names(
@@ -526,7 +527,7 @@ class TestUpdateAnalysisReusesWhatStillHolds:
 
         reuse, full, build = self._update(repo, analysed)
 
-        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, "names")
+        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, Carry.NAMES)
         build.assert_not_called()
 
     def test_an_update_the_generator_ends_regroups_keeping_names(self, repo: Path, analysed: Path) -> None:
@@ -549,7 +550,7 @@ class TestUpdateAnalysisReusesWhatStillHolds:
             with pytest.raises(IncrementalCacheMissingError):
                 update_analysis(paths, RUN_CONTEXT)
 
-        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, "names")
+        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, Carry.NAMES)
         assert (analysed / "analysis.json").read_bytes() == before
 
     def test_an_analysis_recording_nothing_regroups_it_keeping_ids(self, repo: Path, analysed: Path) -> None:
@@ -559,7 +560,7 @@ class TestUpdateAnalysisReusesWhatStillHolds:
 
         reuse, full, _ = self._update(repo, analysed)
 
-        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, "ids")
+        assert (reuse, full.call_args.kwargs["carry"]) == (Reuse.REGROUPED, Carry.IDS)
 
     def test_no_analysis_is_a_full_run(self, repo: Path) -> None:
         reuse, full, _ = self._update(repo, repo / ".codeboarding")
