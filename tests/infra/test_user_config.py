@@ -1,5 +1,6 @@
 import os
 
+import pytest
 
 from agents.llm_config import LLM_PROVIDERS
 from infra.user_config import (
@@ -184,6 +185,20 @@ class TestUserConfigApplyToEnv:
 
 
 class TestLoadUserConfig:
+    @pytest.mark.parametrize("value", ["true", "0", "-1", "1.5", '"1024"'])
+    def test_rejects_invalid_context_windows(self, tmp_path, value):
+        path = tmp_path / "config.toml"
+        path.write_text(f"[llm]\ncontext_window = {value}\n")
+        with pytest.raises(ValueError, match="context_window must be a positive integer"):
+            load_user_config(path)
+
+    def test_context_window_is_optional_and_accepts_positive_integers(self, tmp_path):
+        path = tmp_path / "config.toml"
+        path.write_text("[llm]\n")
+        assert load_user_config(path).llm.context_window is None
+        path.write_text("[llm]\ncontext_window = 1024\n")
+        assert load_user_config(path).llm.context_window == 1024
+
     def test_loads_openai_base_url(self, tmp_path):
         path = tmp_path / "config.toml"
         path.write_text("[provider]\n" 'openai_api_key = "local"\n' 'openai_base_url = "http://127.0.0.1:8000/v1"\n')

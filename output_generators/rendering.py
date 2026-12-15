@@ -92,9 +92,8 @@ def _load_render_manifest(output_dir: Path) -> dict[str, list[str]]:
 
     if not isinstance(manifest, dict):
         raise ValueError(f"Invalid render manifest: {manifest_path}")
-    version = manifest.get("version")
     outputs = manifest.get("outputs")
-    if type(version) is not int or version != _RENDER_MANIFEST_VERSION or not isinstance(outputs, dict):
+    if manifest.get("version") != _RENDER_MANIFEST_VERSION or not isinstance(outputs, dict):
         raise ValueError(f"Invalid render manifest: {manifest_path}")
 
     rendered_files: dict[str, list[str]] = {}

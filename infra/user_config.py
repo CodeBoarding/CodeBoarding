@@ -150,6 +150,9 @@ def load_user_config(path: Path = CONFIG_PATH) -> UserConfig:
 
     provider_data = data.get("provider", {})
     llm_data = data.get("llm", {})
+    window = llm_data.get("context_window")
+    if window is not None and (type(window) is not int or window <= 0):
+        raise ValueError("llm.context_window must be a positive integer")
 
     return UserConfig(
         provider=ProviderUserConfig(
@@ -175,7 +178,7 @@ def load_user_config(path: Path = CONFIG_PATH) -> UserConfig:
         ),
         llm=LLMUserConfig(
             agent_model=llm_data.get("agent_model") or None,
-            context_window=llm_data.get("context_window"),
+            context_window=window,
         ),
     )
 

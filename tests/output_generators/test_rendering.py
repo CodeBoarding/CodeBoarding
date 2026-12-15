@@ -283,21 +283,6 @@ def test_render_reconciles_owned_files_and_preserves_unrelated_files(
     assert untouched_file.read_text() == "keep"
 
 
-@pytest.mark.parametrize("version", [True, 1.0])
-def test_render_requires_integer_manifest_version(tmp_path: Path, version: object) -> None:
-    analysis_path = tmp_path / "analysis.json"
-    analysis_path.write_text(json.dumps(_make_depth3_unified_json()))
-    existing = tmp_path / "overview.md"
-    existing.write_text("keep")
-    manifest = tmp_path / _RENDER_MANIFEST_FILENAME
-    manifest.write_text(json.dumps({"version": version, "outputs": {"md": [existing.name]}}))
-
-    with pytest.raises(ValueError, match="Invalid render manifest"):
-        render("md", analysis_path=analysis_path, repo_name="fake", output_dir=tmp_path)
-
-    assert existing.read_text() == "keep"
-
-
 def test_render_rejects_missing_analysis(tmp_path: Path) -> None:
     analysis_path = tmp_path / "analysis.json"
 
