@@ -51,6 +51,7 @@ from diagram_analysis.analysis_json import (
     FileCoverageReport,
     FileCoverageSummary,
     NotAnalyzedFile,
+    RunRecord,
     file_nested_relation_edges,
 )
 from diagram_analysis.exceptions import (
@@ -709,9 +710,9 @@ class DiagramGenerator:
         self.static_analysis: StaticAnalysisResults | None = None  # Cache static analysis for reuse
         # What each stage of this run is built with, recorded by the final save; set with the static analysis.
         self.built_with: BuiltWith | None = None
-        # What a progress save records, ``(built_with, depth_cap)``: the analysis on disk until the final save, so a
-        # run killed midway is not taken for a finished one. A full run's tree is new, so it records nothing.
-        self._progress_record: tuple[BuiltWith | None, int] = (None, depth_cap)
+        # What a progress save records: the analysis on disk until the final save, so a run killed midway is not
+        # taken for a finished one. A full run's tree is new, so it records no versions.
+        self._progress_record = RunRecord(depth_cap, None)
         self.clustering_hierarchy: ClusterScopeResult | None = None
         # The tree specification the components are drawn from: drafted by a full analysis,
         # read back by every run that builds on one, persisted with every save.
@@ -785,7 +786,7 @@ class DiagramGenerator:
         if incremental or target_component is not None:
             stored = load_analysis_metadata(Path(self.output_dir)) or {}
             recorded = BuiltWith.model_validate(stored["built_with"]) if stored.get("built_with") else None
-            self._progress_record = (recorded, int(stored.get("depth_cap", self.depth_cap)))
+            self._progress_record = RunRecord(int(stored.get("depth_cap", self.depth_cap)), recorded)
             # A partial run expands one component and leaves the rest as other versions built them.
             self.built_with = recorded if target_component is not None else current
         else:
@@ -1650,9 +1651,8 @@ class DiagramGenerator:
                 source_tree_hash=self._source_tree_hash(),
                 expandable_component_ids=expandable_ids,
                 sub_expandable_ids=sub_expandable_ids,
-                depth_cap=self._progress_record[1],
                 tree_spec=self._tree_spec_dict(),
-                built_with=self._progress_record[0],
+                record=self._progress_record,
             )
         finally:
             for scope, scope_relations in zip(scopes, relations):
@@ -1795,11 +1795,12 @@ class DiagramGenerator:
             source_tree_hash=source_tree_hash,
             expandable_component_ids=expandable_component_ids,
             sub_expandable_ids=sub_expandable_ids,
+            tree_spec=self._tree_spec_dict(),
             # A cap below the tree's realized depth would freeze later runs at that shallower depth (a partial
             # run grafts a level below the cap); a progress save keeps the stored cap, so it may lag the tree.
-            depth_cap=max([self.depth_cap, *(component_depth(scope_id) + 1 for scope_id in sub_analyses)]),
-            tree_spec=self._tree_spec_dict(),
-            built_with=self.built_with,
+            record=RunRecord(
+                max([self.depth_cap, *(component_depth(scope_id) + 1 for scope_id in sub_analyses)]), self.built_with
+            ),
         ).resolve()
         track_unhashed_members(_unhashed_member_counts((root_analysis, *sub_analyses.values())), self.run_id)
         if persist_side_artifacts:

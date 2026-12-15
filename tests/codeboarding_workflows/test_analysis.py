@@ -24,7 +24,7 @@ from agents.agent_responses import (
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
 from agents.llm_config import get_current_agent_model_ref
 from agents.scope_ids import ROOT_SCOPE_ID
-from diagram_analysis.analysis_json import OUTPUT_VERSION
+from diagram_analysis.analysis_json import OUTPUT_VERSION, RunRecord
 from diagram_analysis.diagram_generator import DiagramGenerator
 from diagram_analysis.io_utils import load_full_analysis
 from static_analyzer.clustering.names.spec import ComponentRule, ScopeSpec, TreeSpec
@@ -249,7 +249,7 @@ def saving_generator(**kwargs) -> DiagramGenerator:
     generator.depth_cap = kwargs["depth_cap"]
     generator.static_analysis = None
     generator.built_with = None
-    generator._progress_record = (None, kwargs["depth_cap"])
+    generator._progress_record = RunRecord(kwargs["depth_cap"], None)
     generator._static_analysis_unsaved = False
     generator.clustering_hierarchy = None
     generator._baseline_global_relations = None

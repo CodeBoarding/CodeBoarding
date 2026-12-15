@@ -7,7 +7,7 @@ import pytest
 
 from agents.agent_responses import AnalysisInsights, Component
 from diagram_analysis.exceptions import AnalysisFormatError, UnreadableAnalysisError
-from diagram_analysis.analysis_json import FileCoverageSummary
+from diagram_analysis.analysis_json import FileCoverageSummary, RunRecord
 from diagram_analysis.io_utils import (
     analysis_exists,
     load_analysis_metadata,
@@ -30,8 +30,7 @@ def test_true_when_parseable_analysis_present(tmp_path: Path) -> None:
         repo_name="repo",
         sub_analyses={},
         file_coverage_summary=NO_COVERAGE,
-        depth_cap=1,
-        built_with=None,
+        record=RunRecord(1, None),
         tree_spec={},
     )
     assert analysis_exists(tmp_path) is True
@@ -97,8 +96,7 @@ def test_load_expandable_component_ids_includes_nested_components(tmp_path: Path
         sub_expandable_ids={"1": ["1.1"]},
         repo_name="repo",
         file_coverage_summary=NO_COVERAGE,
-        depth_cap=1,
-        built_with=None,
+        record=RunRecord(1, None),
         tree_spec={},
     )
 

@@ -109,7 +109,7 @@ LANGUAGES = {
     "typescript": (1, "583d6a6776b2222d2a2dd1127d0eeaccff8c22757624f119ebea2bdd08c18d26"),
 }
 GROUPING = (1, "6519c2b586acaa5e383c7d7489881f8f071edbea9d633543655179638e94f295")
-OUTPUT = (1, "21959b73052caef972245e68162b624af360b30c32b53eea84a1cae920edc338")
+OUTPUT = (1, "31bb4ab53616eb162d48dba5f7f44570c78091ee7d066aca0db5e35f2a7e0b40")
 
 BUMP = (
     "{what} changed. If the change can alter what that stage makes of the same input, bump {version} (with a line "

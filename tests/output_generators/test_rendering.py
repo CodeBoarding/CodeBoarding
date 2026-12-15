@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from agents.agent_responses import AnalysisInsights, Component, Relation, RelationEdge, SourceCodeReference
-from diagram_analysis.analysis_json import build_unified_analysis_json
+from diagram_analysis.analysis_json import build_unified_analysis_json, RunRecord
 from output_generators.rendering import (
     FORMAT_EXTENSIONS,
     _RENDER_MANIFEST_FILENAME,
@@ -181,8 +181,7 @@ def _make_depth3_unified_json() -> dict:
         "fake",
         Path("/repo"),
         source_tree_hash="",
-        depth_cap=3,
-        built_with=None,
+        record=RunRecord(3, None),
         sub_analyses=sub_analyses,
     )
     return json.loads(text)
