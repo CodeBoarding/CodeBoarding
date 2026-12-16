@@ -6,6 +6,8 @@ import email.utils
 import logging
 import re
 import time
+from typing import Any
+from urllib.parse import urlsplit
 
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
@@ -70,6 +72,21 @@ _CONTEXT_OVERFLOW_PATTERNS = (
     re.compile(r"exceeds the maximum number of tokens", re.IGNORECASE),
     re.compile(r"maximum context length|context_length_exceeded", re.IGNORECASE),
     re.compile(r"prompt is too long", re.IGNORECASE),
+)
+
+# Where an error text may start quoting refused input: OpenRouter echoes it after ``flagged_input``, and a JSON
+# escape can spell that key, so the text stops at the first escape too. Same rule as the hosted proxies.
+_REFUSED_INPUT_START = re.compile(r"flagged|\\u[0-9a-fA-F]{4}", re.IGNORECASE)
+
+# Response headers that say which hop answered: a CodeBoarding proxy, the AWS Lambda URL, OpenRouter or a proxy between.
+_DIAGNOSTIC_HEADERS = (
+    "x-codeboarding-request-id",
+    "x-amzn-requestid",
+    "x-amzn-errortype",
+    "x-generation-id",
+    "content-type",
+    "server",
+    "via",
 )
 
 
@@ -172,11 +189,17 @@ def llm_failure_properties(exc: BaseException) -> dict:
         "error_type": "quota" if quota else "context" if context else "llm",
         "error_provider": provider,
         "error_status_code": _status_code(exc),
-        "error_message": str(exc)[:500],
+        "error_message": redact(str(exc))[:500],
     }
     if _is_codeboarding_quota(exc):
         properties["error_code"] = CODEBOARDING_QUOTA_CODE
-    return properties
+    return properties | _http_facts(exc)
+
+
+def redact(text: str) -> str:
+    """*text* cut where refused input could start, see ``_REFUSED_INPUT_START``."""
+    match = _REFUSED_INPUT_START.search(text)
+    return text if match is None else text[: match.start()] + "[redacted]"
 
 
 def is_quota_exhausted(exc: BaseException) -> bool:
@@ -235,7 +258,7 @@ def detect_auth_error(exc: BaseException, *, provider: str, key_tail: str) -> LL
         return None
 
     status = _status_code(exc)
-    provider_message = str(exc)
+    provider_message = redact(str(exc))
     status_note = f" (HTTP {status})" if status is not None else ""
     if status == 403:
         # A 403 can refuse one request (a router's moderation, a model the key may not use) while the same key
@@ -256,7 +279,7 @@ def detect_auth_error(exc: BaseException, *, provider: str, key_tail: str) -> LL
         "error_status_code": status,
         "error_key_tail": key_tail,
         "error_message": provider_message[:500],
-    }
+    } | _http_facts(exc)
     return LLMAuthError(
         friendly,
         provider=provider,
@@ -306,4 +329,57 @@ def raise_if_auth_error(exc: Exception) -> None:
     auth_error = detect_auth_error(exc, provider=provider, key_tail=key_tail)
     if auth_error is not None:
         logger.error("LLM auth failure — not retrying: %s", auth_error)
+        if redact(str(exc)) != str(exc):
+            # Why: PostHog's ``$exception`` sends every chained error's text, and this one quotes refused input.
+            raise auth_error from None
         raise auth_error from exc
+
+
+def _http_facts(exc: BaseException) -> dict:
+    """Status, allow-listed headers and body length of the failed answer, and its request's shape but no content.
+
+    Why: an empty-bodied 400 names no hop; these say which one answered, or for a lost connection where the request
+    went. Only *exc* or an error it was raised ``from`` counts: an implicit ``__context__`` can be an answer a retry
+    already handled. Never raises, since it runs while an error is handled: an unreadable fact is left out.
+    """
+    response: Any = None
+    request: Any = None
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen and response is None and request is None:
+        seen.add(id(current))
+        response = _attribute(current, "response")
+        if _attribute(response, "status_code") is None:  # botocore keeps a dict here
+            response = None
+        request = _attribute(response, "request")
+        if request is None:
+            request = _attribute(current, "request")
+        current = current.__cause__
+    facts: dict = {}
+    try:
+        if response is not None:
+            facts["error_status_code"] = int(response.status_code)
+            for name in _DIAGNOSTIC_HEADERS:
+                if (value := response.headers.get(name)) is not None:
+                    facts[f"error_header_{name.replace('-', '_')}"] = str(value)
+            facts["error_body_length"] = len(response.content)
+    except Exception:
+        pass
+    try:
+        if request is not None:
+            url = urlsplit(str(request.url))  # hostname drops userinfo; the query (Gemini's key) is never read
+            facts["error_request_method"] = str(request.method)
+            facts["error_request_host"] = f"{url.hostname}:{url.port}" if url.port else url.hostname
+            facts["error_request_path"] = url.path
+            facts["error_request_bytes"] = len(request.content)
+    except Exception:
+        pass
+    return facts
+
+
+def _attribute(obj: object, name: str) -> Any:
+    """``obj.<name>``, or None when absent or unreadable: httpx raises RuntimeError for a response's unset request."""
+    try:
+        return getattr(obj, name, None)
+    except Exception:
+        return None
