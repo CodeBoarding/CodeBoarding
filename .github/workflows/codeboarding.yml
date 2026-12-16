@@ -45,9 +45,9 @@ jobs:
       id-token: write       # mint a GitHub OIDC token for the free hosted tier (write is the only level for id-token)
       actions: read         # let a repeat review download the analysis an earlier run published, instead of re-deriving the whole PR
     steps:
-      - uses: CodeBoarding/CodeBoarding-action@075b843cce9eb3113fc002c28aa227ed0b668afa
+      - uses: CodeBoarding/CodeBoarding-action@329684159c47d35d6c4035208b833c8ad6118893
         with:
-          review_guide_url: staging
+          review_guide_url: 'https://grui7mcfjbptmq5e5ymwsxji4e0bplap.lambda-url.us-east-1.on.aws/'
           codeboarding_analysis_location: in_place
           depth_cap: 4
           # Your CodeBoarding plan, on CodeBoarding's hosted tier. The run fails with
