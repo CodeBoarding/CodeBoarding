@@ -74,27 +74,6 @@ class TestStaticReferenceResolver(unittest.TestCase):
         self.assertEqual(reference.reference_start_line, 3)
         self.assertEqual(reference.reference_end_line, 4)
 
-    def _component(self, name: str, *members: Node) -> Component:
-        return Component(
-            name=name,
-            description="",
-            key_entities=[],
-            file_methods=[
-                FileMethodGroup(
-                    file_path=str(Path(node.file_path).relative_to(self.repo_dir)),
-                    methods=[
-                        MethodEntry(
-                            qualified_name=node.fully_qualified_name,
-                            start_line=node.line_start,
-                            end_line=node.line_end,
-                            node_type="FUNCTION",
-                        )
-                    ],
-                )
-                for node in members
-            ],
-        )
-
     def test_resolve_edge_canonicalizes_a_colon_spelled_endpoint_to_the_member(self):
         """The model wrote ``Class:method``; the source component holds two methods of that name."""
         analyze = self._node("agents.scope.ScopeAnalysisAgent.analyze", "service.py", 10, 20)
@@ -358,6 +337,27 @@ class TestStaticReferenceResolver(unittest.TestCase):
         result = self.resolver.fix_source_code_reference_lines(analysis)
 
         self.assertEqual(result.components_relations, [])
+
+    def _component(self, name: str, *members: Node) -> Component:
+        return Component(
+            name=name,
+            description="",
+            key_entities=[],
+            file_methods=[
+                FileMethodGroup(
+                    file_path=str(Path(node.file_path).relative_to(self.repo_dir)),
+                    methods=[
+                        MethodEntry(
+                            qualified_name=node.fully_qualified_name,
+                            start_line=node.line_start,
+                            end_line=node.line_end,
+                            node_type="FUNCTION",
+                        )
+                    ],
+                )
+                for node in members
+            ],
+        )
 
 
 if __name__ == "__main__":

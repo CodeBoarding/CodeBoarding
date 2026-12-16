@@ -145,10 +145,6 @@ class StaticReferenceResolver:
         self.attach_static_call_sites(edge)
         return True
 
-    @staticmethod
-    def _member_qnames(component: Component) -> set[str]:
-        return {method.qualified_name for file_method in component.file_methods for method in file_method.methods}
-
     def _resolve_symbol_reference(
         self,
         reference: SourceCodeReference,
@@ -346,6 +342,10 @@ class StaticReferenceResolver:
                 if edge.target.reference_file and edge.target.reference_file.startswith(str(self.repo_dir)):
                     edge.target.reference_file = os.path.relpath(edge.target.reference_file, self.repo_dir)
         return analysis
+
+    @staticmethod
+    def _member_qnames(component: Component) -> set[str]:
+        return {method.qualified_name for file_method in component.file_methods for method in file_method.methods}
 
     @staticmethod
     def _unique_suffix_match(qname: str, candidates: list[Node]) -> Node | None:
