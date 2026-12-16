@@ -175,7 +175,6 @@ class ScopeAssembler:
         if result.description.strip():
             analysis.description = result.description.strip()
 
-        ownership = ComponentOwnershipIndex.from_analysis(analysis)
         preserved = [
             relation.model_copy(deep=True)
             for relation in analysis.components_relations
@@ -209,7 +208,6 @@ class ScopeAssembler:
                 relation_semantics.key_edges,
                 components[pair[0]],
                 components[pair[1]],
-                ownership,
                 reference_resolver,
             )
             has_static_connection = scope.connection_between(*pair) is not None
@@ -388,23 +386,14 @@ class ScopeAssembler:
         edges: list[RelationEdge],
         source_component: Component,
         target_component: Component,
-        ownership: ComponentOwnershipIndex,
         reference_resolver: StaticReferenceResolver,
     ) -> list[RelationEdge]:
-        """Keep exact, resolvable edges whose endpoints belong to the declared groups."""
+        """Keep the edges whose endpoints resolve to members of the declared groups."""
         resolved: list[RelationEdge] = []
         for original in edges:
             edge = original.model_copy(deep=True)
-            source_ok = reference_resolver.resolve_reference(edge.source, source_component.file_paths())
-            target_ok = reference_resolver.resolve_reference(edge.target, target_component.file_paths())
-            if not source_ok or not target_ok:
-                continue
-            if ownership.owner_of(edge.source) != source_component.component_id:
-                continue
-            if ownership.owner_of(edge.target) != target_component.component_id:
-                continue
-            reference_resolver.attach_static_call_sites(edge)
-            resolved.append(edge)
+            if reference_resolver.resolve_edge(edge, source_component, target_component):
+                resolved.append(edge)
         return Relation.unique_edges(resolved)
 
     @staticmethod

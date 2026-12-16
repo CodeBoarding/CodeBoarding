@@ -420,6 +420,71 @@ class TestScopeAssembler(unittest.TestCase):
         self.assertEqual(analysis.components_relations[0].relation, "dispatches to")
         self.assertTrue(analysis.components_relations[0].is_static)
 
+    def test_semantic_key_edges_resolve_to_members_or_are_dropped(self) -> None:
+        """A colon-spelled endpoint takes the member's name; one naming no member drops its edge.
+
+        Why: analysis.json cites edge endpoints by member id, so an endpoint that only matched a
+        file failed the save (the 0.16.0 review crash on ``ScopeAnalysisAgent:analyze``).
+        """
+        scope = _scope()
+        graph = scope.graphs_by_language["python"]
+        graph.add_node(Node("c.run", NodeType.FUNCTION, "src/3.py", 9, 10))
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            (repo / "src").mkdir()
+            for group_id in ("1", "2", "3"):
+                (repo / "src" / f"{group_id}.py").write_text("")
+            static_analysis = StaticAnalysisResults()
+            static_analysis.add_cfg(Language.PYTHON, graph)
+            static_analysis.add_references(Language.PYTHON, list(graph.nodes.values()))
+            assembler = ScopeAssembler(repo)
+            analysis = assembler.build(scope)
+            result = ScopeAnalysisResult(
+                components=[],
+                relations=[
+                    ScopeRelationSemantics(
+                        source_group_id="1",
+                        target_group_id="2",
+                        relation="posts orders to",
+                        evidence="a.run posts to the endpoint handled by b.load",
+                        key_edges=[
+                            RelationEdge(
+                                source=SourceCodeReference(qualified_name="a:run", reference_file="src/1.py"),
+                                target=SourceCodeReference(qualified_name="b.load"),
+                            )
+                        ],
+                    ),
+                    ScopeRelationSemantics(
+                        source_group_id="1",
+                        target_group_id="3",
+                        relation="saves through",
+                        evidence="a.missing hands records to c.save",
+                        key_edges=[
+                            RelationEdge(
+                                source=SourceCodeReference(qualified_name="a.missing", reference_file="src/1.py"),
+                                target=SourceCodeReference(qualified_name="c.save"),
+                            )
+                        ],
+                    ),
+                ],
+            )
+
+            assembler.apply_semantics(
+                analysis, scope, result, {"1"}, set(), StaticReferenceResolver(repo, static_analysis)
+            )
+
+        self.assertEqual(
+            [
+                (
+                    relation.src_id,
+                    relation.dst_id,
+                    [(e.source.qualified_name, e.target.qualified_name) for e in relation.key_edges],
+                )
+                for relation in analysis.components_relations
+            ],
+            [("1", "2", [("a.run", "b.load")])],
+        )
+
     def test_non_static_relation_requires_resolvable_evidence_on_both_sides(self) -> None:
         scope = _scope()
         assembler = ScopeAssembler(Path("/repo"))

@@ -4,9 +4,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from agents.agent_responses import AnalysisInsights, RelationCallSite, RelationEdge, SourceCodeReference
+from agents.agent_responses import AnalysisInsights, Component, RelationCallSite, RelationEdge, SourceCodeReference
 from static_analyzer.analysis_result import StaticAnalysisResults
-from static_analyzer.config import LANGUAGE_EXTENSIONS, Language
 from static_analyzer.internal_references import qualified_symbol_parts
 from static_analyzer.node import Node
 
@@ -60,12 +59,9 @@ class StaticReferenceResolver:
         for component in analysis.components:
             if component_ids is not None and component.component_id not in component_ids:
                 continue
-            allowed_qnames = {
-                method.qualified_name for file_method in component.file_methods for method in file_method.methods
-            }
             repair = self.repair_key_entity_references(
                 component.key_entities,
-                allowed_qnames=allowed_qnames,
+                allowed_qnames=self._member_qnames(component),
                 allowed_files=set(component.file_paths()),
             )
             component.key_entities = repair.references
@@ -114,30 +110,44 @@ class StaticReferenceResolver:
         )
 
     def fix_edge_refs(self, analysis: AnalysisInsights) -> None:
-        """Resolve relation edge endpoint references."""
-        component_by_name = {component.name: component for component in analysis.components}
+        """Resolve each relation key edge to members of the components it joins, dropping the rest."""
         for relation in analysis.components_relations:
-            src_component = component_by_name.get(relation.src_name)
-            dst_component = component_by_name.get(relation.dst_name)
-            src_candidates = [fm.file_path for fm in src_component.file_methods] if src_component else []
-            dst_candidates = [fm.file_path for fm in dst_component.file_methods] if dst_component else []
-            for edge in relation.key_edges:
-                self.resolve_reference(edge.source, src_candidates)
-                self.resolve_reference(edge.target, dst_candidates)
-                self.attach_static_call_sites(edge)
+            source = (analysis.component_by_id(relation.src_id) if relation.src_id else None) or (
+                analysis.component_by_name(relation.src_name)
+            )
+            target = (analysis.component_by_id(relation.dst_id) if relation.dst_id else None) or (
+                analysis.component_by_name(relation.dst_name)
+            )
+            relation.key_edges = [
+                edge
+                for edge in relation.key_edges
+                if source is not None and target is not None and self.resolve_edge(edge, source, target)
+            ]
 
-    def resolve_reference(self, reference: SourceCodeReference, file_candidates: list[str] | None = None) -> bool:
-        """Resolve a source reference in-place."""
-        qname = reference.qualified_name.replace(os.sep, ".")
-        if self._resolve_symbol_reference(reference, qname):
-            return True
+    def resolve_edge(self, edge: RelationEdge, source: Component, target: Component) -> bool:
+        """Resolve both endpoints in place to members of ``source`` and ``target``.
 
-        for lang in self.static_analysis.get_languages():
-            if self._try_file_path_resolution(reference, qname, lang, file_candidates):
-                return True
+        Why members and nothing looser: analysis.json cites an edge endpoint by its member id, so an
+        endpoint that matches only a file, or a symbol outside the component, would fail the save.
+        """
+        for reference, component in ((edge.source, source), (edge.target, target)):
+            qname = reference.qualified_name.replace(os.sep, ".")
+            member_files = {self._absolute_reference_path(file_path) for file_path in component.file_paths()}
+            if not self._resolve_symbol_reference(reference, qname, self._member_qnames(component), member_files):
+                logger.warning(
+                    "[Reference Resolution] Dropping edge %s -> %s: %s is not a member of %s",
+                    edge.source.qualified_name,
+                    edge.target.qualified_name,
+                    reference.qualified_name,
+                    component.name,
+                )
+                return False
+        self.attach_static_call_sites(edge)
+        return True
 
-        logger.warning(f"[Reference Resolution] Could not resolve reference {reference.qualified_name} in any language")
-        return False
+    @staticmethod
+    def _member_qnames(component: Component) -> set[str]:
+        return {method.qualified_name for file_method in component.file_methods for method in file_method.methods}
 
     def _resolve_symbol_reference(
         self,
@@ -186,7 +196,7 @@ class StaticReferenceResolver:
             for node in self.static_analysis.iter_reference_nodes(lang)
             if self._node_in_scope(node, allowed_qnames, allowed_files)
         ]
-        node = self._unique_token_match(qname, candidates)
+        node = self._unique_suffix_match(qname, candidates) or self._unique_token_match(qname, candidates)
         if node is None:
             return False
         self._apply_resolved_node(reference, node)
@@ -338,6 +348,21 @@ class StaticReferenceResolver:
         return analysis
 
     @staticmethod
+    def _unique_suffix_match(qname: str, candidates: list[Node]) -> Node | None:
+        """The one candidate named ``qname`` or ending in ``.qname``, reading ``:`` as ``.``.
+
+        Why before the token match: that one compares only the short name, so two same-named
+        methods in one component (two ``__init__``) leave it ambiguous although the class is given.
+        """
+        query = qname.replace(":", ".")
+        matches = {
+            (node.fully_qualified_name, node.file_path, node.line_start, node.line_end): node
+            for node in candidates
+            if (name := node.fully_qualified_name.replace(":", ".")) == query or name.endswith(f".{query}")
+        }
+        return next(iter(matches.values())) if len(matches) == 1 else None
+
+    @staticmethod
     def _unique_token_match(qname: str, candidates: list[Node]) -> Node | None:
         query_tokens = qualified_symbol_parts(qname)
         if not query_tokens:
@@ -378,56 +403,3 @@ class StaticReferenceResolver:
     def _absolute_reference_path(self, file_path: str) -> Path:
         path = Path(file_path)
         return path.resolve() if path.is_absolute() else (self.repo_dir / path).resolve()
-
-    def _try_file_path_resolution(
-        self, reference: SourceCodeReference, qname: str, lang: Language, file_candidates: list[str] | None = None
-    ) -> bool:
-        if self._try_existing_reference_file(reference, lang):
-            return True
-        return self._try_qualified_name_as_path(reference, qname, lang, file_candidates)
-
-    def _try_existing_reference_file(self, reference: SourceCodeReference, lang: Language) -> bool:
-        if (reference.reference_file is not None) and (not Path(reference.reference_file).is_absolute()):
-            joined_path = os.path.join(self.repo_dir, reference.reference_file)
-            if os.path.exists(joined_path):
-                reference.reference_file = joined_path
-                logger.info(
-                    f"[Reference Resolution] File path matched for {reference.qualified_name} in {lang} at {reference.reference_file}"
-                )
-                return True
-            reference.reference_file = None
-        return False
-
-    def _try_qualified_name_as_path(
-        self, reference: SourceCodeReference, qname: str, lang: Language, file_candidates: list[str] | None = None
-    ) -> bool:
-        file_path = qname.replace(".", os.sep)
-        full_path = os.path.join(self.repo_dir, file_path)
-        file_ref = ".".join(full_path.rsplit(os.sep, 1))
-        language_extensions = LANGUAGE_EXTENSIONS[Language(lang)]
-        paths = [full_path, *(f"{full_path}{extension}" for extension in language_extensions), file_ref]
-
-        for path in paths:
-            if os.path.exists(path):
-                reference.reference_file = str(path)
-                logger.info(
-                    f"[Reference Resolution] Path matched for {reference.qualified_name} in {lang} at {reference.reference_file}"
-                )
-                return True
-
-        if file_candidates:
-            qname_segments = qname.split(".")
-            for candidate in file_candidates:
-                candidate_full = os.path.join(self.repo_dir, candidate) if not os.path.isabs(candidate) else candidate
-                if not os.path.exists(candidate_full):
-                    continue
-                candidate_stem = os.path.splitext(candidate)[0].replace("/", os.sep).replace("\\", os.sep)
-                for end in range(len(qname_segments), 0, -1):
-                    prefix_as_path = os.sep.join(qname_segments[:end])
-                    if candidate_stem.endswith(prefix_as_path):
-                        reference.reference_file = str(candidate_full)
-                        logger.info(
-                            f"[Reference Resolution] File candidate matched for {reference.qualified_name} in {lang} at {reference.reference_file}"
-                        )
-                        return True
-        return False

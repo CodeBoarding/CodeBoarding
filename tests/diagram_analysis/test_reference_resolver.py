@@ -74,55 +74,79 @@ class TestStaticReferenceResolver(unittest.TestCase):
         self.assertEqual(reference.reference_start_line, 3)
         self.assertEqual(reference.reference_end_line, 4)
 
-    def test_resolve_reference_prefers_symbol_match_across_languages_over_file_fallback(self):
-        (self.repo_dir / "src").mkdir()
-        (self.repo_dir / "src" / "widget.ts").write_text("export class Widget {}\n")
-        self.static_analysis.get_languages.return_value = ["python", "typescript"]
-        ts_node = self._node("src.widget.Widget", "src/widget.ts", 12, 34)
-        self.static_analysis.get_reference.side_effect = [ValueError("not python"), ts_node]
-        reference = SourceCodeReference(qualified_name="src.widget.Widget", reference_file="src/widget.ts")
-
-        self.resolver.resolve_reference(reference)
-
-        self.assertEqual(reference.reference_file, str(self.repo_dir / "src" / "widget.ts"))
-        self.assertEqual(reference.reference_start_line, 12)
-        self.assertEqual(reference.reference_end_line, 34)
-        self.static_analysis.get_loose_reference.assert_not_called()
-
-    def test_resolve_reference_uses_unique_token_match(self):
-        node = self._node(
-            "packages.markitdown.src.markitdown._markitdown.MarkItDown.enable_builtins",
-            "service.py",
-            10,
-            20,
+    def _component(self, name: str, *members: Node) -> Component:
+        return Component(
+            name=name,
+            description="",
+            key_entities=[],
+            file_methods=[
+                FileMethodGroup(
+                    file_path=str(Path(node.file_path).relative_to(self.repo_dir)),
+                    methods=[
+                        MethodEntry(
+                            qualified_name=node.fully_qualified_name,
+                            start_line=node.line_start,
+                            end_line=node.line_end,
+                            node_type="FUNCTION",
+                        )
+                    ],
+                )
+                for node in members
+            ],
         )
-        self.static_analysis.get_reference.side_effect = ValueError("not found")
-        self.static_analysis.get_loose_reference.return_value = ("", None)
-        self.static_analysis.iter_reference_nodes.return_value = [node]
-        reference = SourceCodeReference(qualified_name="markitdown.MarkItDown:enable_builtins")
 
-        self.resolver.resolve_reference(reference)
+    def test_resolve_edge_canonicalizes_a_colon_spelled_endpoint_to_the_member(self):
+        """The model wrote ``Class:method``; the source component holds two methods of that name."""
+        analyze = self._node("agents.scope.ScopeAnalysisAgent.analyze", "service.py", 10, 20)
+        other_analyze = self._node("agents.planner.PlannerAgent.analyze", "module/file.py", 1, 5)
+        invoke = self._node("module.file.test_function", "module/file.py", 7, 8)
+        self.static_analysis.get_reference.side_effect = self._resolves(analyze, other_analyze, invoke)
+        self.static_analysis.iter_reference_nodes.return_value = [analyze, other_analyze, invoke]
+        edge = RelationEdge(
+            source=SourceCodeReference(
+                qualified_name="agents.scope.ScopeAnalysisAgent:analyze", reference_file="service.py"
+            ),
+            target=SourceCodeReference(qualified_name="module.file.test_function"),
+        )
 
-        self.assertEqual(reference.qualified_name, node.fully_qualified_name)
-        self.assertEqual(reference.reference_file, str(self.repo_dir / "service.py"))
+        resolved = self.resolver.resolve_edge(
+            edge, self._component("Source", analyze, other_analyze), self._component("Target", invoke)
+        )
 
-    def test_resolve_reference_uses_matching_file_candidate(self):
-        self.static_analysis.get_reference.side_effect = ValueError("not found")
-        self.static_analysis.get_loose_reference.side_effect = Exception("not found")
-        reference = SourceCodeReference(qualified_name="module.file.test_function")
+        self.assertTrue(resolved)
+        self.assertEqual(edge.source.qualified_name, "agents.scope.ScopeAnalysisAgent.analyze")
+        self.assertEqual(edge.source.reference_start_line, 10)
 
-        self.resolver.resolve_reference(reference, ["module/file.py"])
+    def test_resolve_edge_rejects_an_endpoint_that_matches_only_a_file(self):
+        """Why: analysis.json cites edge endpoints by member id, so a file match cannot be saved."""
+        member = self._node("service.OCR.extract_text", "service.py", 1, 2)
+        target = self._node("module.file.test_function", "module/file.py", 3, 4)
+        self.static_analysis.get_reference.side_effect = self._resolves(member, target)
+        self.static_analysis.iter_reference_nodes.return_value = [member, target]
+        edge = RelationEdge(
+            source=SourceCodeReference(qualified_name="service.OCR.hallucinated", reference_file="service.py"),
+            target=SourceCodeReference(qualified_name="module.file.test_function"),
+        )
 
-        self.assertEqual(reference.reference_file, str(self.repo_dir / "module" / "file.py"))
+        resolved = self.resolver.resolve_edge(
+            edge, self._component("Source", member), self._component("Target", target)
+        )
 
-    def test_resolve_reference_uses_repo_relative_path_without_candidates(self) -> None:
-        self.static_analysis.get_reference.side_effect = ValueError("not found")
-        self.static_analysis.get_loose_reference.side_effect = ValueError("not found")
-        reference = SourceCodeReference(qualified_name="module.file")
+        self.assertFalse(resolved)
 
-        self.resolver.resolve_reference(reference)
+    def test_resolve_edge_rejects_a_symbol_owned_by_another_component(self):
+        source = self._node("service.OCR.extract_text", "service.py", 1, 2)
+        target = self._node("module.file.test_function", "module/file.py", 3, 4)
+        self.static_analysis.get_reference.side_effect = self._resolves(source, target)
+        self.static_analysis.iter_reference_nodes.return_value = [source, target]
+        edge = RelationEdge(
+            source=SourceCodeReference(qualified_name="service.OCR.extract_text"),
+            target=SourceCodeReference(qualified_name="module.file.test_function"),
+        )
 
-        self.assertEqual(reference.reference_file, str(self.repo_dir / "module" / "file.py"))
+        resolved = self.resolver.resolve_edge(edge, self._component("Source", source), self._component("Target"))
+
+        self.assertFalse(resolved)
 
     def test_repair_key_entity_references_canonicalizes_deduplicates_and_drops_unresolved(self) -> None:
         canonical_qname = "service.OCR.extract_text"
@@ -250,10 +274,7 @@ class TestStaticReferenceResolver(unittest.TestCase):
         )
         analysis = AnalysisInsights(
             description="",
-            components=[
-                Component(name="Source", description="", key_entities=[]),
-                Component(name="Target", description="", key_entities=[]),
-            ],
+            components=[self._component("Source", source_node), self._component("Target", target_node)],
             components_relations=[relation],
         )
 
@@ -264,7 +285,7 @@ class TestStaticReferenceResolver(unittest.TestCase):
         self.assertEqual(edge.target.reference_file, "module/file.py")
         self.assertEqual([site.model_dump() for site in edge.call_sites], [{"line": 7, "column": 8}])
 
-    def test_fix_source_code_reference_lines_keeps_edge_with_resolved_source(self):
+    def test_fix_source_code_reference_lines_drops_edge_with_unresolved_target_but_keeps_evidenced_relation(self):
         source_node = self._node("service.OCR.extract_text", "service.py", 1, 2)
         self.static_analysis.get_reference.side_effect = self._resolves(source_node)
         self.static_analysis.get_loose_reference.return_value = ("", None)
@@ -273,6 +294,7 @@ class TestStaticReferenceResolver(unittest.TestCase):
             relation="calls external LLM API",
             src_name="Source",
             dst_name="Target",
+            evidence="OCR results are sent to the LLM client.",
             key_edges=[
                 RelationEdge(
                     source=SourceCodeReference(qualified_name="service.OCR.extract_text"),
@@ -282,14 +304,15 @@ class TestStaticReferenceResolver(unittest.TestCase):
         )
         analysis = AnalysisInsights(
             description="",
-            components=[Component(name="Source", description="", key_entities=[])],
+            components=[self._component("Source", source_node), self._component("Target")],
             components_relations=[relation],
         )
 
         result = self.resolver.fix_source_code_reference_lines(analysis)
 
         self.assertEqual(len(result.components_relations), 1)
-        self.assertEqual(len(result.components_relations[0].key_edges), 1)
+        self.assertEqual(result.components_relations[0].key_edges, [])
+        self.assertEqual(result.components_relations[0].all_edges, [])
 
     def test_keep_relation_edge_keeps_edge_with_resolved_target(self):
         target_node = self._node("service.OCR.extract_text", "service.py", 1, 2)
