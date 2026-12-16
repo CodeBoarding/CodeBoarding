@@ -1558,17 +1558,17 @@ class TestDispatchReadFromSource:
 
     def test_verbatim_and_unicode_parameter_names_do_not_hide_overrides(self, tmp_path: Path):
         source = (
-            "class Base { public virtual void M(int @event, string 变量) { } }\n"
+            "class Base { public virtual void M(int @event, string \u53d8\u91cf) { } }\n"
             "class Derived : Base { public override void M(int value, string other) { } }\n"
         )
         symbols = [
             ("Base", "Base", NodeType.CLASS),
-            ("M(int @event, string 变量)", "Base.M(int @event, string 变量)", NodeType.METHOD),
+            ("M(int @event, string \u53d8\u91cf)", "Base.M(int @event, string \u53d8\u91cf)", NodeType.METHOD),
             ("Derived", "Derived", NodeType.CLASS),
             ("M(int value, string other)", "Derived.M(int value, string other)", NodeType.METHOD),
         ]
 
-        assert self._overrides(tmp_path, source, symbols, "Base.M(int @event, string 变量)") == {
+        assert self._overrides(tmp_path, source, symbols, "Base.M(int @event, string \u53d8\u91cf)") == {
             "Derived.M(int value, string other)"
         }
 
