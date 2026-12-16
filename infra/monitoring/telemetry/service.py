@@ -40,12 +40,20 @@ def _org() -> str:
     return owner.lower()
 
 
+#: The GitHub Actions run behind an event, from the runner's own variables: they join Core's events to the
+#: Action's and the hosted proxies' for the same run and account.
+_GITHUB_RUN_VARIABLES = {
+    "github_run_id": "GITHUB_RUN_ID",
+    "github_run_attempt": "GITHUB_RUN_ATTEMPT",
+    "github_owner_id": "GITHUB_REPOSITORY_OWNER_ID",
+}
+
 #: Properties describing the process rather than the event. A payload that could
 #: set one could hide automated traffic inside usage, or claim an owner it does
 #: not have — so they are dropped from caller properties before the origin is
 #: applied. Listed rather than derived from ``_origin()``: ``org`` is absent
 #: there when no owner is known, which is exactly the case a caller could fill.
-ORIGIN_KEYS = frozenset({"source", "internal", "org"})
+ORIGIN_KEYS = frozenset({"source", "internal", "org", *_GITHUB_RUN_VARIABLES})
 
 
 def _origin() -> dict[str, object]:
@@ -58,6 +66,8 @@ def _origin() -> dict[str, object]:
     origin: dict[str, object] = {"source": source, "internal": source in INTERNAL_SOURCES}
     if org := _org():
         origin["org"] = org
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        origin |= {key: value for key, name in _GITHUB_RUN_VARIABLES.items() if (value := os.getenv(name, "").strip())}
     return origin
 
 
@@ -102,7 +112,9 @@ class ProductTelemetry:
             return self._user_id
 
         env_id = os.getenv("CODEBOARDING_TELEMETRY_USER_ID", "").strip()
-        self._user_id = env_id or generate_device_id()
+        # A runner is a throwaway machine, so on Actions the account owning the repository is the user.
+        owner_id = _origin().get("github_owner_id")
+        self._user_id = env_id or (f"github-owner:{owner_id}" if owner_id else generate_device_id())
         return self._user_id
 
     def capture(self, event: str, properties: dict | None = None) -> None:

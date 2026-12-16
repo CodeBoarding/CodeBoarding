@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from infra.monitoring.telemetry import service
 from infra.monitoring.telemetry.service import INTERNAL_SOURCES, ProductTelemetry
 
 
@@ -214,3 +215,64 @@ def test_the_suite_itself_reports_nothing():
     ``DO_NOT_TRACK`` before anything imports the singleton; this is what notices
     if that line goes away."""
     assert ProductTelemetry()._client is None
+
+
+_GITHUB_RUN = {"GITHUB_RUN_ID": "9001", "GITHUB_RUN_ATTEMPT": "2", "GITHUB_REPOSITORY_OWNER_ID": "42"}
+_GITHUB_RUN_PROPERTIES = {"github_run_id": "9001", "github_run_attempt": "2", "github_owner_id": "42"}
+
+
+def test_an_actions_run_names_its_run_and_owner_account(client, monkeypatch):
+    """Why: they join Core's events to the Action's and the hosted proxies' for the same run."""
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    for name, value in _GITHUB_RUN.items():
+        monkeypatch.setenv(name, value)
+
+    client.service.capture("analysis_started", {})
+    client.service.capture_exception(RuntimeError("boom"), properties={})
+
+    for props in (client.captures[0]["properties"], client.exceptions[0][1]["properties"]):
+        assert {key: props[key] for key in _GITHUB_RUN_PROPERTIES} == _GITHUB_RUN_PROPERTIES
+
+
+def test_a_caller_cannot_claim_a_run_or_owner_account(client, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    for name, value in _GITHUB_RUN.items():
+        monkeypatch.setenv(name, value)
+
+    client.service.capture("repo_scanned", {key: "spoofed" for key in _GITHUB_RUN_PROPERTIES})
+
+    props = client.captures[0]["properties"]
+    assert {key: props[key] for key in _GITHUB_RUN_PROPERTIES} == _GITHUB_RUN_PROPERTIES
+
+
+def test_off_actions_no_run_or_owner_account_is_sent(client, monkeypatch):
+    """Why: the variables alone can be set anywhere; only a runner's say which run an event belongs to."""
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    for name, value in _GITHUB_RUN.items():
+        monkeypatch.setenv(name, value)
+
+    client.service.capture("repo_scanned", {key: "spoofed" for key in _GITHUB_RUN_PROPERTIES})
+
+    assert not set(_GITHUB_RUN_PROPERTIES) & set(client.captures[0]["properties"])
+
+
+@pytest.mark.parametrize(
+    "actions, explicit_id, expected",
+    [
+        pytest.param("true", "", "github-owner:42", id="an Actions run counts under its owner account"),
+        pytest.param("true", "vscode-user", "vscode-user", id="an explicit user id wins"),
+        pytest.param("", "", "device-fingerprint", id="off Actions the machine stays the user"),
+    ],
+)
+def test_the_user_an_event_counts_under(client, monkeypatch, actions: str, explicit_id: str, expected: str):
+    """Why: a runner is a throwaway machine, so on Actions the account owning the repository is the user."""
+    monkeypatch.setenv("GITHUB_ACTIONS", actions)
+    monkeypatch.setenv("CODEBOARDING_TELEMETRY_USER_ID", explicit_id)
+    for name, value in _GITHUB_RUN.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(service, "generate_device_id", lambda: "device-fingerprint")
+    monkeypatch.setattr(client.service, "_user_id", None)
+
+    client.service.capture("analysis_started", {})
+
+    assert client.captures[0]["distinct_id"] == expected

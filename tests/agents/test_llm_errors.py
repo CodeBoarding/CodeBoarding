@@ -1,7 +1,15 @@
 """Tests for provider-agnostic LLM auth-error detection and typing."""
 
+import gzip
+import json
+import logging
 import os
+import threading
+import traceback
+from collections.abc import Iterator
 from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import botocore.exceptions
@@ -9,6 +17,7 @@ import httpx
 import openai
 import pytest
 from langchain_openai import ChatOpenAI
+from posthog.exception_utils import exceptions_from_error_tuple
 
 from agents.llm_config import CODEBOARDING_KEY_TAIL, OIDC_RELAY_PLACEHOLDER_KEY, current_provider_key_context
 from agents.llm_errors import (
@@ -21,8 +30,11 @@ from agents.llm_errors import (
     llm_failure_properties,
     raise_if_auth_error,
     raise_if_codeboarding_quota_spent,
+    redact,
     retry_after_seconds,
 )
+from infra.monitoring.telemetry import events, service
+from infra.monitoring.telemetry.service import ProductTelemetry
 
 
 class _FakeStatusError(Exception):
@@ -175,14 +187,14 @@ class TestHostedCredentials:
         hint to grant `id-token: write` hid the reason."""
         result = detect_auth_error(
             _FakeStatusError(
-                "Error code: 403 - {'error': {'message': 'Input flagged by moderation'}}", status_code=403
+                "Error code: 403 - {'error': {'message': 'This model is not available to your key'}}", status_code=403
             ),
             provider="openrouter",
             key_tail=CODEBOARDING_KEY_TAIL,
         )
         assert result is not None
         assert "HTTP 403" in str(result)
-        assert "Input flagged by moderation" in str(result)
+        assert "This model is not available to your key" in str(result)
         assert "id-token" not in str(result)
 
 
@@ -448,3 +460,282 @@ class TestQuotaCheckBeforeTheRun:
         requests: list[httpx.Request] = []
         _check_quota({"OPENROUTER_API_KEY": "sk-or-own-1234"}, _SPENT_QUOTA, requests)
         assert requests == []
+
+
+# Built in two parts so no source line PostHog quotes around a frame can contain it.
+_PROMPT = "def secret_" + "business_logic(): return 42"
+
+
+_FLAGGED = {"reasons": ["violence"], "flagged_input": _PROMPT}
+# Where OpenRouter echoes refused input: under its own ``flagged_input``, or inside a JSON string whose escape
+# spells that key.
+_REFUSALS = [
+    pytest.param(_FLAGGED, id="flagged_input"),
+    pytest.param({"raw": '{"metadata": {"\\u0066lagged_input": "' + _PROMPT + '"}}'}, id="escaped key"),
+]
+
+_HTTP_FACT_PREFIXES = ("error_header_", "error_body_", "error_request_")
+
+
+class TestRedact:
+    @pytest.mark.parametrize(
+        ("text", "redacted"),
+        [
+            ("{'flagged_input': 'code'}", "{'[redacted]"),
+            ('{"\\u0066lagged_input": "code"}', '{"[redacted]'),
+            ("Input FLAGGED by moderation", "Input [redacted]"),
+            ("Error code: 400", "Error code: 400"),
+        ],
+    )
+    def test_cuts_where_refused_input_could_start(self, text: str, redacted: str):
+        assert redact(text) == redacted
+
+
+class TestHttpFailureFacts:
+    """Why: a customer's run failed on an empty-bodied 400 that named none of the hops it crossed."""
+
+    def test_an_empty_400_says_which_hop_answered(self):
+        headers = {
+            "x-codeboarding-request-id": "proxy-req-1",
+            "x-amzn-requestid": "req-1",
+            "x-amzn-errortype": "InvalidRequestException",
+            "x-other": "dropped",
+        }
+        error = _openai_error(httpx.Response(400, headers=headers, content=b""))
+
+        properties = llm_failure_properties(error)
+
+        assert error.request.url.query == b"key=query-secret"
+        assert properties["error_status_code"] == 400
+        assert properties["error_header_x_codeboarding_request_id"] == "proxy-req-1"
+        assert properties["error_header_x_amzn_requestid"] == "req-1"
+        assert properties["error_header_x_amzn_errortype"] == "InvalidRequestException"
+        assert not any("x_other" in key for key in properties)
+        assert properties["error_body_length"] == 0
+        assert properties["error_request_method"] == "POST"
+        assert properties["error_request_host"] == "127.0.0.1:4000"
+        assert properties["error_request_path"] == "/api/v1/chat/completions"
+        assert properties["error_request_bytes"] > len(_PROMPT)
+        for secret in (_PROMPT, "query-secret", "sk-test-key"):
+            assert secret not in json.dumps(properties)
+
+    def test_the_answer_is_found_behind_the_error_raised_from_it(self):
+        error = _openai_error(httpx.Response(400, headers={"x-codeboarding-request-id": "proxy-req-1"}))
+        try:
+            raise RuntimeError("agent run failed") from error
+        except RuntimeError as wrapper:
+            properties = llm_failure_properties(wrapper)
+
+        assert properties["error_status_code"] == 400
+        assert properties["error_header_x_codeboarding_request_id"] == "proxy-req-1"
+
+    def test_an_answer_handled_earlier_is_not_reported_with_a_later_error(self):
+        throttled = _openai_error(httpx.Response(429, headers={"x-codeboarding-request-id": "proxy-req-1"}))
+        try:
+            try:
+                raise throttled
+            except openai.APIError:
+                raise ValueError("unreadable retry state")
+        except ValueError as later:
+            assert later.__context__ is throttled
+            properties = llm_failure_properties(later)
+
+        assert properties["error_status_code"] is None
+        assert not any(key.startswith(_HTTP_FACT_PREFIXES) for key in properties)
+
+    def test_a_request_that_got_no_answer_says_where_it_went(self):
+        error = _openai_error(httpx.ConnectError("connection refused"))
+
+        properties = llm_failure_properties(error)
+
+        assert isinstance(error, openai.APIConnectionError)
+        assert properties["error_status_code"] is None
+        assert properties["error_request_host"] == "127.0.0.1:4000"
+        assert properties["error_request_path"] == "/api/v1/chat/completions"
+        assert not any(key.startswith(("error_header_", "error_body_")) for key in properties)
+
+    def test_an_error_without_an_http_exchange_adds_nothing(self):
+        properties = llm_failure_properties(TimeoutError("provider did not answer"))
+
+        assert not any(key.startswith(_HTTP_FACT_PREFIXES) for key in properties)
+
+    def test_unreadable_headers_leave_the_other_facts(self):
+        """Why: the facts are gathered while an error is handled; one that raised would replace that error."""
+
+        class BrokenHeaders:
+            def get(self, name: str) -> str:
+                raise RuntimeError("unreadable headers")
+
+        error = _FakeStatusError("Error code: 402 - spent", status_code=402)
+        error.response = SimpleNamespace(  # type: ignore[attr-defined]
+            status_code=402, headers=BrokenHeaders(), request=httpx.Request("POST", "http://proxy.test/v1/chat")
+        )
+
+        properties = llm_failure_properties(error)
+
+        assert properties["error_status_code"] == 402
+        assert properties["error_request_host"] == "proxy.test"
+        assert LLMQuotaError(error).telemetry_properties["error_type"] == "quota"
+
+
+class TestRefusedInputStaysPrivate:
+    """Why: OpenRouter echoes the input it refused, and that input is the customer's code."""
+
+    @pytest.mark.parametrize("metadata", _REFUSALS)
+    def test_the_refused_input_is_never_reported(self, metadata: dict):
+        error = _refused(metadata, headers={"x-codeboarding-request-id": "proxy-req-1"})
+
+        properties = llm_failure_properties(error)
+        auth = detect_auth_error(error, provider="openrouter", key_tail="hosted")
+
+        assert auth is not None
+        assert _PROMPT in str(error)
+        for reported in (properties, auth.telemetry_properties):
+            assert _PROMPT not in json.dumps(reported)
+            assert reported["error_message"].endswith("[redacted]")
+            assert "Moderation refused the request" in reported["error_message"]
+            assert reported["error_header_x_codeboarding_request_id"] == "proxy-req-1"
+        assert _PROMPT not in str(auth)
+        assert "Moderation refused the request" in str(auth)
+
+    @pytest.mark.parametrize("metadata", _REFUSALS)
+    def test_the_refused_input_reaches_neither_posthog_nor_the_log(
+        self, metadata: dict, caplog: pytest.LogCaptureFixture
+    ):
+        error = _refused(metadata)
+        with (
+            patch("agents.llm_errors.current_provider_key_context", return_value=("openrouter", "hosted")),
+            pytest.raises(LLMAuthError) as caught,
+            caplog.at_level(logging.DEBUG),
+        ):
+            try:
+                raise error
+            except openai.APIError as handled:  # as the scope agent calls it: while handling the SDK's error
+                raise_if_auth_error(handled)
+
+        sent = exceptions_from_error_tuple((type(caught.value), caught.value, caught.value.__traceback__))
+        assert [exception["type"] for exception in sent] == ["LLMAuthError"]
+        assert _PROMPT not in json.dumps(sent, default=str)
+        assert _PROMPT not in "".join(traceback.format_exception(caught.value))
+        assert _PROMPT not in json.dumps(caught.value.telemetry_properties)
+        assert _PROMPT not in caplog.text
+        assert "Moderation refused the request" in caplog.text
+
+    def test_a_rejected_key_keeps_the_sdk_error_in_the_chain(self):
+        # Why: auth failures are counted by ``AuthenticationError`` among an event's ``$exception_types``.
+        error = _openai_error(httpx.Response(401, json={"error": {"message": "User not found."}}))
+        with (
+            patch("agents.llm_errors.current_provider_key_context", return_value=("openrouter", "k3y0")),
+            pytest.raises(LLMAuthError) as caught,
+        ):
+            try:
+                raise error
+            except openai.APIError as handled:
+                raise_if_auth_error(handled)
+
+        sent = exceptions_from_error_tuple((type(caught.value), caught.value, caught.value.__traceback__))
+        assert caught.value.__cause__ is error
+        assert [exception["type"] for exception in sent] == ["AuthenticationError", "LLMAuthError"]
+
+
+@pytest.fixture
+def posthog_payloads(monkeypatch) -> Iterator[list[dict]]:
+    """Payloads the real PostHog client sends, through a fresh ``ProductTelemetry`` pointed at a local server."""
+    server = _IngestServer(("127.0.0.1", 0), _Ingest)
+    server.batches = []
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.delenv("DO_NOT_TRACK", raising=False)
+    monkeypatch.setenv("CODEBOARDING_TELEMETRY", "true")
+    monkeypatch.setattr(service, "POSTHOG_HOST", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setattr(ProductTelemetry, "_instance", None)
+    fresh = ProductTelemetry()
+    monkeypatch.setattr(events, "telemetry", fresh)
+    yield server.batches
+    if fresh._client is not None:
+        fresh._client.shutdown()
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_refused_call_on_actions_reaches_posthog_joinable_and_redacted(posthog_payloads, monkeypatch):
+    """Why: the event a failed Action run sends must join the proxy's by account, run and request id."""
+    for name, value in {
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_RUN_ID": "9001",
+        "GITHUB_RUN_ATTEMPT": "2",
+        "GITHUB_REPOSITORY_OWNER_ID": "42",
+    }.items():
+        monkeypatch.setenv(name, value)
+    error = _refused(_FLAGGED, headers={"x-codeboarding-request-id": "proxy-req-1"})
+    with patch("agents.llm_errors.current_provider_key_context", return_value=("openrouter", "hosted")):
+        try:
+            try:
+                raise error
+            except openai.APIError as handled:
+                raise_if_auth_error(handled)
+        except LLMAuthError as auth:
+            events.capture_error("run_full", auth)
+
+    [event] = [event for batch in posthog_payloads for event in batch["batch"] if event["event"] == "$exception"]
+    properties = event["properties"]
+    assert event["distinct_id"] == "github-owner:42"
+    assert (properties["github_run_id"], properties["github_run_attempt"], properties["github_owner_id"]) == (
+        "9001",
+        "2",
+        "42",
+    )
+    assert properties["error_header_x_codeboarding_request_id"] == "proxy-req-1"
+    assert properties["$exception_list"][0]["type"] == "LLMAuthError"
+    assert _PROMPT not in json.dumps(posthog_payloads)
+
+
+def _openai_error(answer: httpx.Response | Exception) -> openai.APIError:
+    """The error the openai SDK raises for *answer*, with its real message, response and request."""
+
+    def relay(request: httpx.Request) -> httpx.Response:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    client = openai.OpenAI(
+        api_key="sk-test-key",
+        base_url="http://127.0.0.1:4000/api/v1",
+        max_retries=0,
+        http_client=httpx.Client(transport=httpx.MockTransport(relay)),
+    )
+    with pytest.raises(openai.APIError) as caught:
+        client.chat.completions.create(
+            model="google/gemini-3.8-flash",
+            messages=[{"role": "user", "content": _PROMPT}],
+            extra_query={"key": "query-secret"},
+        )
+    return caught.value
+
+
+def _refused(metadata: dict, headers: dict | None = None) -> openai.APIError:
+    """OpenRouter's 403 for an input its moderation refused."""
+    body = {"error": {"code": 403, "message": "Moderation refused the request", "metadata": metadata}}
+    return _openai_error(httpx.Response(403, headers=headers, json=body))
+
+
+class _IngestServer(ThreadingHTTPServer):
+    batches: list[dict]
+
+
+class _Ingest(BaseHTTPRequestHandler):
+    """Stands in for PostHog's ``/batch/`` endpoint and keeps every payload it is sent."""
+
+    server: _IngestServer
+
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.headers.get("Content-Encoding") == "gzip":
+            body = gzip.decompress(body)
+        self.server.batches.append(json.loads(body))
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass

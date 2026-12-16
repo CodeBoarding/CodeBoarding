@@ -6,6 +6,8 @@ import email.utils
 import logging
 import re
 import time
+from typing import Any
+from urllib.parse import urlsplit
 
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
@@ -25,8 +27,10 @@ EXIT_AUTH_ERROR = 2
 EXIT_QUOTA_EXHAUSTED = 3
 
 CODEBOARDING_QUOTA_CODE = "free_credits_exhausted"
-# Response contract: licensing-aws/gha_proxy (caller.py QUOTA_MESSAGE, handler.py _error's type).
-PROXY_ERROR_TYPE = "gha_proxy"
+# Our own OpenRouter key or account was refused: rejected credentials, no credits, or a spending limit.
+HOSTED_MODEL_UNAVAILABLE_CODE = "hosted_model_unavailable"
+# The error `type`s CodeBoarding's hosted LLM proxies answer with; their quota refusal carries PROXY_QUOTA_MESSAGE.
+PROXY_ERROR_TYPES = {"gha_proxy", "license_proxy"}
 PROXY_QUOTA_MESSAGE = "Resource exhausted: token limit reached"
 
 # Class names, across SDKs, that always mean "credentials were rejected".
@@ -70,6 +74,22 @@ _CONTEXT_OVERFLOW_PATTERNS = (
     re.compile(r"exceeds the maximum number of tokens", re.IGNORECASE),
     re.compile(r"maximum context length|context_length_exceeded", re.IGNORECASE),
     re.compile(r"prompt is too long", re.IGNORECASE),
+)
+
+# Where an error text may start quoting refused input: OpenRouter echoes it after ``flagged_input``, and a JSON
+# escape can spell that key, so the text stops at the first escape too. Same rule as the hosted proxies.
+_REFUSED_INPUT_START = re.compile(r"flagged|\\u[0-9a-fA-F]{4}", re.IGNORECASE)
+
+# Response headers that say which hop answered: a CodeBoarding proxy, the gateway in front of it, the model router or
+# a proxy between.
+_DIAGNOSTIC_HEADERS = (
+    "x-codeboarding-request-id",
+    "x-amzn-requestid",
+    "x-amzn-errortype",
+    "x-generation-id",
+    "content-type",
+    "server",
+    "via",
 )
 
 
@@ -116,15 +136,16 @@ class LLMQuotaError(RuntimeError):
     def __init__(self, error: BaseException):
         self.telemetry_properties = llm_failure_properties(error)
         _, key_tail = current_provider_key_context()
-        if _is_codeboarding_quota(error):
+        code = _codeboarding_error_code(error)
+        if code == CODEBOARDING_QUOTA_CODE:
             message = (
                 "Your CodeBoarding quota is exhausted. "
                 "Buy a CodeBoarding license at https://codeboarding.org/pricing, "
                 "or wait for your weekly reset."
             )
-        elif key_tail == CODEBOARDING_KEY_TAIL:
+        elif code == HOSTED_MODEL_UNAVAILABLE_CODE or key_tail == CODEBOARDING_KEY_TAIL:
             message = (
-                "The hosted LLM provider's quota is exhausted. "
+                "CodeBoarding's hosted model is unavailable right now. "
                 "This is a CodeBoarding service issue. Please try again later or contact CodeBoarding support."
             )
         else:
@@ -154,7 +175,7 @@ def raise_if_codeboarding_quota_spent() -> None:
         ).root_client
         client.models.list()
     except Exception as error:
-        if not _is_codeboarding_quota(error):
+        if _codeboarding_error_code(error) != CODEBOARDING_QUOTA_CODE:
             logger.exception("Quota check before the run got no usable answer; continuing without it")
             return
         quota = LLMQuotaError(error)
@@ -172,28 +193,39 @@ def llm_failure_properties(exc: BaseException) -> dict:
         "error_type": "quota" if quota else "context" if context else "llm",
         "error_provider": provider,
         "error_status_code": _status_code(exc),
-        "error_message": str(exc)[:500],
+        "error_message": redact(str(exc))[:500],
     }
-    if _is_codeboarding_quota(exc):
-        properties["error_code"] = CODEBOARDING_QUOTA_CODE
-    return properties
+    if code := _codeboarding_error_code(exc):
+        properties["error_code"] = code
+    return properties | _http_facts(exc)
+
+
+def redact(text: str) -> str:
+    """*text* cut where refused input could start, see ``_REFUSED_INPUT_START``."""
+    match = _REFUSED_INPUT_START.search(text)
+    return text if match is None else text[: match.start()] + "[redacted]"
 
 
 def is_quota_exhausted(exc: BaseException) -> bool:
+    """Whether the key's account is out of quota, or the proxies say ours is unusable: no retry helps."""
     status = _status_code(exc)
     quota_code = getattr(exc, "code", None) == "insufficient_quota" or "insufficient_quota" in str(exc)
-    return status == 402 or (status == 429 and quota_code)
+    return (
+        status == 402
+        or (status == 429 and quota_code)
+        or _codeboarding_error_code(exc) == HOSTED_MODEL_UNAVAILABLE_CODE
+    )
 
 
-def _is_codeboarding_quota(exc: BaseException) -> bool:
+def _codeboarding_error_code(exc: BaseException) -> str:
+    """The code a CodeBoarding proxy answered with, or "" for an answer from anyone else."""
     body = getattr(exc, "body", {})
     error = body.get("error", body) if isinstance(body, dict) else {}
-    return (
-        _status_code(exc) == 402
-        and isinstance(error, dict)
-        and error.get("type") == PROXY_ERROR_TYPE
-        and error.get("message") == PROXY_QUOTA_MESSAGE
-    )
+    if not isinstance(error, dict) or error.get("type") not in PROXY_ERROR_TYPES:
+        return ""
+    if _status_code(exc) == 402 and error.get("message") == PROXY_QUOTA_MESSAGE:
+        return CODEBOARDING_QUOTA_CODE
+    return str(error.get("code") or "")
 
 
 def _status_code(exc: BaseException) -> int | None:
@@ -235,7 +267,7 @@ def detect_auth_error(exc: BaseException, *, provider: str, key_tail: str) -> LL
         return None
 
     status = _status_code(exc)
-    provider_message = str(exc)
+    provider_message = redact(str(exc))
     status_note = f" (HTTP {status})" if status is not None else ""
     if status == 403:
         # A 403 can refuse one request (a router's moderation, a model the key may not use) while the same key
@@ -256,7 +288,7 @@ def detect_auth_error(exc: BaseException, *, provider: str, key_tail: str) -> LL
         "error_status_code": status,
         "error_key_tail": key_tail,
         "error_message": provider_message[:500],
-    }
+    } | _http_facts(exc)
     return LLMAuthError(
         friendly,
         provider=provider,
@@ -274,7 +306,7 @@ def is_transient_llm_error(exc: BaseException) -> bool:
     """
     status = _status_code(exc)
     if status is not None:
-        return status in (408, 429) and not is_quota_exhausted(exc) or status >= 500
+        return (status in (408, 429) or status >= 500) and not is_quota_exhausted(exc)
     return any(cls.__name__ in _TRANSIENT_TYPE_NAMES for cls in type(exc).__mro__)
 
 
@@ -306,4 +338,57 @@ def raise_if_auth_error(exc: Exception) -> None:
     auth_error = detect_auth_error(exc, provider=provider, key_tail=key_tail)
     if auth_error is not None:
         logger.error("LLM auth failure — not retrying: %s", auth_error)
+        if redact(str(exc)) != str(exc):
+            # Why: PostHog's ``$exception`` sends every chained error's text, and this one quotes refused input.
+            raise auth_error from None
         raise auth_error from exc
+
+
+def _http_facts(exc: BaseException) -> dict:
+    """Status, allow-listed headers and body length of the failed answer, and its request's shape but no content.
+
+    Why: an empty-bodied 400 names no hop; these say which one answered, or for a lost connection where the request
+    went. Only *exc* or an error it was raised ``from`` counts: an implicit ``__context__`` can be an answer a retry
+    already handled. Never raises, since it runs while an error is handled: an unreadable fact is left out.
+    """
+    response: Any = None
+    request: Any = None
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen and response is None and request is None:
+        seen.add(id(current))
+        response = _attribute(current, "response")
+        if _attribute(response, "status_code") is None:  # botocore keeps a dict here
+            response = None
+        request = _attribute(response, "request")
+        if request is None:
+            request = _attribute(current, "request")
+        current = current.__cause__
+    facts: dict = {}
+    try:
+        if response is not None:
+            facts["error_status_code"] = int(response.status_code)
+            for name in _DIAGNOSTIC_HEADERS:
+                if (value := response.headers.get(name)) is not None:
+                    facts[f"error_header_{name.replace('-', '_')}"] = str(value)
+            facts["error_body_length"] = len(response.content)
+    except Exception:
+        pass
+    try:
+        if request is not None:
+            url = urlsplit(str(request.url))  # hostname drops userinfo; the query (Gemini's key) is never read
+            facts["error_request_method"] = str(request.method)
+            facts["error_request_host"] = f"{url.hostname}:{url.port}" if url.port else url.hostname
+            facts["error_request_path"] = url.path
+            facts["error_request_bytes"] = len(request.content)
+    except Exception:
+        pass
+    return facts
+
+
+def _attribute(obj: object, name: str) -> Any:
+    """``obj.<name>``, or None when absent or unreadable: httpx raises RuntimeError for a response's unset request."""
+    try:
+        return getattr(obj, name, None)
+    except Exception:
+        return None
