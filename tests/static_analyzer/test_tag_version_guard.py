@@ -23,6 +23,7 @@ The LLM stage (``LLM_VERSION``) is bumped by hand: prompts change too often for 
 import ast
 import hashlib
 import importlib.metadata
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -108,7 +109,7 @@ LANGUAGES = {
     "rust": (1, "efac0ef5482aa5e44693cebf2c9d77988950dc11c2e36fb144c56622c93dee5c"),
     "typescript": (1, "54f92f95dd83890edae1d833094546d30be2dd727c6bc789d6cdc99a38c8e6d4"),
 }
-GROUPING = (1, "6519c2b586acaa5e383c7d7489881f8f071edbea9d633543655179638e94f295")
+GROUPING = (1, "b8fbb6944b35e42ca23cd9a5adc1f18499792dcdc64656c2c714a5a9ac820db0")
 OUTPUT = (1, "31bb4ab53616eb162d48dba5f7f44570c78091ee7d066aca0db5e35f2a7e0b40")
 
 BUMP = (
@@ -118,8 +119,15 @@ BUMP = (
 )
 
 
+# uv.lock also records the project's own version, which every release moves; only the packages it pins count.
+OWN_VERSION = re.compile(rb'(?m)^(name = "codeboarding"\nversion = )"[^"]*"(?=\nsource = \{ editable = "\." \})')
+
+
 def _code(path: Path) -> bytes:
-    """What a source file runs: a Python module without its comments, layout and docstrings; any other file whole."""
+    """What a source file runs: a Python module without its comments, layout and docstrings; ``uv.lock`` without
+    the project's own version; any other file whole."""
+    if path.name == "uv.lock":
+        return OWN_VERSION.sub(rb'\1""', path.read_bytes())
     if path.suffix != ".py":
         return path.read_bytes()
     tree = ast.parse(path.read_text(encoding="utf-8"))
