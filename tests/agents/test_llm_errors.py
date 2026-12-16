@@ -466,35 +466,6 @@ class TestQuotaCheckBeforeTheRun:
 _PROMPT = "def secret_" + "business_logic(): return 42"
 
 
-def _openai_error(answer: httpx.Response | Exception) -> openai.APIError:
-    """The error the openai SDK raises for *answer*, with its real message, response and request."""
-
-    def relay(request: httpx.Request) -> httpx.Response:
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    client = openai.OpenAI(
-        api_key="sk-test-key",
-        base_url="http://127.0.0.1:4000/api/v1",
-        max_retries=0,
-        http_client=httpx.Client(transport=httpx.MockTransport(relay)),
-    )
-    with pytest.raises(openai.APIError) as caught:
-        client.chat.completions.create(
-            model="google/gemini-3.8-flash",
-            messages=[{"role": "user", "content": _PROMPT}],
-            extra_query={"key": "query-secret"},
-        )
-    return caught.value
-
-
-def _refused(metadata: dict, headers: dict | None = None) -> openai.APIError:
-    """OpenRouter's 403 for an input its moderation refused."""
-    body = {"error": {"code": 403, "message": "Moderation refused the request", "metadata": metadata}}
-    return _openai_error(httpx.Response(403, headers=headers, json=body))
-
-
 _FLAGGED = {"reasons": ["violence"], "flagged_input": _PROMPT}
 # Where OpenRouter echoes refused input: under its own ``flagged_input``, or inside a JSON string whose escape
 # spells that key.
@@ -667,29 +638,6 @@ class TestRefusedInputStaysPrivate:
         assert [exception["type"] for exception in sent] == ["AuthenticationError", "LLMAuthError"]
 
 
-class _IngestServer(ThreadingHTTPServer):
-    batches: list[dict]
-
-
-class _Ingest(BaseHTTPRequestHandler):
-    """Stands in for PostHog's ``/batch/`` endpoint and keeps every payload it is sent."""
-
-    server: _IngestServer
-
-    def do_POST(self) -> None:
-        body = self.rfile.read(int(self.headers["Content-Length"]))
-        if self.headers.get("Content-Encoding") == "gzip":
-            body = gzip.decompress(body)
-        self.server.batches.append(json.loads(body))
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(b"{}")
-
-    def log_message(self, format: str, *args: object) -> None:
-        pass
-
-
 @pytest.fixture
 def posthog_payloads(monkeypatch) -> Iterator[list[dict]]:
     """Payloads the real PostHog client sends, through a fresh ``ProductTelemetry`` pointed at a local server."""
@@ -716,7 +664,6 @@ def test_a_refused_call_on_actions_reaches_posthog_joinable_and_redacted(posthog
         "GITHUB_RUN_ID": "9001",
         "GITHUB_RUN_ATTEMPT": "2",
         "GITHUB_REPOSITORY_OWNER_ID": "42",
-        "CODEBOARDING_TELEMETRY_USER_ID": "github-owner:42",
     }.items():
         monkeypatch.setenv(name, value)
     error = _refused(_FLAGGED, headers={"x-codeboarding-request-id": "lambda-1"})
@@ -740,3 +687,55 @@ def test_a_refused_call_on_actions_reaches_posthog_joinable_and_redacted(posthog
     assert properties["error_header_x_codeboarding_request_id"] == "lambda-1"
     assert properties["$exception_list"][0]["type"] == "LLMAuthError"
     assert _PROMPT not in json.dumps(posthog_payloads)
+
+
+def _openai_error(answer: httpx.Response | Exception) -> openai.APIError:
+    """The error the openai SDK raises for *answer*, with its real message, response and request."""
+
+    def relay(request: httpx.Request) -> httpx.Response:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    client = openai.OpenAI(
+        api_key="sk-test-key",
+        base_url="http://127.0.0.1:4000/api/v1",
+        max_retries=0,
+        http_client=httpx.Client(transport=httpx.MockTransport(relay)),
+    )
+    with pytest.raises(openai.APIError) as caught:
+        client.chat.completions.create(
+            model="google/gemini-3.8-flash",
+            messages=[{"role": "user", "content": _PROMPT}],
+            extra_query={"key": "query-secret"},
+        )
+    return caught.value
+
+
+def _refused(metadata: dict, headers: dict | None = None) -> openai.APIError:
+    """OpenRouter's 403 for an input its moderation refused."""
+    body = {"error": {"code": 403, "message": "Moderation refused the request", "metadata": metadata}}
+    return _openai_error(httpx.Response(403, headers=headers, json=body))
+
+
+class _IngestServer(ThreadingHTTPServer):
+    batches: list[dict]
+
+
+class _Ingest(BaseHTTPRequestHandler):
+    """Stands in for PostHog's ``/batch/`` endpoint and keeps every payload it is sent."""
+
+    server: _IngestServer
+
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.headers.get("Content-Encoding") == "gzip":
+            body = gzip.decompress(body)
+        self.server.batches.append(json.loads(body))
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass

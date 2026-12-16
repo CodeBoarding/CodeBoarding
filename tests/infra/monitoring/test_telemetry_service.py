@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from infra.monitoring.telemetry import service
 from infra.monitoring.telemetry.service import INTERNAL_SOURCES, ProductTelemetry
 
 
@@ -253,3 +254,25 @@ def test_off_actions_no_run_or_owner_account_is_sent(client, monkeypatch):
     client.service.capture("repo_scanned", {key: "spoofed" for key in _GITHUB_RUN_PROPERTIES})
 
     assert not set(_GITHUB_RUN_PROPERTIES) & set(client.captures[0]["properties"])
+
+
+@pytest.mark.parametrize(
+    "actions, explicit_id, expected",
+    [
+        pytest.param("true", "", "github-owner:42", id="an Actions run counts under its owner account"),
+        pytest.param("true", "vscode-user", "vscode-user", id="an explicit user id wins"),
+        pytest.param("", "", "device-fingerprint", id="off Actions the machine stays the user"),
+    ],
+)
+def test_the_user_an_event_counts_under(client, monkeypatch, actions: str, explicit_id: str, expected: str):
+    """Why: a runner is a throwaway machine, so on Actions the account owning the repository is the user."""
+    monkeypatch.setenv("GITHUB_ACTIONS", actions)
+    monkeypatch.setenv("CODEBOARDING_TELEMETRY_USER_ID", explicit_id)
+    for name, value in _GITHUB_RUN.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(service, "generate_device_id", lambda: "device-fingerprint")
+    monkeypatch.setattr(client.service, "_user_id", None)
+
+    client.service.capture("analysis_started", {})
+
+    assert client.captures[0]["distinct_id"] == expected

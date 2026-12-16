@@ -112,7 +112,9 @@ class ProductTelemetry:
             return self._user_id
 
         env_id = os.getenv("CODEBOARDING_TELEMETRY_USER_ID", "").strip()
-        self._user_id = env_id or generate_device_id()
+        # A runner is a throwaway machine, so on Actions the account owning the repository is the user.
+        owner_id = _origin().get("github_owner_id")
+        self._user_id = env_id or (f"github-owner:{owner_id}" if owner_id else generate_device_id())
         return self._user_id
 
     def capture(self, event: str, properties: dict | None = None) -> None:

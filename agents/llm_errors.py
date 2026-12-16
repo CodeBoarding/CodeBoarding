@@ -27,8 +27,11 @@ EXIT_AUTH_ERROR = 2
 EXIT_QUOTA_EXHAUSTED = 3
 
 CODEBOARDING_QUOTA_CODE = "free_credits_exhausted"
-# Response contract: licensing-aws/gha_proxy (caller.py QUOTA_MESSAGE, handler.py _error's type).
-PROXY_ERROR_TYPE = "gha_proxy"
+# Our own OpenRouter key or account was refused: rejected credentials, no credits, or a spending limit.
+HOSTED_MODEL_UNAVAILABLE_CODE = "hosted_model_unavailable"
+# Response contract: licensing-aws gha_proxy and license_proxy (gha_proxy/caller.py QUOTA_MESSAGE,
+# common/llm_proxy.py error()'s type and code).
+PROXY_ERROR_TYPES = {"gha_proxy", "license_proxy"}
 PROXY_QUOTA_MESSAGE = "Resource exhausted: token limit reached"
 
 # Class names, across SDKs, that always mean "credentials were rejected".
@@ -133,15 +136,16 @@ class LLMQuotaError(RuntimeError):
     def __init__(self, error: BaseException):
         self.telemetry_properties = llm_failure_properties(error)
         _, key_tail = current_provider_key_context()
-        if _is_codeboarding_quota(error):
+        code = _codeboarding_error_code(error)
+        if code == CODEBOARDING_QUOTA_CODE:
             message = (
                 "Your CodeBoarding quota is exhausted. "
                 "Buy a CodeBoarding license at https://codeboarding.org/pricing, "
                 "or wait for your weekly reset."
             )
-        elif key_tail == CODEBOARDING_KEY_TAIL:
+        elif code == HOSTED_MODEL_UNAVAILABLE_CODE or key_tail == CODEBOARDING_KEY_TAIL:
             message = (
-                "The hosted LLM provider's quota is exhausted. "
+                "CodeBoarding's hosted model is unavailable right now. "
                 "This is a CodeBoarding service issue. Please try again later or contact CodeBoarding support."
             )
         else:
@@ -171,7 +175,7 @@ def raise_if_codeboarding_quota_spent() -> None:
         ).root_client
         client.models.list()
     except Exception as error:
-        if not _is_codeboarding_quota(error):
+        if _codeboarding_error_code(error) != CODEBOARDING_QUOTA_CODE:
             logger.exception("Quota check before the run got no usable answer; continuing without it")
             return
         quota = LLMQuotaError(error)
@@ -191,8 +195,8 @@ def llm_failure_properties(exc: BaseException) -> dict:
         "error_status_code": _status_code(exc),
         "error_message": redact(str(exc))[:500],
     }
-    if _is_codeboarding_quota(exc):
-        properties["error_code"] = CODEBOARDING_QUOTA_CODE
+    if code := _codeboarding_error_code(exc):
+        properties["error_code"] = code
     return properties | _http_facts(exc)
 
 
@@ -203,20 +207,25 @@ def redact(text: str) -> str:
 
 
 def is_quota_exhausted(exc: BaseException) -> bool:
+    """Whether the key's account is out of quota, or the proxies say ours is unusable: no retry helps."""
     status = _status_code(exc)
     quota_code = getattr(exc, "code", None) == "insufficient_quota" or "insufficient_quota" in str(exc)
-    return status == 402 or (status == 429 and quota_code)
+    return (
+        status == 402
+        or (status == 429 and quota_code)
+        or _codeboarding_error_code(exc) == HOSTED_MODEL_UNAVAILABLE_CODE
+    )
 
 
-def _is_codeboarding_quota(exc: BaseException) -> bool:
+def _codeboarding_error_code(exc: BaseException) -> str:
+    """The code a CodeBoarding proxy answered with, or "" for an answer from anyone else."""
     body = getattr(exc, "body", {})
     error = body.get("error", body) if isinstance(body, dict) else {}
-    return (
-        _status_code(exc) == 402
-        and isinstance(error, dict)
-        and error.get("type") == PROXY_ERROR_TYPE
-        and error.get("message") == PROXY_QUOTA_MESSAGE
-    )
+    if not isinstance(error, dict) or error.get("type") not in PROXY_ERROR_TYPES:
+        return ""
+    if _status_code(exc) == 402 and error.get("message") == PROXY_QUOTA_MESSAGE:
+        return CODEBOARDING_QUOTA_CODE
+    return str(error.get("code") or "")
 
 
 def _status_code(exc: BaseException) -> int | None:
@@ -297,7 +306,7 @@ def is_transient_llm_error(exc: BaseException) -> bool:
     """
     status = _status_code(exc)
     if status is not None:
-        return status in (408, 429) and not is_quota_exhausted(exc) or status >= 500
+        return (status in (408, 429) or status >= 500) and not is_quota_exhausted(exc)
     return any(cls.__name__ in _TRANSIENT_TYPE_NAMES for cls in type(exc).__mro__)
 
 
