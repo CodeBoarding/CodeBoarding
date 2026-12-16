@@ -1,7 +1,7 @@
 {
  "metadata":{
-  "generated_at":"2026-12-15T21:36:17.826471+00:00",
-  "source_tree_hash":"711dcb4154fc4f5078f7df01cb2051471e5349261ac8c9aaeb4d68a43f56c6fb",
+  "generated_at":"2026-12-16T13:15:58.740052+00:00",
+  "source_tree_hash":"980cd0c2833e5155c66013a86c97209363b74669028d645a36d1fcb008285022",
   "repo_name":".codeboarding-target",
   "depth_level":4,
   "depth_cap":4,
@@ -1417,26 +1417,26 @@
    }
   },
   "static_analyzer/engine/adapters/typescript_adapter.py":{
-   "content_hash":"acbf74049ff29bc0",
+   "content_hash":"a537a42ae9262783",
    "module_hash":"7865d78664968f90",
    "methods":{
-    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter":[19,78,"CLASS","331e297452e1ceda","tlfHNjjlwQcI"],
+    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter":[19,82,"CLASS","2e33ae9ba463101f","tlfHNjjlwQcI"],
     "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.results_language":[23,24,"METHOD","4fbf3b40f3b44b47","Jxw-wHSlEUeG"],
     "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.language":[27,28,"METHOD","99c4ee6129570f58","9xv9H_AShTje"],
     "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.language_enum":[31,32,"METHOD","8a36bb6ee7b952cc","MAX4tUXy_c6m"],
     "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.lsp_command":[35,36,"METHOD","500ee1c851b64b11","TXmMVhe6pEpX"],
     "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.language_id":[39,40,"METHOD","fe3f890e9bca6a1d","nsVYTVys9ArL"],
-    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.get_lsp_init_options":[42,50,"METHOD","251c97262e697f1e","I5kWFND4gWbP"],
-    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.get_lsp_commands":[52,61,"METHOD","330db9c59c098913","b5DWJScH2WGF"],
-    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.rebuilds_for":[63,68,"METHOD","f2c0256d302cc8c3","TZ000a80pi5w"],
-    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.get_lsp_heap_options":[70,72,"METHOD","c35309ae9c4f1d56","wcxx_5QLXjir"],
-    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.extract_package":[74,75,"METHOD","f4fb1e45faafd80f","0c24-EOHw5K5"],
-    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.get_all_packages":[77,78,"METHOD","924ce885fc237b03","tHta1CvzvQl5"],
-    "static_analyzer.engine.adapters.typescript_adapter.JavaScriptAdapter":[81,97,"CLASS","4d34cc317dd54f3d","5O6RN7WA9-lX"],
-    "static_analyzer.engine.adapters.typescript_adapter.JavaScriptAdapter.language":[84,85,"METHOD","c8dcc03f13a4f896","QWpdF3fvbX_t"],
-    "static_analyzer.engine.adapters.typescript_adapter.JavaScriptAdapter.language_enum":[88,89,"METHOD","d50936a33176d0a4","vc2aieTudh6T"],
-    "static_analyzer.engine.adapters.typescript_adapter.JavaScriptAdapter.language_id":[92,93,"METHOD","3737ae154e27ca5e","EmdDVOKpAJ8p"],
-    "static_analyzer.engine.adapters.typescript_adapter.JavaScriptAdapter.config_key":[96,97,"METHOD","cb64af9fd6336575","r_Nh1bFvfvjb"]
+    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.get_lsp_init_options":[42,54,"METHOD","0fad19a14f3351cd","I5kWFND4gWbP"],
+    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.get_lsp_commands":[56,65,"METHOD","330db9c59c098913","b5DWJScH2WGF"],
+    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.rebuilds_for":[67,72,"METHOD","f2c0256d302cc8c3","TZ000a80pi5w"],
+    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.get_lsp_heap_options":[74,76,"METHOD","c35309ae9c4f1d56","wcxx_5QLXjir"],
+    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.extract_package":[78,79,"METHOD","f4fb1e45faafd80f","0c24-EOHw5K5"],
+    "static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter.get_all_packages":[81,82,"METHOD","924ce885fc237b03","tHta1CvzvQl5"],
+    "static_analyzer.engine.adapters.typescript_adapter.JavaScriptAdapter":[85,101,"CLASS","4d34cc317dd54f3d","5O6RN7WA9-lX"],
+    "static_analyzer.engine.adapters.typescript_adapter.JavaScriptAdapter.language":[88,89,"METHOD","c8dcc03f13a4f896","QWpdF3fvbX_t"],
+    "static_analyzer.engine.adapters.typescript_adapter.JavaScriptAdapter.language_enum":[92,93,"METHOD","d50936a33176d0a4","vc2aieTudh6T"],
+    "static_analyzer.engine.adapters.typescript_adapter.JavaScriptAdapter.language_id":[96,97,"METHOD","3737ae154e27ca5e","EmdDVOKpAJ8p"],
+    "static_analyzer.engine.adapters.typescript_adapter.JavaScriptAdapter.config_key":[100,101,"METHOD","cb64af9fd6336575","r_Nh1bFvfvjb"]
    }
   },
   "static_analyzer/engine/call_graph_builder.py":{
@@ -3564,7 +3564,7 @@
   {
    "name":"Static Code Analysis Engine",
    "component_id":"1",
-   "description":"Extracts syntax trees, call graphs, and symbol tables across multiple programming languages using language server protocols.",
+   "description":"Parses multilingual codebases to extract syntax trees, control flow graphs, call hierarchies, and symbol tables using language server protocols and language-specific adapters.",
    "key_entities":[
     {
      "qualified_name":"static_analyzer.__init__.StaticAnalyzer",
@@ -4325,13 +4325,19 @@
       {
        "name":"Target Language Adapters",
        "component_id":"1.1.2",
-       "description":"Implements language-specific symbol extraction, AST inspection, and edge refinement rules for supported programming languages.",
+       "description":"Implements language-specific symbol extraction, AST inspection, and edge refinement rules across supported programming languages.",
        "key_entities":[
         {
          "qualified_name":"static_analyzer.engine.adapters.__init__.get_adapter",
          "reference_file":"static_analyzer/engine/adapters/__init__.py",
          "reference_start_line":33,
          "reference_end_line":38
+        },
+        {
+         "qualified_name":"static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter",
+         "reference_file":"static_analyzer/engine/adapters/typescript_adapter.py",
+         "reference_start_line":19,
+         "reference_end_line":82
         },
         {
          "qualified_name":"static_analyzer.engine.adapters.cpp_adapter.CppAdapter",
@@ -4344,12 +4350,6 @@
          "reference_file":"static_analyzer/engine/adapters/python_adapter.py",
          "reference_start_line":10,
          "reference_end_line":58
-        },
-        {
-         "qualified_name":"static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter",
-         "reference_file":"static_analyzer/engine/adapters/typescript_adapter.py",
-         "reference_start_line":19,
-         "reference_end_line":78
         },
         {
          "qualified_name":"static_analyzer.engine.adapters.java_adapter.JavaAdapter",
@@ -4598,13 +4598,13 @@
            "qualified_name":"static_analyzer.engine.adapters.typescript_adapter.TypeScriptAdapter",
            "reference_file":"static_analyzer/engine/adapters/typescript_adapter.py",
            "reference_start_line":19,
-           "reference_end_line":78
+           "reference_end_line":82
           },
           {
            "qualified_name":"static_analyzer.engine.adapters.typescript_adapter.JavaScriptAdapter",
            "reference_file":"static_analyzer/engine/adapters/typescript_adapter.py",
-           "reference_start_line":81,
-           "reference_end_line":97
+           "reference_start_line":85,
+           "reference_end_line":101
           }
          ],
          "source_cluster_ids":["1.1.2.10"],
@@ -4781,9 +4781,9 @@
        "dst_id":"1.1.1",
        "is_static":true,
        "key_edges":[
-        ["0Vm2YFoYgBaR","ivtA-mDFDPEJ","Language adapters query AST information through the language server client."],
-        ["mC_vww_BzkoT","HNqFjkCMPAhQ","Specialized adapters inherit base methods and invoke helper predicates."],
-        ["VUeYW7ZsPKXN","BAmOawAwskpF","Adapters call language-specific graph resolution utilities during edge completion."]
+        ["0Vm2YFoYgBaR","ivtA-mDFDPEJ","Requests document AST information from the underlying language server client."],
+        ["mC_vww_BzkoT","HNqFjkCMPAhQ","Uses base adapter utility methods to evaluate callable symbol definitions."],
+        ["VUeYW7ZsPKXN","BAmOawAwskpF","Resolves template-specific dependencies to complete graph edges."]
        ]
       }
      ]
@@ -6266,58 +6266,6 @@
    ],
    "components_relations":[
     {
-     "relation":"resolves workspace configurations and SDKs",
-     "src_name":"Multi Language Semantic Extraction",
-     "dst_name":"Workspace Analysis Pipeline Orchestration",
-     "evidence":"",
-     "src_id":"1.1",
-     "dst_id":"1.2",
-     "is_static":true,
-     "key_edges":[
-      ["ewUZd6LHETPb","M_mSHSymixSJ","Language adapters inspect solution dependencies during analyzer setup."],
-      ["y9FBXgggRx2W","Jl8k5k3nmNVM","Language adapters query SDK and workspace resolution utilities during edge completion."]
-     ]
-    },
-    {
-     "relation":"populates call graphs and reference edges",
-     "src_name":"Multi Language Semantic Extraction",
-     "dst_name":"Call Graph Data Structures",
-     "evidence":"",
-     "src_id":"1.1",
-     "dst_id":"1.4",
-     "is_static":true,
-     "key_edges":[
-      ["BjxW2QXY-Jye","I-BrLyPcT_XK","Hierarchy builder attaches base class reference edges into the call graph."],
-      ["d40Ao0h1dAK0","I-BrLyPcT_XK","Result converter inserts reference edges into the call graph."]
-     ]
-    },
-    {
-     "relation":"processes language server diagnostics",
-     "src_name":"Multi Language Semantic Extraction",
-     "dst_name":"Language Server Diagnostics Model",
-     "evidence":"",
-     "src_id":"1.1",
-     "dst_id":"1.5",
-     "is_static":true,
-     "key_edges":[
-      ["5CWDFsjfLaPU","lczQo_WqYv6E","Language server client parses diagnostic notifications from LSP messages."],
-      ["VUeYW7ZsPKXN","ETYT1qlNgX47","C++ adapter records LSP diagnostics during edge resolution."]
-     ]
-    },
-    {
-     "relation":"delegates source file inspection and symbol extraction",
-     "src_name":"Workspace Analysis Pipeline Orchestration",
-     "dst_name":"Multi Language Semantic Extraction",
-     "evidence":"",
-     "src_id":"1.2",
-     "dst_id":"1.1",
-     "is_static":true,
-     "key_edges":[
-      ["DVGQiGQCkJta","KOKKS4vMxgIp","Analyzer invokes language adapters and links declared base types."],
-      ["DVGQiGQCkJta","pWv5S_soq1ZT","Analyzer inspects source files via the source inspector."]
-     ]
-    },
-    {
      "relation":"constructs and caches call graphs",
      "src_name":"Workspace Analysis Pipeline Orchestration",
      "dst_name":"Call Graph Data Structures",
@@ -6365,6 +6313,46 @@
      "dst_id":"1.2",
      "is_static":true,
      "key_edges":[["xfKTKPI1bw3P","UMNGHIyhxI5Y","Call graph edges update caller references on node instances."]]
+    },
+    {
+     "relation":"resolves workspace configurations and SDKs",
+     "src_name":"Multi Language Semantic Extraction",
+     "dst_name":"Workspace Analysis Pipeline Orchestration",
+     "evidence":"",
+     "src_id":"1.1",
+     "dst_id":"1.2",
+     "is_static":true,
+     "key_edges":[["y9FBXgggRx2W","Jl8k5k3nmNVM","Configures language adapters using dotnet SDK tooling and project references."]]
+    },
+    {
+     "relation":"populates call graphs and reference edges",
+     "src_name":"Multi Language Semantic Extraction",
+     "dst_name":"Call Graph Data Structures",
+     "evidence":"",
+     "src_id":"1.1",
+     "dst_id":"1.4",
+     "is_static":true,
+     "key_edges":[["BjxW2QXY-Jye","I-BrLyPcT_XK","Populates call graph reference edges with base class relations."]]
+    },
+    {
+     "relation":"processes language server diagnostics",
+     "src_name":"Multi Language Semantic Extraction",
+     "dst_name":"Language Server Diagnostics Model",
+     "evidence":"",
+     "src_id":"1.1",
+     "dst_id":"1.5",
+     "is_static":true,
+     "key_edges":[["5CWDFsjfLaPU","lczQo_WqYv6E","Parses diagnostic errors received from language server protocols."]]
+    },
+    {
+     "relation":"delegates source file inspection and symbol extraction",
+     "src_name":"Workspace Analysis Pipeline Orchestration",
+     "dst_name":"Multi Language Semantic Extraction",
+     "evidence":"",
+     "src_id":"1.2",
+     "dst_id":"1.1",
+     "is_static":true,
+     "key_edges":[["DVGQiGQCkJta","KOKKS4vMxgIp","Delegates symbol extraction and hierarchy resolution to language adapters and source inspectors."]]
     }
    ]
   },
@@ -12708,8 +12696,8 @@
    "dst_id":"6.1",
    "is_static":true,
    "key_edges":[
-    ["hocIH4Ybwsa2","o7EAkvUpMGQN","Executes health checks as part of diagram analysis reports."],
-    ["hocIH4Ybwsa2","Xg4YpJyiqeyF","Loads diagnostic configuration for health reports."]
+    ["hocIH4Ybwsa2","Xg4YpJyiqeyF","Loads diagnostic configuration for health reports."],
+    ["hocIH4Ybwsa2","o7EAkvUpMGQN","Executes health checks as part of diagram analysis reports."]
    ]
   },
   {
@@ -12731,8 +12719,8 @@
    "dst_id":"2.3.3",
    "is_static":true,
    "key_edges":[
-    ["gVa26IVVuu6H","Clr0ubVCEDRL","Evaluates component hierarchy nesting using clustering IDs."],
-    ["bgZf3lyhzd0l","Clr0ubVCEDRL","Evaluates hierarchy relations using clustering identifier utilities."]
+    ["bgZf3lyhzd0l","Clr0ubVCEDRL","Evaluates hierarchy relations using clustering identifier utilities."],
+    ["gVa26IVVuu6H","Clr0ubVCEDRL","Evaluates component hierarchy nesting using clustering IDs."]
    ]
   },
   {
@@ -14724,13 +14712,13 @@
   ["KLdfgTwMaIai","9QDbKhsRyBoh",[[116,29]]],
   ["MfzzMV_2aScs","xy9mzYA7Ea9a",[[111,16]]],
   ["MfzzMV_2aScs","ATzxWl2YIpRu",[[111,16]]],
-  ["0c24-EOHw5K5","KOKKS4vMxgIp",[[75,21]]],
-  ["0c24-EOHw5K5","nqtR1ipQySZk",[[75,21]]],
-  ["tHta1CvzvQl5","KOKKS4vMxgIp",[[78,21]]],
-  ["tHta1CvzvQl5","25UElkbI1i71",[[78,21]]],
-  ["b5DWJScH2WGF","fLVldZyauvYf",[[58,19]]],
-  ["b5DWJScH2WGF","cfXaxLole6fT",[[54,19]]],
-  ["TZ000a80pi5w","cfXaxLole6fT",[[68,49]]],
+  ["0c24-EOHw5K5","KOKKS4vMxgIp",[[79,21]]],
+  ["0c24-EOHw5K5","nqtR1ipQySZk",[[79,21]]],
+  ["tHta1CvzvQl5","KOKKS4vMxgIp",[[82,21]]],
+  ["tHta1CvzvQl5","25UElkbI1i71",[[82,21]]],
+  ["b5DWJScH2WGF","fLVldZyauvYf",[[62,19]]],
+  ["b5DWJScH2WGF","cfXaxLole6fT",[[58,19]]],
+  ["TZ000a80pi5w","cfXaxLole6fT",[[72,49]]],
   ["bZgNy8GGgVAv","pWv5S_soq1ZT",[[67,34]]],
   ["bZgNy8GGgVAv","fqvFjKqh0aTn",[[66,30]]],
   ["9O2VpHuSuZQH","pWv5S_soq1ZT",[[252,56],[253,55]]],

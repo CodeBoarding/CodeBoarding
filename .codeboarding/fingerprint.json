@@ -133,7 +133,7 @@
     "static_analyzer/engine/adapters/dart_adapter.py": "cfa703dba58ead70",
     "static_analyzer/engine/adapters/cpp_adapter.py": "ad95a26be73c65c8",
     "static_analyzer/engine/adapters/php_adapter.py": "6325a17a419c92f4",
-    "static_analyzer/engine/adapters/typescript_adapter.py": "acbf74049ff29bc0",
+    "static_analyzer/engine/adapters/typescript_adapter.py": "a537a42ae9262783",
     "static_analyzer/engine/adapters/python_adapter.py": "13ce6bb52275a9c1",
     "static_analyzer/engine/adapters/csharp_adapter.py": "859289a52b4c181e",
     "static_analyzer/engine/adapters/java_adapter.py": "6eabc94e61479bc2",

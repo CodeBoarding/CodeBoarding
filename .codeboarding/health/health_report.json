@@ -1,7 +1,7 @@
 {
   "repository_name": ".codeboarding-target",
-  "timestamp": "2026-12-15T21:28:44.988937+00:00",
-  "overall_score": 0.9808383233532935,
+  "timestamp": "2026-12-16T13:14:41.544690+00:00",
+  "overall_score": 0.9802513464991023,
   "check_summaries": [
     {
       "check_name": "function_size",
@@ -43,14 +43,14 @@
       "check_type": "circular_dependencies",
       "cycles": [
         "codeboarding_cli -> codeboarding_cli.commands -> codeboarding_cli",
-        "health.checks -> health -> health.checks",
-        "agents.llm_renderers -> agents -> agents.llm_renderers",
-        "static_analyzer.engine -> static_analyzer -> static_analyzer.engine",
-        "static_analyzer.engine -> static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine",
-        "static_analyzer.engine -> static_analyzer.cfg -> static_analyzer -> static_analyzer.engine",
-        "static_analyzer.engine -> static_analyzer.cfg -> static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine",
-        "static_analyzer.cfg -> static_analyzer -> static_analyzer.cfg",
-        "static_analyzer.engine.adapters -> static_analyzer -> static_analyzer.engine.adapters",
+        "health -> health.checks -> health",
+        "agents -> agents.llm_renderers -> agents",
+        "static_analyzer -> static_analyzer.cfg -> static_analyzer",
+        "static_analyzer -> static_analyzer.engine -> static_analyzer",
+        "static_analyzer -> static_analyzer.engine -> static_analyzer.cfg -> static_analyzer",
+        "static_analyzer -> static_analyzer.engine.adapters -> static_analyzer",
+        "static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer",
+        "static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer.cfg -> static_analyzer",
         "infra -> infra.tool_registry -> infra"
       ],
       "packages_checked": 25,
@@ -61,8 +61,8 @@
       "description": "Detects unused imports, variables, functions, and dead code via LSP diagnostics",
       "languages": [],
       "check_type": "standard",
-      "total_entities_checked": 30,
-      "findings_count": 30,
+      "total_entities_checked": 31,
+      "findings_count": 31,
       "warning_count": 3,
       "score": 0.0,
       "finding_groups": [
@@ -238,6 +238,13 @@
               "line_start": 338,
               "line_end": 338,
               "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"ignore_manager\" is not accessed",
+              "file_path": "static_analyzer/engine/adapters/typescript_adapter.py",
+              "line_start": 42,
+              "line_end": 42,
+              "metric_value": 0.0
             }
           ]
         },
@@ -363,6 +370,12 @@
     },
     {
       "file_path": "infra/install.py",
+      "total_findings": 1,
+      "warning_findings": 0,
+      "composite_risk_score": 10.0
+    },
+    {
+      "file_path": "static_analyzer/engine/adapters/typescript_adapter.py",
       "total_findings": 1,
       "warning_findings": 0,
       "composite_risk_score": 10.0
