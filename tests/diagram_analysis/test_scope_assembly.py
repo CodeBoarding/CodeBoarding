@@ -423,8 +423,7 @@ class TestScopeAssembler(unittest.TestCase):
     def test_semantic_key_edges_resolve_to_members_or_are_dropped(self) -> None:
         """A colon-spelled endpoint takes the member's name; one naming no member drops its edge.
 
-        Why: analysis.json cites edge endpoints by member id, so an endpoint that only matched a
-        file failed the save (the 0.16.0 review crash on ``ScopeAnalysisAgent:analyze``).
+        Why: analysis.json cites edge endpoints by member id.
         """
         scope = _scope()
         graph = scope.graphs_by_language["python"]
