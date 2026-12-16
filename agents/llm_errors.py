@@ -29,8 +29,7 @@ EXIT_QUOTA_EXHAUSTED = 3
 CODEBOARDING_QUOTA_CODE = "free_credits_exhausted"
 # Our own OpenRouter key or account was refused: rejected credentials, no credits, or a spending limit.
 HOSTED_MODEL_UNAVAILABLE_CODE = "hosted_model_unavailable"
-# Response contract: licensing-aws gha_proxy and license_proxy (gha_proxy/caller.py QUOTA_MESSAGE,
-# common/llm_proxy.py error()'s type and code).
+# The error `type`s CodeBoarding's hosted LLM proxies answer with; their quota refusal carries PROXY_QUOTA_MESSAGE.
 PROXY_ERROR_TYPES = {"gha_proxy", "license_proxy"}
 PROXY_QUOTA_MESSAGE = "Resource exhausted: token limit reached"
 
@@ -81,7 +80,8 @@ _CONTEXT_OVERFLOW_PATTERNS = (
 # escape can spell that key, so the text stops at the first escape too. Same rule as the hosted proxies.
 _REFUSED_INPUT_START = re.compile(r"flagged|\\u[0-9a-fA-F]{4}", re.IGNORECASE)
 
-# Response headers that say which hop answered: a CodeBoarding proxy, the AWS Lambda URL, OpenRouter or a proxy between.
+# Response headers that say which hop answered: a CodeBoarding proxy, the gateway in front of it, the model router or
+# a proxy between.
 _DIAGNOSTIC_HEADERS = (
     "x-codeboarding-request-id",
     "x-amzn-requestid",

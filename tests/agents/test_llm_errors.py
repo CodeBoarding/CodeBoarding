@@ -496,7 +496,7 @@ class TestHttpFailureFacts:
 
     def test_an_empty_400_says_which_hop_answered(self):
         headers = {
-            "x-codeboarding-request-id": "lambda-1",
+            "x-codeboarding-request-id": "proxy-req-1",
             "x-amzn-requestid": "req-1",
             "x-amzn-errortype": "InvalidRequestException",
             "x-other": "dropped",
@@ -507,7 +507,7 @@ class TestHttpFailureFacts:
 
         assert error.request.url.query == b"key=query-secret"
         assert properties["error_status_code"] == 400
-        assert properties["error_header_x_codeboarding_request_id"] == "lambda-1"
+        assert properties["error_header_x_codeboarding_request_id"] == "proxy-req-1"
         assert properties["error_header_x_amzn_requestid"] == "req-1"
         assert properties["error_header_x_amzn_errortype"] == "InvalidRequestException"
         assert not any("x_other" in key for key in properties)
@@ -520,17 +520,17 @@ class TestHttpFailureFacts:
             assert secret not in json.dumps(properties)
 
     def test_the_answer_is_found_behind_the_error_raised_from_it(self):
-        error = _openai_error(httpx.Response(400, headers={"x-codeboarding-request-id": "lambda-1"}))
+        error = _openai_error(httpx.Response(400, headers={"x-codeboarding-request-id": "proxy-req-1"}))
         try:
             raise RuntimeError("agent run failed") from error
         except RuntimeError as wrapper:
             properties = llm_failure_properties(wrapper)
 
         assert properties["error_status_code"] == 400
-        assert properties["error_header_x_codeboarding_request_id"] == "lambda-1"
+        assert properties["error_header_x_codeboarding_request_id"] == "proxy-req-1"
 
     def test_an_answer_handled_earlier_is_not_reported_with_a_later_error(self):
-        throttled = _openai_error(httpx.Response(429, headers={"x-codeboarding-request-id": "lambda-1"}))
+        throttled = _openai_error(httpx.Response(429, headers={"x-codeboarding-request-id": "proxy-req-1"}))
         try:
             try:
                 raise throttled
@@ -583,7 +583,7 @@ class TestRefusedInputStaysPrivate:
 
     @pytest.mark.parametrize("metadata", _REFUSALS)
     def test_the_refused_input_is_never_reported(self, metadata: dict):
-        error = _refused(metadata, headers={"x-codeboarding-request-id": "lambda-1"})
+        error = _refused(metadata, headers={"x-codeboarding-request-id": "proxy-req-1"})
 
         properties = llm_failure_properties(error)
         auth = detect_auth_error(error, provider="openrouter", key_tail="hosted")
@@ -594,7 +594,7 @@ class TestRefusedInputStaysPrivate:
             assert _PROMPT not in json.dumps(reported)
             assert reported["error_message"].endswith("[redacted]")
             assert "Moderation refused the request" in reported["error_message"]
-            assert reported["error_header_x_codeboarding_request_id"] == "lambda-1"
+            assert reported["error_header_x_codeboarding_request_id"] == "proxy-req-1"
         assert _PROMPT not in str(auth)
         assert "Moderation refused the request" in str(auth)
 
@@ -666,7 +666,7 @@ def test_a_refused_call_on_actions_reaches_posthog_joinable_and_redacted(posthog
         "GITHUB_REPOSITORY_OWNER_ID": "42",
     }.items():
         monkeypatch.setenv(name, value)
-    error = _refused(_FLAGGED, headers={"x-codeboarding-request-id": "lambda-1"})
+    error = _refused(_FLAGGED, headers={"x-codeboarding-request-id": "proxy-req-1"})
     with patch("agents.llm_errors.current_provider_key_context", return_value=("openrouter", "hosted")):
         try:
             try:
@@ -684,7 +684,7 @@ def test_a_refused_call_on_actions_reaches_posthog_joinable_and_redacted(posthog
         "2",
         "42",
     )
-    assert properties["error_header_x_codeboarding_request_id"] == "lambda-1"
+    assert properties["error_header_x_codeboarding_request_id"] == "proxy-req-1"
     assert properties["$exception_list"][0]["type"] == "LLMAuthError"
     assert _PROMPT not in json.dumps(posthog_payloads)
 

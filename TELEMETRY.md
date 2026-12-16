@@ -34,8 +34,8 @@ When telemetry is disabled, the client is never initialized and every event call
 becomes a no-op — nothing leaves your machine.
 
 CodeBoarding's hosted LLM proxies (the default model in the GitHub Action and
-the VS Code extension) record each request they fail, server-side, as
-`llm_proxy_failed`, tied to the run and the account; these switches do not
+the VS Code extension) record each request they fail, server-side, tied to the run and the account;
+these switches do not
 apply to them, because they are records of our own service rather than of your
 machine.
 
