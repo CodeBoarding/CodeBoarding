@@ -1,6 +1,6 @@
 {
  "metadata":{
-  "generated_at":"2026-12-16T21:34:14.340679+00:00",
+  "generated_at":"2026-12-16T21:37:10.870899+00:00",
   "source_tree_hash":"4f648731c60c04633c69c25d37afa96fc4fd1e7d3ccdf7240db697870a584e46",
   "repo_name":".codeboarding-target",
   "depth_level":4,
@@ -10210,8 +10210,8 @@
    "dst_id":"1.5",
    "is_static":true,
    "key_edges":[
-    ["5CWDFsjfLaPU","lczQo_WqYv6E","Instantiates diagnostic notifications received from language server processes"],
-    ["5CWDFsjfLaPU","ETYT1qlNgX47","Receives and parses LSP diagnostic messages during language analysis."]
+    ["5CWDFsjfLaPU","ETYT1qlNgX47","Receives and parses LSP diagnostic messages during language analysis."],
+    ["5CWDFsjfLaPU","lczQo_WqYv6E","Instantiates diagnostic notifications received from language server processes"]
    ]
   },
   {
@@ -10786,8 +10786,8 @@
    "is_static":true,
    "key_edges":[
     ["39v3B-QydEru","2wOIQhkHRlEQ","Instantiates project scanner to detect files and workspaces"],
-    ["ASWgktxvFvyv","zYEYx9npyZY2","Inspects supported programming languages to select adapter tools"],
     ["39v3B-QydEru","QVbXBijnKYwf","Initializes project scanning to catalog files and match languages to adapters."],
+    ["ASWgktxvFvyv","zYEYx9npyZY2","Inspects supported programming languages to select adapter tools"],
     ["ASWgktxvFvyv","cAEsBfWNoxRr","Checks supported language enum values for language adapter lookup."]
    ]
   },
@@ -11235,8 +11235,8 @@
    "dst_id":"1.4.2",
    "is_static":true,
    "key_edges":[
-    ["mOSd9kP-4qHr","OvOKTsgxqL7x","Clustering naming logic extracts source and destination facts from edges."],
-    ["mOSd9kP-4qHr","q9byDBb-DLGX","Extracts caller and callee endpoints from call graph edges to calculate inter-file link weights."]
+    ["mOSd9kP-4qHr","q9byDBb-DLGX","Extracts caller and callee endpoints from call graph edges to calculate inter-file link weights."],
+    ["mOSd9kP-4qHr","OvOKTsgxqL7x","Clustering naming logic extracts source and destination facts from edges."]
    ]
   },
   {
@@ -11268,9 +11268,9 @@
    "dst_id":"1.2.1.1",
    "is_static":true,
    "key_edges":[
+    ["AaAIvtiL_FD2","nqgWqBT1hKUr","Retrieves static analysis results and available call graphs for clustering."],
     ["AaAIvtiL_FD2","djBpnqn8a477","Extracts available control flow graphs and results for hierarchy construction"],
-    ["j5bfx1s73P7K","nqgWqBT1hKUr","Clustering service reads incremental analysis results."],
-    ["AaAIvtiL_FD2","nqgWqBT1hKUr","Retrieves static analysis results and available call graphs for clustering."]
+    ["j5bfx1s73P7K","nqgWqBT1hKUr","Clustering service reads incremental analysis results."]
    ]
   },
   {
@@ -11362,8 +11362,8 @@
    "dst_id":"1.2.2.2",
    "is_static":true,
    "key_edges":[
-    ["xfKTKPI1bw3P","UMNGHIyhxI5Y","Updates target node callee relationships when edges are inserted"],
-    ["xfKTKPI1bw3P","tqNdD4JAcgZ0","Associates target node references when adding call graph edges."]
+    ["xfKTKPI1bw3P","tqNdD4JAcgZ0","Associates target node references when adding call graph edges."],
+    ["xfKTKPI1bw3P","UMNGHIyhxI5Y","Updates target node callee relationships when edges are inserted"]
    ]
   },
   {
@@ -11429,10 +11429,10 @@
    "dst_id":"2.1.1.1",
    "is_static":true,
    "key_edges":[
-    ["9VPwp4w5facQ","FEXrj1Vo1Kdb","Resolves platform server directory for tool installs"],
-    ["2qwJ9JLICkR6","38ACKYJEtSrA","install_embedded_node queries the target node binary path"],
     ["2nos0snYDx1G","0VwHWDEZgzUj","Resolves executable suffix for archive launcher paths"],
-    ["dCwWF0N3AUs2","38ACKYJEtSrA","Checks embedded node runtime paths for health checks"]
+    ["9VPwp4w5facQ","FEXrj1Vo1Kdb","Resolves platform server directory for tool installs"],
+    ["dCwWF0N3AUs2","38ACKYJEtSrA","Checks embedded node runtime paths for health checks"],
+    ["2qwJ9JLICkR6","38ACKYJEtSrA","install_embedded_node queries the target node binary path"]
    ]
   },
   {
@@ -12924,8 +12924,8 @@
    "dst_id":"3.1.2.1",
    "is_static":true,
    "key_edges":[
-    ["JnpENMr2cpvi","HWVp1g3akHoQ","Deserializes component models from agent responses."],
-    ["eeviG1lw-aDP","WILelkhnrarw","Parses agent analysis insights and component summaries."]
+    ["eeviG1lw-aDP","WILelkhnrarw","Parses agent analysis insights and component summaries."],
+    ["JnpENMr2cpvi","HWVp1g3akHoQ","Deserializes component models from agent responses."]
    ]
   },
   {
