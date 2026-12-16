@@ -1,7 +1,7 @@
 {
  "metadata":{
-  "generated_at":"2026-12-16T13:15:58.740052+00:00",
-  "source_tree_hash":"980cd0c2833e5155c66013a86c97209363b74669028d645a36d1fcb008285022",
+  "generated_at":"2026-12-16T21:34:14.340679+00:00",
+  "source_tree_hash":"4f648731c60c04633c69c25d37afa96fc4fd1e7d3ccdf7240db697870a584e46",
   "repo_name":".codeboarding-target",
   "depth_level":4,
   "depth_cap":4,
@@ -2295,20 +2295,20 @@
    }
   },
   "infra/monitoring/telemetry/service.py":{
-   "content_hash":"9945f6cf8e45f0cc",
-   "module_hash":"0cd487d1f8723f03",
+   "content_hash":"c7c7ca1730244ac8",
+   "module_hash":"1566169978c90c39",
    "methods":{
     "infra.monitoring.telemetry.service._telemetry_disabled":[27,30,"FUNCTION","c991bd3199988727","mkCC5sXDp4fj"],
     "infra.monitoring.telemetry.service._org":[33,40,"FUNCTION","6e2f648eb4dffa6a","iSNtZdL_6MIW"],
-    "infra.monitoring.telemetry.service._origin":[51,61,"FUNCTION","1f46a1059c4ed4a5","xH8T515AQQBs"],
-    "infra.monitoring.telemetry.service._with_origin":[64,66,"FUNCTION","4f61247c3d8c5e19","GiL08wVYgIFB"],
-    "infra.monitoring.telemetry.service.ProductTelemetry":[69,138,"CLASS","4c8bdeabc41496b3","dC9e6kiKANkh"],
-    "infra.monitoring.telemetry.service.ProductTelemetry.__new__":[74,78,"METHOD","f1471dc7af4a7c80","QDVT-41x8gNb"],
-    "infra.monitoring.telemetry.service.ProductTelemetry._init":[80,97,"METHOD","56ec15bc076b1d8e","8FBPFfFO1QEg"],
-    "infra.monitoring.telemetry.service.ProductTelemetry.user_id":[100,106,"METHOD","d3a86ef6521f4a5b","wVcQf3CvB7ei"],
-    "infra.monitoring.telemetry.service.ProductTelemetry.capture":[108,118,"METHOD","f4fb5b58977b8294","7pVQyapYijTi"],
-    "infra.monitoring.telemetry.service.ProductTelemetry.capture_exception":[120,131,"METHOD","14a984f969847b3f","gqgv1AYat74n"],
-    "infra.monitoring.telemetry.service.ProductTelemetry.flush":[133,138,"METHOD","ed92f7dcb0a416aa","OnGq2EzugBew"]
+    "infra.monitoring.telemetry.service._origin":[59,71,"FUNCTION","1ee8c1062f5bb7af","xH8T515AQQBs"],
+    "infra.monitoring.telemetry.service._with_origin":[74,76,"FUNCTION","4f61247c3d8c5e19","GiL08wVYgIFB"],
+    "infra.monitoring.telemetry.service.ProductTelemetry":[79,150,"CLASS","0c81e54583ff14e2","dC9e6kiKANkh"],
+    "infra.monitoring.telemetry.service.ProductTelemetry.__new__":[84,88,"METHOD","f1471dc7af4a7c80","QDVT-41x8gNb"],
+    "infra.monitoring.telemetry.service.ProductTelemetry._init":[90,107,"METHOD","56ec15bc076b1d8e","8FBPFfFO1QEg"],
+    "infra.monitoring.telemetry.service.ProductTelemetry.user_id":[110,118,"METHOD","2d40e975683dcf2f","wVcQf3CvB7ei"],
+    "infra.monitoring.telemetry.service.ProductTelemetry.capture":[120,130,"METHOD","f4fb5b58977b8294","7pVQyapYijTi"],
+    "infra.monitoring.telemetry.service.ProductTelemetry.capture_exception":[132,143,"METHOD","14a984f969847b3f","gqgv1AYat74n"],
+    "infra.monitoring.telemetry.service.ProductTelemetry.flush":[145,150,"METHOD","ed92f7dcb0a416aa","OnGq2EzugBew"]
    }
   },
   "infra/monitoring/writers.py":{
@@ -2703,25 +2703,28 @@
    }
   },
   "agents/llm_errors.py":{
-   "content_hash":"36e799cdc0d97854",
-   "module_hash":"10f7ff78c6594735",
+   "content_hash":"03d7f252f5fe6211",
+   "module_hash":"59301cb894d565e5",
    "methods":{
-    "agents.llm_errors.ScopeContextTooLargeError":[76,92,"CLASS","2941bc88a073a143","FhYpycAyyY3H"],
-    "agents.llm_errors.ScopeContextTooLargeError.__init__":[84,92,"METHOD","3b21dce3d92ecd08","KZmX2DmlsMXp"],
-    "agents.llm_errors.LLMAuthError":[95,110,"CLASS","25555f3d67fa2953","iJG2QU-IayiS"],
-    "agents.llm_errors.LLMAuthError.__init__":[106,110,"METHOD","dca0b966c96e6741","eHWAn5jPHDEk"],
-    "agents.llm_errors.LLMQuotaError":[113,135,"CLASS","fff93288de2b5fa1","JXa9HB-Q3xl5"],
-    "agents.llm_errors.LLMQuotaError.__init__":[116,135,"METHOD","353b8faa8490bee8","HXTrP1WmYysB"],
-    "agents.llm_errors.raise_if_codeboarding_quota_spent":[138,163,"FUNCTION","d5e4637c0013f6e8","uchd3GfdEaU6"],
-    "agents.llm_errors.llm_failure_properties":[166,179,"FUNCTION","663afb6243fb2690","8gBNT94RjvyO"],
-    "agents.llm_errors.is_quota_exhausted":[182,185,"FUNCTION","cd63b19e4d58de68","tGd6aPIFH2VR"],
-    "agents.llm_errors._is_codeboarding_quota":[188,196,"FUNCTION","4efecaafa4eefc79","o4h85fmJJ2v0"],
-    "agents.llm_errors._status_code":[199,212,"FUNCTION","2922a97ee1bec14b","Rzwl60rnXg-h"],
-    "agents.llm_errors._is_auth_failure":[215,223,"FUNCTION","d502968d0dfa9ad1","fjNFfBbN58Y3"],
-    "agents.llm_errors.detect_auth_error":[226,265,"FUNCTION","7c1cbf339a60f236","NRpChWtIiQIl"],
-    "agents.llm_errors.is_transient_llm_error":[268,278,"FUNCTION","fd947057dbd1af65","4KF6HClt4Xjl"],
-    "agents.llm_errors.retry_after_seconds":[281,300,"FUNCTION","37dd40b048a31f16","YyJLrnvmsT-W"],
-    "agents.llm_errors.raise_if_auth_error":[303,309,"FUNCTION","3656c27c805a9594","HEXmGk7eN01E"]
+    "agents.llm_errors.ScopeContextTooLargeError":[96,112,"CLASS","2941bc88a073a143","FhYpycAyyY3H"],
+    "agents.llm_errors.ScopeContextTooLargeError.__init__":[104,112,"METHOD","3b21dce3d92ecd08","KZmX2DmlsMXp"],
+    "agents.llm_errors.LLMAuthError":[115,130,"CLASS","25555f3d67fa2953","iJG2QU-IayiS"],
+    "agents.llm_errors.LLMAuthError.__init__":[126,130,"METHOD","dca0b966c96e6741","eHWAn5jPHDEk"],
+    "agents.llm_errors.LLMQuotaError":[133,156,"CLASS","19df7e7b865d9e43","JXa9HB-Q3xl5"],
+    "agents.llm_errors.LLMQuotaError.__init__":[136,156,"METHOD","ecea4eca86a3f469","HXTrP1WmYysB"],
+    "agents.llm_errors.raise_if_codeboarding_quota_spent":[159,184,"FUNCTION","19fa6aadc08fa2ad","uchd3GfdEaU6"],
+    "agents.llm_errors.llm_failure_properties":[187,200,"FUNCTION","dabfb14a61df193d","8gBNT94RjvyO"],
+    "agents.llm_errors.redact":[203,206,"FUNCTION","8f05b9d02d68f84e","qYr1Gkx1QFhp"],
+    "agents.llm_errors.is_quota_exhausted":[209,217,"FUNCTION","9fea8b8f24b413eb","tGd6aPIFH2VR"],
+    "agents.llm_errors._codeboarding_error_code":[220,228,"FUNCTION","a97d249aa05980e2","svOxTeGbnnOd"],
+    "agents.llm_errors._status_code":[231,244,"FUNCTION","2922a97ee1bec14b","Rzwl60rnXg-h"],
+    "agents.llm_errors._is_auth_failure":[247,255,"FUNCTION","d502968d0dfa9ad1","fjNFfBbN58Y3"],
+    "agents.llm_errors.detect_auth_error":[258,297,"FUNCTION","693d91bae092d8a4","NRpChWtIiQIl"],
+    "agents.llm_errors.is_transient_llm_error":[300,310,"FUNCTION","ca1a491e0c9edc79","4KF6HClt4Xjl"],
+    "agents.llm_errors.retry_after_seconds":[313,332,"FUNCTION","37dd40b048a31f16","YyJLrnvmsT-W"],
+    "agents.llm_errors.raise_if_auth_error":[335,344,"FUNCTION","80f98a5feb5ab975","HEXmGk7eN01E"],
+    "agents.llm_errors._http_facts":[347,386,"FUNCTION","3f98af7c01cfa611","HCT0aVCsHaeO"],
+    "agents.llm_errors._attribute":[389,394,"FUNCTION","f82e8dc2ee50071e","SqzL5Wyt8mRd"]
    }
   },
   "agents/llm_renderers/call_graph.py":{
@@ -2827,15 +2830,15 @@
    }
   },
   "agents/retry.py":{
-   "content_hash":"3d0fb96f71b3f0d0",
-   "module_hash":"f261106212b5cd76",
+   "content_hash":"fcb4215ef378528a",
+   "module_hash":"bec971de99996342",
    "methods":{
     "agents.retry.RetryAction":[20,23,"CLASS","1edf86bfac199e9f","RG3ExT8USxNK"],
     "agents.retry.RetryDecision":[27,34,"CLASS","3966f830067ce689","zpRPp-A4GMTY"],
     "agents.retry.default_backoff":[37,40,"FUNCTION","3bbc6883fcea6c03","4txznxbwdC9l"],
     "agents.retry.classify_llm_error":[51,63,"FUNCTION","be0b46f92facd3bb","4goHu9QzOzJC"],
     "agents.retry._default_classify":[66,67,"FUNCTION","65245c5905aa18d0","5v8v29H6Ex_b"],
-    "agents.retry.with_retries":[70,120,"FUNCTION","17c62406873843b3","HWFkpJl9-VUg"]
+    "agents.retry.with_retries":[70,120,"FUNCTION","c8d861a74f14dac2","HWFkpJl9-VUg"]
    }
   },
   "agents/scope_analysis_agent.py":{
@@ -6770,8 +6773,8 @@
       {
        "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry",
        "reference_file":"infra/monitoring/telemetry/service.py",
-       "reference_start_line":69,
-       "reference_end_line":138
+       "reference_start_line":79,
+       "reference_end_line":150
       },
       {
        "qualified_name":"infra.monitoring.telemetry.events.track_analysis",
@@ -7008,6 +7011,12 @@
        "description":"Collects product analytics, error exceptions, and operational telemetry for export to PostHog.",
        "key_entities":[
         {
+         "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry",
+         "reference_file":"infra/monitoring/telemetry/service.py",
+         "reference_start_line":79,
+         "reference_end_line":150
+        },
+        {
          "qualified_name":"infra.monitoring.telemetry.events.track_analysis",
          "reference_file":"infra/monitoring/telemetry/events.py",
          "reference_start_line":196,
@@ -7030,12 +7039,6 @@
          "reference_file":"infra/monitoring/telemetry/events.py",
          "reference_start_line":264,
          "reference_end_line":279
-        },
-        {
-         "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry",
-         "reference_file":"infra/monitoring/telemetry/service.py",
-         "reference_start_line":69,
-         "reference_end_line":138
         }
        ],
        "source_cluster_ids":["2.2.5","2.2.6","2.2.7","2.2.8"],
@@ -7049,8 +7052,8 @@
           {
            "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry",
            "reference_file":"infra/monitoring/telemetry/service.py",
-           "reference_start_line":69,
-           "reference_end_line":138
+           "reference_start_line":79,
+           "reference_end_line":150
           }
          ],
          "source_cluster_ids":["2.2.2.3"],
@@ -7172,7 +7175,7 @@
          "src_id":"2.2.2.1",
          "dst_id":"2.2.2.3",
          "is_static":true,
-         "key_edges":[["wVcQf3CvB7ei","dEX8YM1HKWD_","Uses machine identifier fallback when no explicit telemetry user ID is configured in the environment."]]
+         "key_edges":[["wVcQf3CvB7ei","dEX8YM1HKWD_","Generates anonymous machine identifier when no explicit user or runner ID is present."]]
         },
         {
          "relation":"dispatches telemetry events to",
@@ -7182,7 +7185,10 @@
          "src_id":"2.2.2.2",
          "dst_id":"2.2.2.1",
          "is_static":true,
-         "key_edges":[["-9URpjBH7I4G","gqgv1AYat74n","Captures unhandled analysis errors and forwards them to PostHog error tracking."]]
+         "key_edges":[
+          ["-9URpjBH7I4G","gqgv1AYat74n","Captures and flushes unhandled exceptions to PostHog error tracking."],
+          ["c_9smYe1H1hd","7pVQyapYijTi","Emits structured analysis outcomes and telemetry payload."]
+         ]
         }
        ]
       }
@@ -7196,7 +7202,10 @@
        "src_id":"2.2.2",
        "dst_id":"2.2.1",
        "is_static":true,
-       "key_edges":[["UvrKn6Xzt_YR","3YyE8_ccR4uc","Captures token consumption statistics from the active monitoring callback"]]
+       "key_edges":[
+        ["UvrKn6Xzt_YR","VMLt2Xi8snYN","Extracts token metrics and run statistics from the callback to populate telemetry event payloads."],
+        ["UvrKn6Xzt_YR","9paqfCdKU6P4","Retrieves accumulated run statistics dictionary for usage reporting."]
+       ]
       }
      ]
     },
@@ -7692,16 +7701,6 @@
      ]
     },
     {
-     "relation":"resolves project root path",
-     "src_name":"Telemetry and Monitoring",
-     "dst_name":"System Setup and Configuration",
-     "evidence":"",
-     "src_id":"2.2",
-     "dst_id":"2.3",
-     "is_static":true,
-     "key_edges":[["x4SRPe3Fxc8J","ZPIJ_lhlv1aI","Retrieves project root directory to determine monitoring storage paths."]]
-    },
-    {
      "relation":"provisions registered language tools",
      "src_name":"System Setup and Configuration",
      "dst_name":"Tool Registry and Provisioning",
@@ -7713,6 +7712,16 @@
       ["55aqTUVeX8q5","2nos0snYDx1G","Locates archive launchers for registered language tool verification."],
       ["OV2sFmifaYRl","FEXrj1Vo1Kdb","Obtains language server directory for npm bootstrapping."]
      ]
+    },
+    {
+     "relation":"resolves project root path",
+     "src_name":"Telemetry and Monitoring",
+     "dst_name":"System Setup and Configuration",
+     "evidence":"",
+     "src_id":"2.2",
+     "dst_id":"2.3",
+     "is_static":true,
+     "key_edges":[["x4SRPe3Fxc8J","ZPIJ_lhlv1aI","Uses project root utility to establish base monitoring and telemetry directory path."]]
     }
    ]
   },
@@ -7750,6 +7759,13 @@
        "reference_start_line":185,
        "reference_end_line":303
       },
+      {"qualified_name":"agents.retry.with_retries","reference_file":"agents/retry.py","reference_start_line":70,"reference_end_line":120},
+      {
+       "qualified_name":"agents.llm_errors.ScopeContextTooLargeError",
+       "reference_file":"agents/llm_errors.py",
+       "reference_start_line":96,
+       "reference_end_line":112
+      },
       {
        "qualified_name":"agents.planner_agent.should_expand_component",
        "reference_file":"agents/planner_agent.py",
@@ -7761,14 +7777,13 @@
        "reference_file":"agents/llm_config.py",
        "reference_start_line":478,
        "reference_end_line":484
-      },
-      {"qualified_name":"agents.llm_errors.ScopeContextTooLargeError","reference_file":"agents/llm_errors.py","reference_start_line":76,"reference_end_line":92}
+      }
      ],
      "source_cluster_ids":["3.0","3.1","3.2","3.3","3.4","3.5","3.6","3.7","3.8","3.11","3.12","3.15","3.16","3.17"],
      "can_expand":true,
      "components":[
       {
-       "name":"Scope Semantic Analysis Agent",
+       "name":"Scope Semantic Analysis Runtime",
        "component_id":"3.1.1",
        "description":"Orchestrates scope-restricted LLM prompting, input token budgeting, error retries, and natural-naming validation.",
        "key_entities":[
@@ -7796,7 +7811,7 @@
        "can_expand":true,
        "components":[
         {
-         "name":"Model Configuration and Error Handling",
+         "name":"Model Configuration and Diagnostics",
          "component_id":"3.1.1.1",
          "description":"Manages LLM provider configurations, context window limits, and error diagnostics for authentication, quotas, and transient failures.",
          "key_entities":[
@@ -7811,10 +7826,16 @@
           {
            "qualified_name":"agents.llm_errors.is_transient_llm_error",
            "reference_file":"agents/llm_errors.py",
-           "reference_start_line":268,
-           "reference_end_line":278
+           "reference_start_line":300,
+           "reference_end_line":310
           },
-          {"qualified_name":"agents.llm_errors.raise_if_auth_error","reference_file":"agents/llm_errors.py","reference_start_line":303,"reference_end_line":309}
+          {
+           "qualified_name":"agents.llm_errors.raise_if_auth_error",
+           "reference_file":"agents/llm_errors.py",
+           "reference_start_line":335,
+           "reference_end_line":344
+          },
+          {"qualified_name":"agents.llm_errors.retry_after_seconds","reference_file":"agents/llm_errors.py","reference_start_line":313,"reference_end_line":332}
          ],
          "source_cluster_ids":["3.1.1.0","3.1.1.1","3.1.1.2"],
          "can_expand":true,
@@ -7848,14 +7869,17 @@
           "HXTrP1WmYysB",
           "uchd3GfdEaU6",
           "8gBNT94RjvyO",
+          "qYr1Gkx1QFhp",
           "tGd6aPIFH2VR",
-          "o4h85fmJJ2v0",
+          "svOxTeGbnnOd",
           "Rzwl60rnXg-h",
           "fjNFfBbN58Y3",
           "NRpChWtIiQIl",
           "4KF6HClt4Xjl",
           "YyJLrnvmsT-W",
           "HEXmGk7eN01E",
+          "HCT0aVCsHaeO",
+          "SqzL5Wyt8mRd",
           "EoVgePsVi2Y-",
           "hyS2uvb1aId1",
           "GWckXjMFGzG3",
@@ -7892,14 +7916,9 @@
            "reference_start_line":111,
            "reference_end_line":164
           },
-          {
-           "qualified_name":"agents.scope_analysis_agent.TransientErrorRetry",
-           "reference_file":"agents/scope_analysis_agent.py",
-           "reference_start_line":167,
-           "reference_end_line":182
-          },
           {"qualified_name":"agents.retry.classify_llm_error","reference_file":"agents/retry.py","reference_start_line":51,"reference_end_line":63},
-          {"qualified_name":"agents.retry.with_retries","reference_file":"agents/retry.py","reference_start_line":70,"reference_end_line":120}
+          {"qualified_name":"agents.retry.with_retries","reference_file":"agents/retry.py","reference_start_line":70,"reference_end_line":120},
+          {"qualified_name":"agents.retry.RetryDecision","reference_file":"agents/retry.py","reference_start_line":27,"reference_end_line":34}
          ],
          "source_cluster_ids":["3.1.1.3","3.1.1.4"],
          "can_expand":false,
@@ -7936,18 +7955,18 @@
        ],
        "components_relations":[
         {
-         "relation":"queries configuration and classifies errors with",
+         "relation":"classifies errors and queries configuration from",
          "src_name":"Scope Analysis Execution Runtime",
-         "dst_name":"Model Configuration and Error Handling",
+         "dst_name":"Model Configuration and Diagnostics",
          "evidence":"",
          "src_id":"3.1.1.2",
          "dst_id":"3.1.1.1",
          "is_static":true,
          "key_edges":[
-          ["4goHu9QzOzJC","4KF6HClt4Xjl","Checks whether an exception represents a transient failure eligible for retries."],
-          ["HyMFkIU_AETc","X7m29RTcUbGH","Loads prompt profile configurations when initializing scope analysis prompts."],
-          ["Pd8rX8A4XvrH","RMWEdxim2Zc_","Retrieves context window limits to calculate input token budgets for scope analysis runs."],
-          ["lY-slTBngf3Q","HEXmGk7eN01E","Intercepts model invocation exceptions to diagnose authentication failures."]
+          ["Pd8rX8A4XvrH","RMWEdxim2Zc_","Retrieves the context window token limit for prompt budgeting."],
+          ["4goHu9QzOzJC","4KF6HClt4Xjl","Checks whether an LLM exception is transient to decide whether to retry."],
+          ["4goHu9QzOzJC","YyJLrnvmsT-W","Extracts retry-after delay requested by the LLM provider."],
+          ["HWFkpJl9-VUg","qYr1Gkx1QFhp","Redacts sensitive or refused input text before logging retry failures."]
          ]
         }
        ]
@@ -8302,14 +8321,18 @@
        "key_edges":[["zBnVRy8PUCKB","WILelkhnrarw","Planner inspects component cluster IDs and file methods to evaluate expansion"]]
       },
       {
-       "relation":"structures scope analysis results with",
-       "src_name":"Scope Semantic Analysis Agent",
+       "relation":"consumes schema models from",
+       "src_name":"Scope Semantic Analysis Runtime",
        "dst_name":"Analysis Response Schema Models",
-       "evidence":"ScopeAnalysisAgent.analyze renders prompt context and parses responses into schema models",
+       "evidence":"ScopeAnalysisAgent accepts AnalysisInsights context while ScopeComponentSemantics and ScopeRelationSemantics bind SourceCodeReference and RelationEdge data structures.",
        "src_id":"3.1.1",
        "dst_id":"3.1.2",
        "is_static":false,
-       "key_edges":[["orQZCQM7oqUg","WILelkhnrarw","passes and validates analysis insights within scope context"]]
+       "key_edges":[
+        ["Pd8rX8A4XvrH","WILelkhnrarw","analyze receives AnalysisInsights to render scope analysis context"],
+        ["RTZT4ILLecYP","mWkdvaGxKcx2","ScopeComponentSemantics uses SourceCodeReference to represent extracted key entities"],
+        ["avlfReRM5hj6","BGb8beEPSuDS","ScopeRelationSemantics uses RelationEdge to represent semantic connections"]
+       ]
       }
      ]
     },
@@ -8428,11 +8451,7 @@
      "src_id":"3.1",
      "dst_id":"3.2",
      "is_static":true,
-     "key_edges":[
-      ["Pd8rX8A4XvrH","Vs69CmVHA2PV","Formats cluster scope results into serialized prompt context"],
-      ["Pd8rX8A4XvrH","PY3hQsHfG4W8","Extracts analyzed file paths for scope inspection tools"],
-      ["Pd8rX8A4XvrH","vkBhbbLLEE5b","Extracts method names for scope inspection tools"]
-     ]
+     "key_edges":[["Pd8rX8A4XvrH","Vs69CmVHA2PV","Formats deterministic cluster scopes into context payloads for prompt construction."]]
     },
     {
      "relation":"provisions repository tools via",
@@ -8442,11 +8461,7 @@
      "src_id":"3.1",
      "dst_id":"3.3",
      "is_static":true,
-     "key_edges":[
-      ["Pd8rX8A4XvrH","lLE_efOD_EVp","Initializes repository context and inspection tools for scope exploration"],
-      ["Pd8rX8A4XvrH","hikjUwnpk7bh","Configures method call inspection tool for LLM agent"],
-      ["Pd8rX8A4XvrH","RBJwp54slUso","Configures file reading tool for LLM agent"]
-     ]
+     "key_edges":[["Pd8rX8A4XvrH","lLE_efOD_EVp","Initializes exploration tools and repo context for LLM agent execution."]]
     },
     {
      "relation":"retrieves prompt templates from",
@@ -8456,10 +8471,7 @@
      "src_id":"3.1",
      "dst_id":"3.4",
      "is_static":true,
-     "key_edges":[
-      ["X7m29RTcUbGH","dgPlAsv_kgtV","Resolves active prompt profile configuration"],
-      ["HyMFkIU_AETc","N_vzqkBnbx-O","Loads system and analysis prompt templates for scope agent"]
-     ]
+     "key_edges":[["HyMFkIU_AETc","N_vzqkBnbx-O","Loads scope analysis prompt templates and resolves active prompt profiles."]]
     },
     {
      "relation":"signals context budget limits to",
@@ -8469,7 +8481,7 @@
      "src_id":"3.2",
      "dst_id":"3.1",
      "is_static":true,
-     "key_edges":[["Vs69CmVHA2PV","FhYpycAyyY3H","Raises context limit error when rendered payload exceeds token threshold"]]
+     "key_edges":[["Vs69CmVHA2PV","FhYpycAyyY3H","Raises context overflow errors when rendered scope context exceeds model budget."]]
     }
    ]
   },
@@ -11487,7 +11499,10 @@
    "src_id":"2.2.2.2",
    "dst_id":"2.2.1.3",
    "is_static":true,
-   "key_edges":[["UvrKn6Xzt_YR","3YyE8_ccR4uc","Queries process token counters from the callback stats to populate telemetry snapshots"]]
+   "key_edges":[
+    ["UvrKn6Xzt_YR","VMLt2Xi8snYN","Extracts token metrics and run statistics from the callback to populate telemetry event payloads."],
+    ["UvrKn6Xzt_YR","3YyE8_ccR4uc","Queries process token counters from the callback stats to populate telemetry snapshots"]
+   ]
   },
   {
    "relation":"reads metrics from",
@@ -11618,7 +11633,7 @@
   },
   {
    "relation":"records telemetry and applies ignore rules",
-   "src_name":"Model Configuration and Error Handling",
+   "src_name":"Model Configuration and Diagnostics",
    "dst_name":"Telemetry Callback Handler",
    "evidence":"",
    "src_id":"3.1.1.1",
@@ -11628,7 +11643,7 @@
   },
   {
    "relation":"records telemetry and applies ignore rules",
-   "src_name":"Model Configuration and Error Handling",
+   "src_name":"Model Configuration and Diagnostics",
    "dst_name":"Analysis Event Instrumentation",
    "evidence":"",
    "src_id":"3.1.1.1",
@@ -11638,7 +11653,7 @@
   },
   {
    "relation":"records telemetry and applies ignore rules",
-   "src_name":"Model Configuration and Error Handling",
+   "src_name":"Model Configuration and Diagnostics",
    "dst_name":"Filesystem and Repository Utilities",
    "evidence":"",
    "src_id":"3.1.1.1",
@@ -11648,7 +11663,7 @@
   },
   {
    "relation":"records telemetry and applies ignore rules",
-   "src_name":"Model Configuration and Error Handling",
+   "src_name":"Model Configuration and Diagnostics",
    "dst_name":"User Configuration Management",
    "evidence":"",
    "src_id":"3.1.1.1",
@@ -11658,7 +11673,7 @@
   },
   {
    "relation":"retrieves prompt templates from",
-   "src_name":"Model Configuration and Error Handling",
+   "src_name":"Model Configuration and Diagnostics",
    "dst_name":"Scope Prompt Management",
    "evidence":"",
    "src_id":"3.1.1.1",
@@ -11687,29 +11702,33 @@
    "key_edges":[]
   },
   {
-   "relation":"queries configuration and classifies errors with",
+   "relation":"classifies errors and queries configuration from",
    "src_name":"Scope Analysis Execution Runtime",
-   "dst_name":"Model Configuration and Error Handling",
+   "dst_name":"Model Configuration and Diagnostics",
    "evidence":"",
    "src_id":"3.1.1.2",
    "dst_id":"3.1.1.1",
    "is_static":true,
    "key_edges":[
-    ["4goHu9QzOzJC","4KF6HClt4Xjl","Checks if an exception represents a retryable transient failure to calculate backoff delays"],
-    ["HyMFkIU_AETc","X7m29RTcUbGH","Loads prompt profile configurations when initializing scope analysis prompts."],
-    ["Pd8rX8A4XvrH","RMWEdxim2Zc_","Retrieves context window limits to enforce input token budgeting before invoking the agent model"],
-    ["lY-slTBngf3Q","HEXmGk7eN01E","Validates and raises terminal authentication errors if agent invocation fails"]
+    ["Pd8rX8A4XvrH","RMWEdxim2Zc_","Retrieves the context window token limit for prompt budgeting."],
+    ["4goHu9QzOzJC","4KF6HClt4Xjl","Checks whether an LLM exception is transient to decide whether to retry."],
+    ["4goHu9QzOzJC","YyJLrnvmsT-W","Extracts retry-after delay requested by the LLM provider."],
+    ["HWFkpJl9-VUg","qYr1Gkx1QFhp","Redacts sensitive or refused input text before logging retry failures."]
    ]
   },
   {
-   "relation":"structures analysis output using",
+   "relation":"consumes schema models from",
    "src_name":"Scope Analysis Execution Runtime",
    "dst_name":"Architectural Entity Schema Models",
-   "evidence":"ScopeAnalysisAgent imports and processes AnalysisInsights and LLMBaseModel from agent_responses",
+   "evidence":"ScopeAnalysisAgent accepts AnalysisInsights context while ScopeComponentSemantics and ScopeRelationSemantics bind SourceCodeReference and RelationEdge data structures.",
    "src_id":"3.1.1.2",
    "dst_id":"3.1.2.1",
    "is_static":false,
-   "key_edges":[["orQZCQM7oqUg","WILelkhnrarw","Scope analysis agent accepts analysis insights for context rendering"]]
+   "key_edges":[
+    ["Pd8rX8A4XvrH","WILelkhnrarw","analyze receives AnalysisInsights to render scope analysis context"],
+    ["RTZT4ILLecYP","mWkdvaGxKcx2","ScopeComponentSemantics uses SourceCodeReference to represent extracted key entities"],
+    ["avlfReRM5hj6","BGb8beEPSuDS","ScopeRelationSemantics uses RelationEdge to represent semantic connections"]
+   ]
   },
   {
    "relation":"formats prompt context via",
@@ -11865,7 +11884,7 @@
   {
    "relation":"signals context budget limits to",
    "src_name":"Scope Context Rendering",
-   "dst_name":"Model Configuration and Error Handling",
+   "dst_name":"Model Configuration and Diagnostics",
    "evidence":"",
    "src_id":"3.2",
    "dst_id":"3.1.1.1",
@@ -11935,7 +11954,7 @@
   {
    "relation":"configures model credentials and handles errors",
    "src_name":"CLI Entry and Environment Setup",
-   "dst_name":"Model Configuration and Error Handling",
+   "dst_name":"Model Configuration and Diagnostics",
    "evidence":"",
    "src_id":"4.1.1",
    "dst_id":"3.1.1.1",
@@ -12051,12 +12070,15 @@
   {
    "relation":"configures model credentials and handles errors",
    "src_name":"Analysis Subcommand Handlers",
-   "dst_name":"Model Configuration and Error Handling",
+   "dst_name":"Model Configuration and Diagnostics",
    "evidence":"",
    "src_id":"4.1.2",
    "dst_id":"3.1.1.1",
    "is_static":true,
-   "key_edges":[["htZdCpONHVpD","JXa9HB-Q3xl5","Catches quota and authorization errors from agent calls."]]
+   "key_edges":[
+    ["htZdCpONHVpD","iJG2QU-IayiS","Handles authentication errors raised during analysis runs."],
+    ["htZdCpONHVpD","JXa9HB-Q3xl5","Catches quota and authorization errors from agent calls."]
+   ]
   },
   {
    "relation":"calls",
@@ -12207,7 +12229,7 @@
   {
    "relation":"configures model credentials and handles errors",
    "src_name":"Analysis Pipeline Execution",
-   "dst_name":"Model Configuration and Error Handling",
+   "dst_name":"Model Configuration and Diagnostics",
    "evidence":"",
    "src_id":"4.3.1",
    "dst_id":"3.1.1.1",
@@ -12457,7 +12479,7 @@
   {
    "relation":"parses and structures agent semantic models",
    "src_name":"Diagram Generation Engine",
-   "dst_name":"Model Configuration and Error Handling",
+   "dst_name":"Model Configuration and Diagnostics",
    "evidence":"",
    "src_id":"5.1.1.1",
    "dst_id":"3.1.1.1",
@@ -12902,8 +12924,8 @@
    "dst_id":"3.1.2.1",
    "is_static":true,
    "key_edges":[
-    ["eeviG1lw-aDP","WILelkhnrarw","Parses agent analysis insights and component summaries."],
-    ["JnpENMr2cpvi","HWVp1g3akHoQ","Deserializes component models from agent responses."]
+    ["JnpENMr2cpvi","HWVp1g3akHoQ","Deserializes component models from agent responses."],
+    ["eeviG1lw-aDP","WILelkhnrarw","Parses agent analysis insights and component summaries."]
    ]
   },
   {
@@ -13307,7 +13329,7 @@
   {
    "relation":"delegates scope analysis to agents",
    "src_name":"Run Context and Entry Point",
-   "dst_name":"Model Configuration and Error Handling",
+   "dst_name":"Model Configuration and Diagnostics",
    "evidence":"",
    "src_id":"5.3",
    "dst_id":"3.1.1.1",
@@ -13463,7 +13485,7 @@
   ["X7m29RTcUbGH","dgPlAsv_kgtV",[[483,20],[484,12]]],
   ["y1qqMHMzDaQw","VMLt2Xi8snYN",[[448,25]]],
   ["y1qqMHMzDaQw","McqUsIbvuRUq",[[448,25]]],
-  ["uchd3GfdEaU6","-9URpjBH7I4G",[[162,9]]],
+  ["uchd3GfdEaU6","-9URpjBH7I4G",[[183,9]]],
   ["n8Xdf1qZfuhs","q9byDBb-DLGX",[[57,26],[57,74]]],
   ["n8Xdf1qZfuhs","OvOKTsgxqL7x",[[57,74]]],
   ["n8Xdf1qZfuhs","c8nPQXBCa7vD",[[57,26]]],
@@ -13497,11 +13519,12 @@
   ["Kd3GpM9lnUI5","Clr0ubVCEDRL",[[165,12],[165,53],[168,16],[168,59]]],
   ["4goHu9QzOzJC","4KF6HClt4Xjl",[[57,12]]],
   ["4goHu9QzOzJC","YyJLrnvmsT-W",[[59,13]]],
-  ["orQZCQM7oqUg","WILelkhnrarw",[],"passes and validates analysis insights within scope context"],
+  ["HWFkpJl9-VUg","qYr1Gkx1QFhp",[[103,21],[113,21],[117,79]]],
   ["HyMFkIU_AETc","X7m29RTcUbGH",[[198,79]]],
   ["HyMFkIU_AETc","N_vzqkBnbx-O",[[198,52]]],
   ["HyMFkIU_AETc","IZiVRE0ZPBXI",[[194,17]]],
   ["HyMFkIU_AETc","dmbULe0l_HVP",[[194,17]]],
+  ["Pd8rX8A4XvrH","WILelkhnrarw",[],"analyze receives AnalysisInsights to render scope analysis context"],
   ["Pd8rX8A4XvrH","RMWEdxim2Zc_",[[221,24]]],
   ["Pd8rX8A4XvrH","Vs69CmVHA2PV",[[245,25]]],
   ["Pd8rX8A4XvrH","PY3hQsHfG4W8",[[216,25]]],
@@ -13512,7 +13535,9 @@
   ["Pd8rX8A4XvrH","9WkgIQ61fJRq",[[279,22]]],
   ["Pd8rX8A4XvrH","PVWFLRxVVor6",[[285,21],[302,42]]],
   ["lY-slTBngf3Q","HEXmGk7eN01E",[[268,17]]],
+  ["RTZT4ILLecYP","mWkdvaGxKcx2",[],"ScopeComponentSemantics uses SourceCodeReference to represent extracted key entities"],
   ["g6xbyEX66yXI","FhYpycAyyY3H",[[154,23]]],
+  ["avlfReRM5hj6","BGb8beEPSuDS",[],"ScopeRelationSemantics uses RelationEdge to represent semantic connections"],
   ["ySoSMbNW5aU4","nqgWqBT1hKUr",[[37,44],[37,99]]],
   ["ySoSMbNW5aU4","VIsaYYc_mzwt",[[37,44]]],
   ["ySoSMbNW5aU4","lfyoxNsMjogd",[[37,99]]],
@@ -14141,7 +14166,7 @@
   ["Q0Lvb4mqFgI_","7pVQyapYijTi",[[93,15]]],
   ["zCBPzs_vzE_e","dC9e6kiKANkh",[[193,19]]],
   ["zCBPzs_vzE_e","7pVQyapYijTi",[[193,19]]],
-  ["wVcQf3CvB7ei","dEX8YM1HKWD_",[[105,35]]],
+  ["wVcQf3CvB7ei","dEX8YM1HKWD_",[[117,80]]],
   ["X6NyoFqdyYfm","ZN0_c9GF_d1k",[[211,22],[212,84]]],
   ["X6NyoFqdyYfm","vdimEmdtcHFk",[[212,84]]],
   ["0srTVJxrur1g","GS8ALg5sXgiS",[[262,17]]],

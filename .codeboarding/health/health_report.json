@@ -1,17 +1,17 @@
 {
   "repository_name": ".codeboarding-target",
-  "timestamp": "2026-12-16T13:14:41.544690+00:00",
-  "overall_score": 0.9802513464991023,
+  "timestamp": "2026-12-16T21:30:23.716921+00:00",
+  "overall_score": 0.9808726838015541,
   "check_summaries": [
     {
       "check_name": "function_size",
       "description": "Checks that functions/methods do not exceed line count thresholds",
       "languages": [],
       "check_type": "standard",
-      "total_entities_checked": 1640,
+      "total_entities_checked": 1643,
       "findings_count": 2,
       "warning_count": 2,
-      "score": 0.998780487804878,
+      "score": 0.9987827145465612,
       "finding_groups": [
         {
           "severity": "warning",
@@ -43,14 +43,14 @@
       "check_type": "circular_dependencies",
       "cycles": [
         "codeboarding_cli -> codeboarding_cli.commands -> codeboarding_cli",
-        "health -> health.checks -> health",
+        "health.checks -> health -> health.checks",
         "agents -> agents.llm_renderers -> agents",
-        "static_analyzer -> static_analyzer.cfg -> static_analyzer",
-        "static_analyzer -> static_analyzer.engine -> static_analyzer",
-        "static_analyzer -> static_analyzer.engine -> static_analyzer.cfg -> static_analyzer",
-        "static_analyzer -> static_analyzer.engine.adapters -> static_analyzer",
-        "static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer",
-        "static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer.cfg -> static_analyzer",
+        "static_analyzer.cfg -> static_analyzer -> static_analyzer.cfg",
+        "static_analyzer.cfg -> static_analyzer -> static_analyzer.engine -> static_analyzer.cfg",
+        "static_analyzer.cfg -> static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer.cfg",
+        "static_analyzer.engine -> static_analyzer -> static_analyzer.engine",
+        "static_analyzer.engine -> static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine",
+        "static_analyzer.engine.adapters -> static_analyzer -> static_analyzer.engine.adapters",
         "infra -> infra.tool_registry -> infra"
       ],
       "packages_checked": 25,
@@ -61,8 +61,8 @@
       "description": "Detects unused imports, variables, functions, and dead code via LSP diagnostics",
       "languages": [],
       "check_type": "standard",
-      "total_entities_checked": 31,
-      "findings_count": 31,
+      "total_entities_checked": 30,
+      "findings_count": 30,
       "warning_count": 3,
       "score": 0.0,
       "finding_groups": [
@@ -93,13 +93,6 @@
               "metric_value": 0.0
             },
             {
-              "entity_name": "[unused_variable] \"_key_tail\" is not accessed",
-              "file_path": "agents/llm_errors.py",
-              "line_start": 170,
-              "line_end": 170,
-              "metric_value": 0.0
-            },
-            {
               "entity_name": "[unused_variable] \"ANALYSIS_FILENAME\" is not accessed",
               "file_path": "infra/utils.py",
               "line_start": 10,
@@ -111,13 +104,6 @@
               "file_path": "infra/utils.py",
               "line_start": 11,
               "line_end": 11,
-              "metric_value": 0.0
-            },
-            {
-              "entity_name": "[unused_variable] \"_exc\" is not accessed",
-              "file_path": "agents/retry.py",
-              "line_start": 66,
-              "line_end": 66,
               "metric_value": 0.0
             },
             {
@@ -245,6 +231,13 @@
               "line_start": 42,
               "line_end": 42,
               "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_key_tail\" is not accessed",
+              "file_path": "agents/llm_errors.py",
+              "line_start": 191,
+              "line_end": 191,
+              "metric_value": 0.0
             }
           ]
         },
@@ -357,18 +350,6 @@
       "composite_risk_score": 10.0
     },
     {
-      "file_path": "agents/llm_errors.py",
-      "total_findings": 1,
-      "warning_findings": 0,
-      "composite_risk_score": 10.0
-    },
-    {
-      "file_path": "agents/retry.py",
-      "total_findings": 1,
-      "warning_findings": 0,
-      "composite_risk_score": 10.0
-    },
-    {
       "file_path": "infra/install.py",
       "total_findings": 1,
       "warning_findings": 0,
@@ -376,6 +357,12 @@
     },
     {
       "file_path": "static_analyzer/engine/adapters/typescript_adapter.py",
+      "total_findings": 1,
+      "warning_findings": 0,
+      "composite_risk_score": 10.0
+    },
+    {
+      "file_path": "agents/llm_errors.py",
       "total_findings": 1,
       "warning_findings": 0,
       "composite_risk_score": 10.0
