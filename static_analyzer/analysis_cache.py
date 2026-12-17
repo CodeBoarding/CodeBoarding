@@ -268,8 +268,8 @@ def invalidate_files(analysis_result: dict[str, Any], changed_files: set[Path]) 
     Drops nodes whose ``file_path`` is in the change set, cascades edges that
     reference dropped nodes, remembers cross-boundary edges for later LSP
     validation, drops class hierarchies and references from the same files,
-    prunes package relations to surviving files, and filters ``source_files`` /
-    ``diagnostics`` accordingly. Raises ``ValueError`` if the result has
+    empties package relations (the caller rebuilds them), and filters
+    ``source_files`` / ``diagnostics`` accordingly. Raises ``ValueError`` if the result has
     dangling edges or references after filtering.
     """
     changed_file_strs = {str(path) for path in changed_files}

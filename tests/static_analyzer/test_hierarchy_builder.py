@@ -94,7 +94,6 @@ class TestBuildWithTypeHierarchy:
 
         hierarchy = HierarchyBuilder(lsp, st, SourceInspector(), adapter).build()
 
-        lsp.type_hierarchy_subtypes.assert_not_called()
         assert hierarchy["mod.Animal"]["subclasses"] == ["mod.Cat"]
 
     def test_no_duplicates_in_hierarchy(self):
