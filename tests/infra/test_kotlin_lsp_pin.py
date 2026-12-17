@@ -172,8 +172,8 @@ class TestFollowsMain:
 
 
 class TestSetup:
-    def test_codeboarding_setup_installs_and_records_the_current_pin(self, servers, monkeypatch):
-        """The command the integration suite installs its servers with."""
+    def test_codeboarding_setup_installs_the_current_pin(self, servers, monkeypatch):
+        """The command the integration suite installs its servers with; ``run_install`` records what it installs."""
         monkeypatch.setattr(sys, "stdout", sys.stdout)
         monkeypatch.setattr(sys, "stderr", sys.stderr)
         with (
@@ -182,14 +182,12 @@ class TestSetup:
             patch("infra.install.io.TextIOWrapper"),
             patch("infra.install.parse_args", return_value=MagicMock(auto_install_npm=False, auto_install_vcpp=False)),
             patch("infra.install.acquire_lock"),
-            patch("infra.install.run_install") as run_install,
-            patch("infra.install.write_manifest") as record,
+            patch("infra.install.run_install", return_value={}) as run_install,
         ):
             install.main()
         installed = {dep.key: dep for dep in run_install.call_args.kwargs["deps"]}
         assert installed["kotlin"].source.tag == NEWER  # type: ignore[union-attr]
         assert set(installed) == {dep.key for dep in TOOL_REGISTRY if not dep.on_demand}
-        assert record.call_args.args[0] == run_install.call_args.kwargs["deps"]
 
 
 class TestOnlyWhenKotlinIsNeeded:
