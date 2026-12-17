@@ -245,6 +245,9 @@ def track_analysis(func):
                     output_tokens=after.output_tokens - before.output_tokens,
                     run_id=run_id,
                     depth_cap=depth_cap,
+                    carry=getattr(instance, "carry_used", None),
+                    components_carried=getattr(instance, "components_carried", None),
+                    names_reused=getattr(instance, "names_reused", None),
                 ).model_dump(exclude_none=True),
             )
             if exc is not None:

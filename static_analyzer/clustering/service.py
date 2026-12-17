@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
+import re
+from collections import Counter
 from dataclasses import replace
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
-from infra.clustering_ids import ROOT_SCOPE_ID, ClusterId, ComponentId, ScopeId
+from infra.clustering_ids import ROOT_SCOPE_ID, ClusterId, CodeBoardingClusterIds, ComponentId, ScopeId
 from infra.repo_utils.path_utils import normalize_repo_path
 from static_analyzer.analysis_result import StaticAnalysisResults
 from static_analyzer.cfg import CallGraph
@@ -45,6 +48,23 @@ FILE_STRATEGY = "file_leaves"
 
 NEW_SCOPE = "new_scope"
 logger = logging.getLogger(__name__)
+
+CARRY_OVERLAP = 0.5
+"""A drafted component continues a previous one when they share more than this much of their code: past a
+half, neither side can continue two components of the other."""
+
+
+def file_overlap(live: Collection[tuple[str, str]], previous: Collection[tuple[str, str]]) -> float:
+    """Weighted Jaccard over files: the members both sides hold in a file over the most either holds.
+
+    Why files: a file is the clustering unit, and an engine release may respell the qualified names in it.
+    Why the fewer members count as shared: members added to a file only grow the union, so a component that
+    gained code continues the old one no more than it did before.
+    """
+    live_counts = Counter(path for path, _ in live)
+    previous_counts = Counter(path for path, _ in previous)
+    union = sum((live_counts | previous_counts).values())
+    return sum((live_counts & previous_counts).values()) / union if union else 0.0
 
 
 def file_leaf_clusters(graph: CallGraph) -> ClusterResult:
@@ -107,15 +127,32 @@ class ClusteringService:
         self._links: Links = {}
         self._facts = Facts.of({}, {})
         self._baseline: _Baseline | None = None
+        self.carried_from: dict[ComponentId, ComponentId] = {}
+        """Drafted component id -> the previous component it continues, after a full build over a previous analysis."""
 
-    def build_full_hierarchy(self, static_analysis: StaticAnalysisResults, max_depth: int) -> ClusterScopeResult:
-        """Draft the specification from every language's names and materialize the tree."""
+    def build_full_hierarchy(
+        self,
+        static_analysis: StaticAnalysisResults,
+        max_depth: int,
+        previous: Mapping[ScopeId, Any] = MappingProxyType({}),
+        previous_spec: TreeSpec | None = None,
+    ) -> ClusterScopeResult:
+        """Draft the specification from every language's names and materialize the tree.
+
+        ``previous`` (scope id -> persisted analysis) is the analysis this run replaces: a drafted component that
+        continues one of its components takes over that component's id.
+        """
         if max_depth < 1:
             raise ValueError("max_depth must be at least 1")
         graphs = static_analysis.available_cfgs()
         units = units_from_graphs(graphs, self._repo_dir)
         self._read(graphs)
         self.spec = TreeSpec()
+        if previous:
+            # Why a drafting pass first: each scope is drafted as it materializes, so the ids to carry are known only
+            # once the tree is; the pass below replays the renumbered specification.
+            self._materialize(graphs, units, ROOT_SCOPE_ID, 1, max_depth)
+            self._carry_ids(graphs, units, max_depth, previous, previous_spec)
         hierarchy = self._materialize(graphs, units, ROOT_SCOPE_ID, 1, max_depth)
         hierarchy.index_hierarchy()
         return hierarchy
@@ -128,8 +165,13 @@ class ClusteringService:
         persisted_scopes: Mapping[ScopeId, Any],
         repo_dir: Path,
         artifact_dir: Path,
+        added_files: Collection[str] = (),
     ) -> ClusterScopeResult:
-        """Replay ``spec`` over the live names; a new scope becomes a new rule, nothing else moves."""
+        """Replay ``spec`` over the live names; a new scope becomes a new rule, nothing else moves.
+
+        ``added_files`` (repo-relative) are the files the persisted analysis never had. Why: the base static
+        analysis is the saved pkl, which a run that failed after saving it leaves holding them already.
+        """
         if max_depth < 1:
             raise ValueError("max_depth must be at least 1")
         base = static_analysis.incremental_base_results
@@ -144,7 +186,13 @@ class ClusteringService:
         self._repo_dir = repo_dir
         units = units_from_graphs(graphs, repo_dir)
         self._read(graphs)
-        baseline = _Baseline(persisted_scopes, repo_dir, units_from_graphs(base.available_cfgs(), repo_dir))
+        added = {normalize_repo_path(path, repo_dir) for path in added_files}
+        base_units = [
+            unit
+            for unit in units_from_graphs(base.available_cfgs(), repo_dir)
+            if normalize_repo_path(unit.unit_id, repo_dir) not in added
+        ]
+        baseline = _Baseline(persisted_scopes, repo_dir, base_units)
         self._baseline = baseline
         hierarchy = self._materialize(graphs, units, ROOT_SCOPE_ID, 1, max_depth, baseline=baseline)
         hierarchy.index_hierarchy()
@@ -241,6 +289,97 @@ class ClusteringService:
             group.expandable = bool(children.groups)
             group.children = children if children.groups else None
         return result
+
+    def _carry_ids(
+        self,
+        graphs: Mapping[str, CallGraph],
+        units: list[Unit],
+        max_depth: int,
+        previous: Mapping[ScopeId, Any],
+        previous_spec: TreeSpec | None,
+    ) -> None:
+        """Renumber the drafted specification so every component that continues a previous one keeps its id.
+
+        Why top-down, and new ids above any the scope used: a kept id keeps its parent's prefix, and a retired id
+        never comes back meaning something else.
+        """
+        previous_keys = {
+            component.component_id: {
+                (group.file_path, method.qualified_name) for group in component.file_methods for method in group.methods
+            }
+            for scope in previous.values()
+            for component in scope.components
+            if component.component_id
+        }
+        ids: dict[str, str] = {}
+        last_ids: dict[ScopeId, int] = {}
+
+        def visit(
+            scope_id: ScopeId, final_id: ScopeId, scope_units: list[Unit], previous_id: ScopeId | None, depth: int
+        ) -> None:
+            scope = self.spec.scope(scope_id)
+            if scope is None or scope.is_leaf:
+                return
+            partition = replay(scope_units, scope)
+            live = {
+                rule.component_id: {
+                    (normalize_repo_path(unit.unit_id, self._repo_dir), name)
+                    for unit in partition.members.get(rule.component_id, [])
+                    for name in unit.names
+                    if graphs[unit.language].nodes[name].type in CALLABLE_TYPES | CLASS_TYPES
+                }
+                for rule in scope.rules
+            }
+            # Past max_depth the draft has rules this run never builds: they continue nothing.
+            built = depth <= max_depth
+            previous_scope = previous.get(previous_id) if built and previous_id is not None else None
+            # The previous components of this scope by their local number. Only an id this scheme issues under that
+            # scope has one; a legacy or hand-edited id continues nothing, so no two ids can end up the same.
+            numbered: dict[str, str] = {}
+            last = 0
+            if previous_scope is not None and previous_id is not None:
+                previous_prefix = CodeBoardingClusterIds.prefix_for_scope(previous_id)
+                for component in previous_scope.components:
+                    parent, _, local = component.component_id.rpartition(".")
+                    if parent == previous_prefix and re.fullmatch(r"[1-9][0-9]*", local):
+                        numbered[component.component_id] = local
+                # Only a scope the previous run built published ids; the last_id of one it only drafted counts rules
+                # nobody saw, so honouring it would skip ids on a first expansion.
+                previous_last = previous_spec.scope(previous_id) if previous_spec is not None else None
+                last = max([previous_last.last_id if previous_last is not None else 0, *map(int, numbered.values())])
+            drawn = [component_id for component_id, keys in live.items() if keys]
+            # Save-time absorption lifts a lone expanded component's children into this scope, so they are the
+            # ones that face this scope's previous components.
+            lone_scope = self.spec.scope(drawn[0]) if len(drawn) == 1 and depth < max_depth else None
+            lone = lone_scope is not None and not lone_scope.is_leaf
+            candidates = [
+                (file_overlap(live[rule_id], previous_keys[old_id]), rule_id, old_id)
+                for rule_id in ([] if lone else drawn)
+                for old_id in numbered
+            ]
+            matched: dict[str, str] = {}
+            for overlap, rule_id, old_id in sorted(candidates, key=lambda c: (-c[0], c[1], c[2])):
+                if overlap > CARRY_OVERLAP and rule_id not in matched and old_id not in matched.values():
+                    matched[rule_id] = old_id
+            prefix = CodeBoardingClusterIds.prefix_for_scope(final_id)
+            for rule in scope.rules:
+                old_id = matched.get(rule.component_id)
+                if old_id is not None:
+                    new_id = CodeBoardingClusterIds.qualify_local_id(numbered[old_id], prefix)
+                    self.carried_from[new_id] = old_id
+                else:
+                    last += 1
+                    new_id = CodeBoardingClusterIds.qualify_local_id(str(last), prefix)
+                ids[rule.component_id] = new_id
+                child_previous = previous_id if lone else old_id
+                visit(
+                    rule.component_id, new_id, partition.members.get(rule.component_id, []), child_previous, depth + 1
+                )
+            last_ids[final_id] = last
+
+        visit(ROOT_SCOPE_ID, ROOT_SCOPE_ID, units, ROOT_SCOPE_ID, 1)
+        self.spec.renumber(ids, last_ids)
+        logger.info("[Names] %d of the drafted components continue a previous one", len(self.carried_from))
 
     def _open(
         self, scope_id: ScopeId, units: list[Unit], baseline: _Baseline | None

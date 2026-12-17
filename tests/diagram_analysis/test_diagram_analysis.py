@@ -25,16 +25,17 @@ from agents.scope_analysis_agent import ScopeAnalysisResult, ScopeComponentSeman
 from agents.relation_edges import index_relation_endpoints
 from agents.scope_ids import ROOT_SCOPE_ID
 from diagram_analysis.analysis_json import (
-    FileCoverageSummary,
     build_unified_analysis_json,
+    FileCoverageSummary,
     parse_unified_analysis,
+    RunRecord,
 )
 from diagram_analysis.diagram_generator import (
     DiagramGenerator,
     _ComponentBaseline,
     _IncrementalPreparation,
     _MembershipBaseline,
-    _component_depth,
+    component_depth,
     _component_expansion_seeds,
 )
 from diagram_analysis.exceptions import ClusteringScopeUnavailableError, ScopeSemanticsError
@@ -60,7 +61,12 @@ NO_COVERAGE = FileCoverageSummary(total_files=0, analyzed=0, not_analyzed=0)
 def _stored(analysis: AnalysisInsights, expandable_components: list[Component], repo_dir: Path = Path(".")) -> dict:
     return json.loads(
         build_unified_analysis_json(
-            analysis, expandable_components, "repo", repo_dir=repo_dir, source_tree_hash="", depth_cap=1
+            analysis,
+            expandable_components,
+            "repo",
+            repo_dir=repo_dir,
+            source_tree_hash="",
+            record=RunRecord(1, None),
         )
     )
 
@@ -313,7 +319,7 @@ class TestAnalysisJsonConversion(unittest.TestCase):
 
         data = json.loads(
             build_unified_analysis_json(
-                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", depth_cap=1
+                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", record=RunRecord(1, None)
             )
         )
         parsed, _ = parse_unified_analysis(data)
@@ -360,7 +366,7 @@ class TestAnalysisJsonConversion(unittest.TestCase):
 
         data = json.loads(
             build_unified_analysis_json(
-                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", depth_cap=1
+                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", record=RunRecord(1, None)
             )
         )
         parsed, _ = parse_unified_analysis(data)
@@ -379,7 +385,12 @@ class TestAnalysisJsonConversion(unittest.TestCase):
         precomputed = "a1b2c3d4e5f60718"
         data = json.loads(
             build_unified_analysis_json(
-                self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash=precomputed, depth_cap=1
+                self.analysis,
+                [],
+                "repo",
+                repo_dir=self.repo_dir,
+                source_tree_hash=precomputed,
+                record=RunRecord(1, None),
             )
         )
         self.assertEqual(data["metadata"]["source_tree_hash"], precomputed)
@@ -460,7 +471,7 @@ class TestAnalysisJsonConversion(unittest.TestCase):
 
     def test_stored_document_is_one_record_per_line(self):
         text = build_unified_analysis_json(
-            self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", depth_cap=1
+            self.analysis, [], "repo", repo_dir=self.repo_dir, source_tree_hash="", record=RunRecord(1, None)
         )
 
         self.assertTrue(text.startswith('{\n "metadata":'))
@@ -506,7 +517,7 @@ class TestLoadedScopesOwnTheirFiles(unittest.TestCase):
             repo_name="repo",
             repo_dir=Path("."),
             source_tree_hash="",
-            depth_cap=2,
+            record=RunRecord(2, None),
             sub_analyses={"1": (sub, [])},
         )
 
@@ -559,44 +570,6 @@ class TestDepthCapPersistence(unittest.TestCase):
         )
         return AnalysisInsights(description="Test", components=[comp], components_relations=[])
 
-    def test_save_clamps_depth_cap_to_realized_depth(self):
-        # A depth-1 baseline (no sub-analyses) with a low configured cap.
-        save_analysis(
-            analysis=self._make_root(),
-            output_dir=self.output_dir,
-            repo_dir=self.repo_dir,
-            source_tree_hash="hash1",
-            repo_name="test",
-            depth_cap=1,
-            sub_analyses={},
-            file_coverage_summary=NO_COVERAGE,
-            tree_spec={},
-        )
-        baseline_metadata = load_analysis_metadata(self.output_dir)
-        assert baseline_metadata is not None
-        self.assertEqual(baseline_metadata["depth_cap"], 1)
-
-        # Partial run grafts a depth-2 subtree onto the root (component "1" now
-        # has sub_analyses["1"]), but is still constructed with the old cap (1)
-        # — saving must not persist depth_cap=1 now that the realized tree is
-        # 2 levels deep.
-        child_analysis = AnalysisInsights(description="Child", components=[], components_relations=[])
-        save_analysis(
-            analysis=self._make_root(),
-            output_dir=self.output_dir,
-            repo_dir=self.repo_dir,
-            source_tree_hash="hash2",
-            repo_name="test",
-            sub_analyses={"1": child_analysis},
-            depth_cap=1,
-            file_coverage_summary=NO_COVERAGE,
-            tree_spec={},
-        )
-        metadata = load_analysis_metadata(self.output_dir)
-        assert metadata is not None
-        self.assertEqual(metadata["depth_level"], 2)
-        self.assertEqual(metadata["depth_cap"], 2)
-
     def test_save_preserves_higher_cap_than_realized_depth(self):
         # A shallow realized tree with a cap that's already deeper (separability
         # decided there was nothing more to split) must keep the higher cap.
@@ -606,7 +579,7 @@ class TestDepthCapPersistence(unittest.TestCase):
             repo_dir=self.repo_dir,
             source_tree_hash="hash1",
             repo_name="test",
-            depth_cap=3,
+            record=RunRecord(3, None),
             sub_analyses={},
             file_coverage_summary=NO_COVERAGE,
             tree_spec={},
@@ -871,7 +844,7 @@ class TestDiagramGenerator(unittest.TestCase):
         ):
             gen.prepare_analysis()
 
-        mock_build_hierarchy.assert_called_once_with(mock_analysis_results, 2)
+        mock_build_hierarchy.assert_called_once_with(mock_analysis_results, 2, {}, None)
         mock_initialize_agent_llm.assert_not_called()
         self.assertIs(gen.clustering_hierarchy, hierarchy)
         self.assertIsNotNone(gen.incremental_updater)
@@ -1505,10 +1478,10 @@ class TestDiagramGenerator(unittest.TestCase):
             repo_name,
             repo_dir,
             source_tree_hash,
-            depth_cap,
             sub_analyses,
             file_coverage_summary,
             tree_spec,
+            record,
         ):
             captured["expandable_components"] = expandable_components
             return "{}"
@@ -1613,11 +1586,11 @@ class TestDiagramGenerator(unittest.TestCase):
         self.assertIn(str(self.output_dir), str(ctx.exception))
 
     def test_component_depth_uses_absolute_hierarchical_depth(self):
-        self.assertEqual(_component_depth("1"), 1)
-        self.assertEqual(_component_depth("1.1"), 2)
-        self.assertEqual(_component_depth("1.1.3"), 3)
-        self.assertEqual(_component_depth(None), 1)
-        self.assertEqual(_component_depth(""), 1)
+        self.assertEqual(component_depth("1"), 1)
+        self.assertEqual(component_depth("1.1"), 2)
+        self.assertEqual(component_depth("1.1.3"), 3)
+        self.assertEqual(component_depth(None), 1)
+        self.assertEqual(component_depth(""), 1)
 
     def test_component_expansion_seeds_skip_components_at_max_depth(self):
         root = Component(name="Root", description="", key_entities=[], component_id="1")
@@ -1753,6 +1726,7 @@ class TestDiagramGenerator(unittest.TestCase):
         gen.static_analysis.get_languages.return_value = []
         base_static_analysis = Mock()
         gen.static_analysis.incremental_base_results = base_static_analysis
+        gen.static_analysis.rebuilt_languages = frozenset()
         gen.static_analysis.available_cfgs.return_value = {}
         gen._generate_subcomponents = Mock()
         gen._persist_static_analysis_artifact = Mock()
@@ -1830,6 +1804,7 @@ class TestDiagramGenerator(unittest.TestCase):
         gen.tree_spec = _root_spec()
         gen.static_analysis.get_languages.return_value = []
         gen.static_analysis.incremental_base_results = StaticAnalysisResults()
+        gen.static_analysis.rebuilt_languages = frozenset()
         gen.static_analysis.available_cfgs.return_value = {}
         gen._generate_subcomponents = Mock()
         gen._persist_static_analysis_artifact = Mock()
@@ -1876,6 +1851,7 @@ class TestDiagramGenerator(unittest.TestCase):
         gen.tree_spec = _root_spec()
         gen.static_analysis.get_languages.return_value = []
         gen.static_analysis.incremental_base_results = StaticAnalysisResults()
+        gen.static_analysis.rebuilt_languages = frozenset()
         gen.static_analysis.available_cfgs.return_value = {}
 
         existing = Component(name="Existing", description="", key_entities=[], component_id="1")
@@ -1937,6 +1913,7 @@ class TestDiagramGenerator(unittest.TestCase):
         gen.tree_spec = _root_spec()
         gen.static_analysis.get_languages.return_value = []
         gen.static_analysis.incremental_base_results = StaticAnalysisResults()
+        gen.static_analysis.rebuilt_languages = frozenset()
         gen.static_analysis.available_cfgs.return_value = {}
         gen._persist_static_analysis_artifact = Mock()
 
@@ -2262,11 +2239,11 @@ class TestDiagramGenerator(unittest.TestCase):
 
         gen._persist_static_analysis_artifact()
 
-        loaded = StaticAnalysisCache(self.output_dir, self.repo_location).load_with_sha()
+        loaded = StaticAnalysisCache(self.output_dir, self.repo_location).load()
         self.assertIsNotNone(loaded)
         if loaded is None:
             return
-        loaded_results, cached_sha = loaded
+        loaded_results, cached_sha, _ = loaded
         self.assertEqual(cached_sha, "sha-current")
         self.assertEqual(set(loaded_results.get_cfg(Language.PYTHON).nodes), {"test.fn"})
 
@@ -2309,8 +2286,9 @@ class TestDiagramGenerator(unittest.TestCase):
             [("csharp", 1, "warning", "test-run-id"), ("python", 0, "ok", "test-run-id")],
         )
 
+    @patch("diagram_analysis.diagram_generator.write_fingerprint")
     @patch("diagram_analysis.diagram_generator.save_analysis")
-    def test_finalize_and_save_persists_side_artifacts_by_default(self, mock_save):
+    def test_finalize_and_save_persists_side_artifacts_by_default(self, mock_save, mock_fingerprint):
         mock_save.return_value = self.output_dir / "analysis.json"
         gen = self._finalize_gen()
         analysis = AnalysisInsights(description="d", components=[], components_relations=[])
@@ -2318,12 +2296,21 @@ class TestDiagramGenerator(unittest.TestCase):
         gen.finalize_and_save(analysis, {})
 
         gen._write_file_coverage.assert_called_once()
-        gen._persist_static_analysis_artifact.assert_called_once()
+        mock_fingerprint.assert_called_once()
+
+    @patch("diagram_analysis.diagram_generator.save_analysis")
+    def test_finalize_and_save_leaves_the_static_analysis_to_the_stage_that_built_it(self, mock_save):
+        mock_save.return_value = self.output_dir / "analysis.json"
+        gen = self._finalize_gen()
+
+        gen.finalize_and_save(AnalysisInsights(description="d", components=[], components_relations=[]), {})
+
+        gen._persist_static_analysis_artifact.assert_not_called()
 
     @patch("diagram_analysis.diagram_generator.save_analysis")
     def test_finalize_and_save_skips_side_artifacts_for_partial(self, mock_save):
-        """Component expansion (partial) must not rewrite file_coverage.json or touch
-        the static-analysis cache/SHA tag — that would regress the next incremental run."""
+        """Component expansion (partial) must not rewrite file_coverage.json or fingerprint.json:
+        that would regress the next incremental run."""
         mock_save.return_value = self.output_dir / "analysis.json"
         gen = self._finalize_gen()
         analysis = AnalysisInsights(description="d", components=[], components_relations=[])
@@ -2334,7 +2321,6 @@ class TestDiagramGenerator(unittest.TestCase):
         gen.finalize_for_save.assert_called_once_with(analysis, {})
         mock_save.assert_called_once()
         gen._write_file_coverage.assert_not_called()
-        gen._persist_static_analysis_artifact.assert_not_called()
 
     def _full_run_on_an_empty_analysis(self, scanned: list[ProgrammingLanguage]) -> str:
         gen = DiagramGenerator(

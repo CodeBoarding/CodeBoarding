@@ -1,17 +1,17 @@
 {
   "repository_name": ".codeboarding-target",
-  "timestamp": "2026-12-15T01:20:01.420689+00:00",
-  "overall_score": 0.987410071942446,
+  "timestamp": "2026-12-16T21:37:03.570885+00:00",
+  "overall_score": 0.9808726838015541,
   "check_summaries": [
     {
       "check_name": "function_size",
       "description": "Checks that functions/methods do not exceed line count thresholds",
       "languages": [],
       "check_type": "standard",
-      "total_entities_checked": 1648,
-      "findings_count": 1,
-      "warning_count": 1,
-      "score": 0.9993932038834952,
+      "total_entities_checked": 1643,
+      "findings_count": 2,
+      "warning_count": 2,
+      "score": 0.9987827145465612,
       "finding_groups": [
         {
           "severity": "warning",
@@ -24,6 +24,13 @@
               "line_start": 95,
               "line_end": 257,
               "metric_value": 162
+            },
+            {
+              "entity_name": "static_analyzer.__init__.StaticAnalyzer._update_cached_results",
+              "file_path": "static_analyzer/__init__.py",
+              "line_start": 954,
+              "line_end": 1115,
+              "metric_value": 161
             }
           ]
         }
@@ -35,16 +42,16 @@
       "languages": [],
       "check_type": "circular_dependencies",
       "cycles": [
-        "codeboarding_cli.commands -> codeboarding_cli -> codeboarding_cli.commands",
+        "codeboarding_cli -> codeboarding_cli.commands -> codeboarding_cli",
         "health -> health.checks -> health",
-        "agents -> agents.llm_renderers -> agents",
-        "static_analyzer.engine.adapters -> static_analyzer -> static_analyzer.engine.adapters",
-        "static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer -> static_analyzer.engine.adapters",
-        "static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer.cfg -> static_analyzer -> static_analyzer.engine.adapters",
+        "agents.llm_renderers -> agents -> agents.llm_renderers",
         "static_analyzer.cfg -> static_analyzer -> static_analyzer.cfg",
         "static_analyzer.cfg -> static_analyzer -> static_analyzer.engine -> static_analyzer.cfg",
+        "static_analyzer.cfg -> static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer.cfg",
+        "static_analyzer.engine.adapters -> static_analyzer -> static_analyzer.engine.adapters",
+        "static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer -> static_analyzer.engine.adapters",
         "static_analyzer.engine -> static_analyzer -> static_analyzer.engine",
-        "infra.tool_registry -> infra -> infra.tool_registry"
+        "infra -> infra.tool_registry -> infra"
       ],
       "packages_checked": 25,
       "packages_in_cycles": 12
@@ -54,9 +61,9 @@
       "description": "Detects unused imports, variables, functions, and dead code via LSP diagnostics",
       "languages": [],
       "check_type": "standard",
-      "total_entities_checked": 20,
-      "findings_count": 20,
-      "warning_count": 1,
+      "total_entities_checked": 30,
+      "findings_count": 30,
+      "warning_count": 3,
       "score": 0.0,
       "finding_groups": [
         {
@@ -86,115 +93,150 @@
               "metric_value": 0.0
             },
             {
-              "entity_name": "[unused_variable] \"_key_tail\" is not accessed",
-              "file_path": "agents/llm_errors.py",
-              "line_start": 170,
-              "line_end": 170,
+              "entity_name": "[unused_variable] \"ANALYSIS_FILENAME\" is not accessed",
+              "file_path": "infra/utils.py",
+              "line_start": 10,
+              "line_end": 10,
               "metric_value": 0.0
             },
             {
-              "entity_name": "[unused_variable] \"_exc\" is not accessed",
-              "file_path": "agents/retry.py",
-              "line_start": 66,
-              "line_end": 66,
+              "entity_name": "[unused_variable] \"to_absolute_path\" is not accessed",
+              "file_path": "infra/utils.py",
+              "line_start": 11,
+              "line_end": 11,
               "metric_value": 0.0
             },
             {
-              "entity_name": "[unused_variable] \"track_analysis\" is not accessed",
-              "file_path": "codeboarding_workflows/analysis.py",
-              "line_start": 36,
-              "line_end": 36,
-              "metric_value": 0.0
-            },
-            {
-              "entity_name": "[unused_variable] \"_exc_type\" is not accessed",
-              "file_path": "static_analyzer/__init__.py",
-              "line_start": 330,
-              "line_end": 330,
+              "entity_name": "[unused_variable] \"to_absolute_path\" is not accessed",
+              "file_path": "infra/repo_utils/__init__.py",
+              "line_start": 13,
+              "line_end": 13,
               "metric_value": 0.0
             },
             {
               "entity_name": "[unused_variable] \"_path\" is not accessed",
               "file_path": "diagram_analysis/diagram_generator.py",
-              "line_start": 150,
-              "line_end": 150,
+              "line_start": 159,
+              "line_end": 159,
               "metric_value": 0.0
             },
             {
               "entity_name": "[unused_variable] \"_path\" is not accessed",
               "file_path": "diagram_analysis/diagram_generator.py",
-              "line_start": 201,
-              "line_end": 201,
+              "line_start": 210,
+              "line_end": 210,
               "metric_value": 0.0
             },
             {
               "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
               "file_path": "diagram_analysis/diagram_generator.py",
-              "line_start": 305,
-              "line_end": 305,
+              "line_start": 314,
+              "line_end": 314,
               "metric_value": 0.0
             },
             {
               "entity_name": "[unused_variable] \"_path\" is not accessed",
               "file_path": "diagram_analysis/diagram_generator.py",
-              "line_start": 387,
-              "line_end": 387,
+              "line_start": 396,
+              "line_end": 396,
               "metric_value": 0.0
             },
             {
               "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
               "file_path": "diagram_analysis/diagram_generator.py",
-              "line_start": 363,
-              "line_end": 363,
+              "line_start": 372,
+              "line_end": 372,
               "metric_value": 0.0
             },
             {
               "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
               "file_path": "diagram_analysis/diagram_generator.py",
-              "line_start": 420,
-              "line_end": 420,
+              "line_start": 429,
+              "line_end": 429,
               "metric_value": 0.0
             },
             {
               "entity_name": "[unused_variable] \"_scope\" is not accessed",
               "file_path": "diagram_analysis/diagram_generator.py",
-              "line_start": 499,
-              "line_end": 499,
+              "line_start": 508,
+              "line_end": 508,
               "metric_value": 0.0
             },
             {
               "entity_name": "[unused_variable] \"_path\" is not accessed",
               "file_path": "diagram_analysis/diagram_generator.py",
-              "line_start": 522,
-              "line_end": 522,
+              "line_start": 531,
+              "line_end": 531,
               "metric_value": 0.0
             },
             {
               "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
               "file_path": "diagram_analysis/diagram_generator.py",
-              "line_start": 507,
-              "line_end": 507,
+              "line_start": 516,
+              "line_end": 516,
               "metric_value": 0.0
             },
             {
               "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
               "file_path": "diagram_analysis/diagram_generator.py",
-              "line_start": 1010,
-              "line_end": 1010,
+              "line_start": 1198,
+              "line_end": 1198,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 1219,
+              "line_end": 1219,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_sha\" is not accessed",
+              "file_path": "diagram_analysis/diagram_generator.py",
+              "line_start": 1455,
+              "line_end": 1455,
               "metric_value": 0.0
             },
             {
               "entity_name": "[unused_variable] \"_expanded_components\" is not accessed",
               "file_path": "diagram_analysis/diagram_generator.py",
-              "line_start": 1393,
-              "line_end": 1393,
+              "line_start": 1618,
+              "line_end": 1618,
               "metric_value": 0.0
             },
             {
               "entity_name": "[unused_variable] \"_scope_id\" is not accessed",
               "file_path": "diagram_analysis/diagram_generator.py",
-              "line_start": 1460,
-              "line_end": 1460,
+              "line_start": 1693,
+              "line_end": 1693,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_i\" is not accessed",
+              "file_path": "infra/install.py",
+              "line_start": 742,
+              "line_end": 742,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_exc_type\" is not accessed",
+              "file_path": "static_analyzer/__init__.py",
+              "line_start": 338,
+              "line_end": 338,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"ignore_manager\" is not accessed",
+              "file_path": "static_analyzer/engine/adapters/typescript_adapter.py",
+              "line_start": 42,
+              "line_end": 42,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_variable] \"_key_tail\" is not accessed",
+              "file_path": "agents/llm_errors.py",
+              "line_start": 191,
+              "line_end": 191,
               "metric_value": 0.0
             }
           ]
@@ -205,10 +247,52 @@
           "description": "Unused import statements that should be removed",
           "entities": [
             {
-              "entity_name": "[unused_import] Import \"track_analysis\" is not accessed",
-              "file_path": "codeboarding_workflows/analysis.py",
-              "line_start": 36,
-              "line_end": 36,
+              "entity_name": "[unused_import] Import \"ANALYSIS_FILENAME\" is not accessed",
+              "file_path": "infra/utils.py",
+              "line_start": 10,
+              "line_end": 10,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_import] Import \"to_absolute_path\" is not accessed",
+              "file_path": "infra/utils.py",
+              "line_start": 11,
+              "line_end": 11,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unused_import] Import \"to_absolute_path\" is not accessed",
+              "file_path": "infra/repo_utils/__init__.py",
+              "line_start": 13,
+              "line_end": 13,
+              "metric_value": 0.0
+            }
+          ]
+        },
+        {
+          "severity": "info",
+          "threshold": 0,
+          "description": "Code that cannot be reached during execution",
+          "entities": [
+            {
+              "entity_name": "[unreachable_code] Type analysis indicates code is unreachable",
+              "file_path": "infra/repo_utils/__init__.py",
+              "line_start": 86,
+              "line_end": 86,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unreachable_code] Code is unreachable",
+              "file_path": "infra/tool_registry/manifest.py",
+              "line_start": 17,
+              "line_end": 17,
+              "metric_value": 0.0
+            },
+            {
+              "entity_name": "[unreachable_code] Code is unreachable",
+              "file_path": "infra/tool_registry/manifest.py",
+              "line_start": 139,
+              "line_end": 150,
               "metric_value": 0.0
             }
           ]
@@ -218,19 +302,37 @@
   ],
   "file_summaries": [
     {
+      "file_path": "infra/utils.py",
+      "total_findings": 4,
+      "warning_findings": 2,
+      "composite_risk_score": 50.0
+    },
+    {
       "file_path": "diagram_analysis/diagram_generator.py",
-      "total_findings": 12,
+      "total_findings": 14,
       "warning_findings": 0,
       "composite_risk_score": 50.0
     },
     {
-      "file_path": "codeboarding_workflows/analysis.py",
+      "file_path": "infra/repo_utils/__init__.py",
+      "total_findings": 3,
+      "warning_findings": 1,
+      "composite_risk_score": 35.0
+    },
+    {
+      "file_path": "static_analyzer/__init__.py",
       "total_findings": 2,
       "warning_findings": 1,
       "composite_risk_score": 25.0
     },
     {
       "file_path": "agents/llm_config.py",
+      "total_findings": 2,
+      "warning_findings": 0,
+      "composite_risk_score": 20.0
+    },
+    {
+      "file_path": "infra/tool_registry/manifest.py",
       "total_findings": 2,
       "warning_findings": 0,
       "composite_risk_score": 20.0
@@ -248,19 +350,19 @@
       "composite_risk_score": 10.0
     },
     {
+      "file_path": "infra/install.py",
+      "total_findings": 1,
+      "warning_findings": 0,
+      "composite_risk_score": 10.0
+    },
+    {
+      "file_path": "static_analyzer/engine/adapters/typescript_adapter.py",
+      "total_findings": 1,
+      "warning_findings": 0,
+      "composite_risk_score": 10.0
+    },
+    {
       "file_path": "agents/llm_errors.py",
-      "total_findings": 1,
-      "warning_findings": 0,
-      "composite_risk_score": 10.0
-    },
-    {
-      "file_path": "agents/retry.py",
-      "total_findings": 1,
-      "warning_findings": 0,
-      "composite_risk_score": 10.0
-    },
-    {
-      "file_path": "static_analyzer/__init__.py",
       "total_findings": 1,
       "warning_findings": 0,
       "composite_risk_score": 10.0

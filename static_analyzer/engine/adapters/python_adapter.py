@@ -8,6 +8,7 @@ from static_analyzer.engine.language_adapter import LanguageAdapter
 
 
 class PythonAdapter(LanguageAdapter):
+    VERSION = 1
 
     @property
     def language(self) -> str:

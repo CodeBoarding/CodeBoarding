@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class TypeScriptAdapter(LanguageAdapter):
+    VERSION = 1
 
     @property
     def results_language(self) -> Language:
@@ -43,7 +44,11 @@ class TypeScriptAdapter(LanguageAdapter):
         # that needs an inferred type -- ``.then(t => t.serialize())`` -- comes back empty on a cold start.
         # Why the plugin: a call into a sibling workspace package of an uninstalled, unbuilt checkout resolves nowhere;
         # the plugin resolves it to the member's sources (see ``typescript_workspace``).
+        # Why no type acquisition: tsserver otherwise downloads ``@types`` for a JavaScript file's uninstalled
+        # requires in the background, so whether ``which(...)`` resolves to its local binding raced the download
+        # and the graph depended on the machine's typings cache.
         return {
+            "disableAutomaticTypingAcquisition": True,
             "tsserver": {"useSyntaxServer": "never"},
             "plugins": [{"name": PLUGIN_NAME, "location": str(PLUGIN_LOCATION)}],
         }

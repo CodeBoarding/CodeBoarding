@@ -1,10 +1,12 @@
+import copy
 import json
 import logging
 import os
+import re
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
@@ -29,7 +31,8 @@ from diagram_analysis.incremental_update import (
 )
 from agents.incremental_results import RecursiveScopeUpdateResult
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
-from agents.llm_config import initialize_agent_llm
+from agents import LLM_VERSION
+from agents.llm_config import get_current_agent_model_ref, initialize_agent_llm
 from agents.llm_errors import LLMAuthError, LLMQuotaError, is_quota_exhausted, llm_failure_properties
 from agents.relation_edges import (
     index_relation_endpoints,
@@ -39,26 +42,31 @@ from agents.relation_edges import (
 from agents.scope_ids import ROOT_SCOPE_ID
 from infra.clustering_ids import CodeBoardingClusterIds
 from infra.constants import ROOT_DOCUMENT_NAMES
+from agents.llm_renderers.scope import Previous, shown_name
 from agents.scope_analysis_agent import ScopeAnalysisAgent
 from agents.content_hash import SourceCache, hash_repo_source_files, tree_hash_from_file_hashes
 from diagram_analysis.analysis_json import (
+    OUTPUT_VERSION,
+    BuiltWith,
     FileCoverageReport,
     FileCoverageSummary,
     NotAnalyzedFile,
+    RunRecord,
     file_nested_relation_edges,
 )
 from diagram_analysis.exceptions import (
     ClusteringScopeUnavailableError,
     ScopeContainmentError,
     ScopeSemanticsError,
+    UnreadableAnalysisError,
 )
 from diagram_analysis.file_coverage import FileCoverage
 from diagram_analysis.file_index import build_files_index, refresh_method_spans_from_cfg
-from diagram_analysis.io_utils import load_analysis_metadata, save_analysis, write_fingerprint
-from diagram_analysis.incremental_changes import compute_changed_members
+from diagram_analysis.io_utils import load_analysis_metadata, load_full_analysis, save_analysis, write_fingerprint
+from diagram_analysis.incremental_changes import compute_changed_members, members_with_changed_calls
 from diagram_analysis.scope_assembly import ScopeAssembler
 from infra.repo_utils.path_utils import normalize_repo_path
-from infra.utils import sanitize
+from infra.utils import ANALYSIS_FILENAME, sanitize
 from diagram_analysis.scope_plan import plan_scope_result_update
 from diagram_analysis.tree_shape import absorb_single_child_components
 from health.config import initialize_health_dir, load_health_config
@@ -69,15 +77,17 @@ from infra.monitoring.paths import get_monitoring_run_dir
 from infra.repo_utils.change_detector import ChangeSet
 from infra.repo_utils.ignore import RepoIgnoreManager
 from static_analyzer import StaticAnalysisFatalError, StaticAnalyzer, get_static_analysis
-from static_analyzer.analysis_cache import StaticAnalysisCache
+from static_analyzer.analysis_cache import STATIC_ANALYSIS_TAG, StaticAnalysisCache, built_keys, moved_languages
 from static_analyzer.analysis_result import StaticAnalysisResults
 from diagram_analysis.reference_resolver import StaticReferenceResolver
 from diagram_analysis.cluster_relations import (
     build_global_node_to_component_map,
     build_global_relations,
     is_self_or_descendant,
+    iter_ancestor_ids,
 )
 from static_analyzer.clustering import (
+    GROUPING_VERSION,
     ClusterGroup,
     ClusterScopeResult,
 )
@@ -89,6 +99,7 @@ from static_analyzer.config import SOURCE_EXTENSION_TO_LANGUAGE, AdapterName
 from static_analyzer.programming_language import ProgrammingLanguage
 from static_analyzer.scanner import ProjectScanner
 from infra.monitoring.telemetry.events import track_analysis, track_unhashed_members
+from infra.monitoring.telemetry.schemas import Carry
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +123,7 @@ def _empty_analysis_message(repo_name: str, scanned: list[ProgrammingLanguage]) 
     )
 
 
-def _component_depth(component_id: str | None) -> int:
+def component_depth(component_id: str | None) -> int:
     """Return the absolute diagram depth for a hierarchical component id."""
     if not component_id:
         return 1
@@ -122,9 +133,7 @@ def _component_depth(component_id: str | None) -> int:
 def _component_expansion_seeds(components: list[Component], max_depth: int) -> list[tuple[Component, int]]:
     """Return components that may still be expanded, paired with absolute depth."""
     return [
-        (component, depth)
-        for component in components
-        if (depth := _component_depth(component.component_id)) < max_depth
+        (component, depth) for component in components if (depth := component_depth(component.component_id)) < max_depth
     ]
 
 
@@ -525,6 +534,62 @@ def _incremental_changed_component_ids(
     return changed
 
 
+def carrier_of(carried: Mapping[str, str]) -> Callable[[str], str]:
+    """Who continues an endpoint, of *carried* (live id to the old id it continues): ``""`` for none.
+
+    An endpoint belongs to the component carried from its nearest ancestor-or-self. Why a lookup built once: it is
+    asked for every end of every relation, and walking the ancestors keeps each answer to the endpoint's depth.
+    """
+    continues: dict[str, str] = {}
+    for new, old in carried.items():
+        continues[old] = max(continues.get(old, new), new)
+
+    def carrier(endpoint: str) -> str:
+        return next((continues[ancestor] for ancestor in iter_ancestor_ids(endpoint) if ancestor in continues), "")
+
+    return carrier
+
+
+def drawn_by_calls(relation: Relation) -> bool:
+    """Whether call edges draw *relation*. Why it matters: the model may draw one without any between parents."""
+    return bool(relation.all_edges or relation.key_edges)
+
+
+def lift_relations(relations: Iterable[Relation], leaves: Mapping[str, Component]) -> dict[tuple[str, str], Relation]:
+    """*relations* keyed by the *leaves* they land on: each end of one calls draw goes to the leaf that is it or its
+    ancestor; one without calls stays where the model drew it.
+
+    Why: a tree that lost levels below a component folds them into it, and a relation keyed by a component that
+    since gained children holds no leaf's edges. Relations landing on one pair merge, combining their call edges
+    under the label of the one with the most; one inside a single leaf, or with an end no leaf holds, goes.
+    """
+    carrier = carrier_of({leaf: leaf for leaf in leaves})
+    landed: dict[tuple[str, str], list[Relation]] = {}
+    unlifted: dict[tuple[str, str], Relation] = {}
+    for relation in relations:
+        if not drawn_by_calls(relation):
+            unlifted[(relation.src_id, relation.dst_id)] = relation
+            continue
+        pair = (carrier(relation.src_id), carrier(relation.dst_id))
+        if pair[0] and pair[1] and pair[0] != pair[1]:
+            landed.setdefault(pair, []).append(relation)
+    lifted = {
+        (source, target): max(group, key=lambda relation: len(relation.all_edges)).model_copy(
+            deep=True,
+            update={
+                "src_id": source,
+                "dst_id": target,
+                "src_name": leaves[source].name,
+                "dst_name": leaves[target].name,
+                "all_edges": Relation.unique_edges([edge for relation in group for edge in relation.all_edges]),
+                "key_edges": Relation.unique_edges([edge for relation in group for edge in relation.key_edges]),
+            },
+        )
+        for (source, target), group in landed.items()
+    }
+    return {**unlifted, **lifted}
+
+
 def distinguish_expanded_component_names(
     root_analysis: AnalysisInsights,
     sub_analyses: dict[str, AnalysisInsights],
@@ -533,26 +598,28 @@ def distinguish_expanded_component_names(
 
     Why: renderers write the root under a fixed name and one document per expanded component
     under ``sanitize(name)``, case-insensitively; scopes named in parallel can still collide.
+    The `` (id)`` suffix an earlier save added goes first, so a component no longer expanded,
+    or no longer colliding, gets its plain name back.
     """
     scopes = {ROOT_SCOPE_ID: root_analysis, **sub_analyses}
-    expanded = {
-        component.component_id: component
-        for scope_analysis in scopes.values()
-        for component in scope_analysis.components
-        if component.component_id in sub_analyses
-    }
+    components = {component.component_id: component for scope in scopes.values() for component in scope.components}
     renamed: list[tuple[str, str, str]] = []
     taken = {sanitize(name).casefold() for name in ROOT_DOCUMENT_NAMES}
-    for component_id in CodeBoardingClusterIds.sort(set(expanded)):
-        component = expanded[component_id]
-        key = sanitize(component.name).casefold()
-        if key not in taken:
-            taken.add(key)
+    for component_id in CodeBoardingClusterIds.sort(set(components)):
+        component = components[component_id]
+        new_name = re.sub(rf" \({re.escape(component_id)}\)_*$", "", component.name)
+        if component_id in sub_analyses:
+            key = sanitize(new_name).casefold()
+            if key in taken:
+                new_name = f"{new_name} ({component_id})"
+                while sanitize(new_name).casefold() in taken:
+                    new_name += "_"
+                logger.warning(
+                    "Expanded components would share document '%s'; renamed %s to %r", key, component_id, new_name
+                )
+            taken.add(sanitize(new_name).casefold())
+        if new_name == component.name:
             continue
-        new_name = f"{component.name} ({component_id})"
-        while sanitize(new_name).casefold() in taken:
-            new_name += "_"
-        taken.add(sanitize(new_name).casefold())
         old_name = component.name
         component.name = new_name
         for scope_analysis in scopes.values():
@@ -562,7 +629,6 @@ def distinguish_expanded_component_names(
                 if relation.dst_id == component_id and relation.dst_name == old_name:
                     relation.dst_name = new_name
         renamed.append((component_id, old_name, new_name))
-        logger.warning("Expanded components would share document '%s'; renamed %s to %r", key, component_id, new_name)
     return renamed
 
 
@@ -580,6 +646,9 @@ class DiagramGenerator:
         monitoring_enabled: bool = False,
         static_analyzer: StaticAnalyzer | None = None,
         changes: ChangeSet | None = None,
+        force_full_analysis: bool = False,
+        carry: Carry | None = Carry.NAMES,
+        source_sha: str | None = None,
     ):
         self.repo_location = repo_location
         self.temp_folder = temp_folder
@@ -590,7 +659,13 @@ class DiagramGenerator:
         self.run_id = run_id
         self.log_path = log_path
         self.monitoring_enabled = monitoring_enabled
-        self.force_full_analysis = False  # Set to True to skip incremental updates
+        self.force_full_analysis = force_full_analysis  # Set to True to skip incremental updates
+        self.carry = carry  # None for a run told to start from nothing (the CLI's --force)
+        # What a full run shows the model of the analysis it replaces, and what it reports it carried.
+        self._previous: Previous | None = None
+        self.carry_used: Carry | None = None
+        self.components_carried: int | None = None
+        self.names_reused: int | None = None
         # Source-tree changeset for the iterative path: the files the warm-start re-LSPs and
         # the members whose bodies changed. ``None`` is a full run.
         self.changes: ChangeSet | None = changes
@@ -602,6 +677,15 @@ class DiagramGenerator:
         # A component owning one of these counts as changed even with no body-hash or membership
         # change, so its metadata and global relations are re-derived, not carried over stale.
         self._changed_unattributed_files: set[str] = set()
+        # The members a language analysed again in full now calls differently, though their files did not change;
+        # the update reads it to tell a resave from an incremental run.
+        self.members_with_moved_calls: set[str] = set()
+        # The components an update found holding less code than before (deleted or moved files): described again,
+        # their names kept by the usual overlap rule.
+        self._components_that_lost_code: set[str] = set()
+        # The static cache came back as it is, so there is nothing to write; or the run rebuilt a language and saves
+        # it only with the finished analysis.
+        self._static_analysis_unsaved = False
         # Incremental-only baseline captured at the top of ``generate_analysis_incremental``,
         # so the save-time global relation rebuild can carry an edge between two unchanged
         # components over verbatim instead of re-deriving (and re-labelling) it.
@@ -613,10 +697,10 @@ class DiagramGenerator:
         # necessarily a body-hash change), so its relations may legitimately relabel — the
         # save-time global rebuild must treat it as changed.
         self._baseline_member_keys: dict[str, frozenset[tuple[str, str]]] = {}
-        # Whole-tree content hash, stamped into the pkl's sibling .sha file as the
-        # diff base for the next warm-start (NOT a cache gate). ``prepare_analysis``
+        # Whole-tree content hash, stamped into the pkl's sibling .sha file to name
+        # the source state it reflects (NOT a cache gate). ``prepare_analysis``
         # fills it from the live tree when unset; ``None`` is a tag-less save.
-        self.source_sha: str | None = None
+        self.source_sha = source_sha
         # Whole-tree ``{posix_path: sha16}`` fingerprint, computed once per run and
         # reused for source_sha, the sidecar, and every save's source_tree_hash
         # instead of re-walking the tree each time.
@@ -624,6 +708,11 @@ class DiagramGenerator:
         self._static_analyzer = static_analyzer
 
         self.static_analysis: StaticAnalysisResults | None = None  # Cache static analysis for reuse
+        # What each stage of this run is built with, recorded by the final save; set with the static analysis.
+        self.built_with: BuiltWith | None = None
+        # What a progress save records: the analysis on disk until the final save, so a run killed midway is not
+        # taken for a finished one. A full run's tree is new, so it records no versions.
+        self._progress_record = RunRecord(depth_cap, None)
         self.clustering_hierarchy: ClusterScopeResult | None = None
         # The tree specification the components are drawn from: drafted by a full analysis,
         # read back by every run that builds on one, persisted with every save.
@@ -682,6 +771,36 @@ class DiagramGenerator:
             static_analysis = self._get_static_with_new_analyzer()
 
         self.static_analysis = static_analysis
+        current = BuiltWith(
+            static_tag=STATIC_ANALYSIS_TAG,
+            static_keys=built_keys(static_analysis),
+            grouping_version=GROUPING_VERSION,
+            llm_version=LLM_VERSION,
+            model=get_current_agent_model_ref(),
+            output_version=OUTPUT_VERSION,
+        )
+        if not incremental and target_component is None and not static_analysis.present_languages():
+            scanned = ProjectScanner(self.repo_location).scan()
+            raise StaticAnalysisFatalError(_empty_analysis_message(self.repo_name, scanned))
+        recorded: BuiltWith | None = None
+        if incremental or target_component is not None:
+            stored = load_analysis_metadata(Path(self.output_dir)) or {}
+            recorded = BuiltWith.model_validate(stored["built_with"]) if stored.get("built_with") else None
+            self._progress_record = RunRecord(int(stored.get("depth_cap", self.depth_cap)), recorded)
+            # A partial run expands one component and leaves the rest as other versions built them.
+            self.built_with = recorded if target_component is not None else current
+        else:
+            self.built_with = current
+        if static_analysis.read_as_is is not None:
+            pass  # nothing to write
+        elif static_analysis.rebuilt_languages:
+            # Why after the run: a retry that found the rebuilt graph as its base would see no call that changed.
+            self._static_analysis_unsaved = target_component is None
+        elif target_component is None or (recorded is not None and recorded.static_keys == current.static_keys):
+            # Why now: a run that fails in a later stage keeps it, so the retry re-analyses only the files that moved.
+            # Not a partial run's over other keys than the analysis records: the next update would take it for a
+            # failed run's rebuild and regroup.
+            self._persist_static_analysis_artifact()
         depth = hierarchy_depth if hierarchy_depth is not None else self.depth_cap
         if incremental:
             root_analysis = persisted_scopes.get(ROOT_SCOPE_ID)
@@ -693,12 +812,49 @@ class DiagramGenerator:
             self.tree_spec = self._stored_tree_spec()
             self._incremental_preparation = self._prepare_incremental_clustering(root_analysis, sub_analyses, depth)
         elif target_component is None:
-            if not static_analysis.present_languages():
-                scanned = ProjectScanner(self.repo_location).scan()
-                raise StaticAnalysisFatalError(_empty_analysis_message(self.repo_name, scanned))
+            # Why not tied to force_full_analysis: that drops the static cache, as the engine-change recovery must,
+            # and the recovery is the rerun that most needs the previous ids and names.
+            carry = self.carry
+            previous_scopes, previous_spec = self._previous_analysis() if carry is not None else ({}, None)
             service = ClusteringService(self.repo_location)
-            self.clustering_hierarchy = service.build_full_hierarchy(static_analysis, depth)
+            self.clustering_hierarchy = service.build_full_hierarchy(
+                static_analysis, depth, previous_scopes, previous_spec
+            )
             self.tree_spec = service.spec
+            new_ids = {old_id: new_id for new_id, old_id in service.carried_from.items()}
+            if carry is Carry.NAMES and previous_scopes:
+                # The save draws relations between the deepest components, so a carried pair takes the label of the
+                # shallowest old relation that runs from inside one of its old components to inside the other.
+                labels: dict[tuple[str, str], str] = {}
+                for relation in sorted(
+                    (relation for scope in previous_scopes.values() for relation in scope.components_relations),
+                    key=lambda relation: relation.src_id.count(".") + relation.dst_id.count("."),
+                ):
+                    sources, targets = (
+                        [".".join(parts[:end]) for end in range(1, len(parts) + 1)]
+                        for parts in (relation.src_id.split("."), relation.dst_id.split("."))
+                    )
+                    for source in sources:
+                        for target in targets:
+                            if source != target and source in new_ids and target in new_ids:
+                                labels.setdefault((new_ids[source], new_ids[target]), relation.relation)
+                self._previous = Previous(
+                    components={
+                        new_ids[component.component_id]: component
+                        for scope in previous_scopes.values()
+                        for component in scope.components
+                        if component.component_id in new_ids
+                    },
+                    relations=labels,
+                    descriptions={
+                        new_ids.get(scope_id, scope_id): scope.description
+                        for scope_id, scope in previous_scopes.items()
+                        if scope_id == ROOT_SCOPE_ID or scope_id in new_ids
+                    },
+                )
+            self.carry_used = carry if previous_scopes else None
+            self.components_carried = len(service.carried_from)
+            self.names_reused = 0
         else:
             # A partial run expands one component of an existing analysis, so it replays the
             # specification that analysis was drawn from rather than drafting a new one.
@@ -733,6 +889,31 @@ class DiagramGenerator:
             with open(code_stats_file, "w", encoding="utf-8") as f:
                 json.dump(static_stats, f, indent=2)
             logger.debug(f"Written code_stats.json to {code_stats_file}")
+
+    def _previous_analysis(self) -> tuple[dict[str, AnalysisInsights], TreeSpec | None]:
+        """The analysis a full run replaces, read before the first progress save overwrites it.
+
+        Why an unreadable file is not fatal: the run rewrites it and loses only the ids it held, while a non-zero
+        exit would fail the GitHub Action.
+        """
+        if not (Path(self.output_dir) / ANALYSIS_FILENAME).is_file():
+            return {}, None
+        try:
+            loaded = load_full_analysis(Path(self.output_dir))
+        except UnreadableAnalysisError as error:
+            logger.warning("Not carrying ids from the previous analysis in %s: %s", self.output_dir, error)
+            return {}, None
+        if loaded is None or not loaded[0].components:
+            return {}, None
+        root_analysis, sub_analyses = loaded
+        stored_spec = (load_analysis_metadata(Path(self.output_dir)) or {}).get("tree_spec")
+        try:
+            spec = TreeSpec.from_dict(stored_spec) if stored_spec else None
+        except (AttributeError, TypeError, ValueError) as error:
+            # Ids carry without it, as from an analysis saved before it existed: only which ids were retired is lost.
+            logger.warning("Carrying ids without the previous tree specification, which does not parse: %s", error)
+            spec = None
+        return {ROOT_SCOPE_ID: root_analysis, **sub_analyses}, spec
 
     def _stored_tree_spec(self) -> TreeSpec:
         """The specification the baseline analysis.json was drawn from."""
@@ -798,6 +979,7 @@ class DiagramGenerator:
                 changed_files,
                 incremental,
                 enclosing_names=enclosing_names,
+                previous=self._previous,
             )
         except (LLMAuthError, LLMQuotaError, ScopeSemanticsError):
             raise
@@ -889,13 +1071,16 @@ class DiagramGenerator:
             }
             if not editable_ids:
                 continue
+            # Why the members from before deleted files were scrubbed: after the scrub, a component that lost code would
+            # still match its old self and keep a name about what is gone.
             locked_ids = frozenset(
                 group.group_id
                 for group in scope.groups
                 if group.group_id in editable_ids
                 and group.group_id not in unnatural_ids
-                and group.group_id in baseline_membership.meta_by_id
-                and self._group_member_keys(group, scope) == baseline_membership.meta_by_id[group.group_id].member_keys
+                and (meta := baseline_membership.meta_by_id.get(group.group_id)) is not None
+                and self._group_member_keys(group, scope)
+                == self._baseline_member_keys.get(group.group_id, meta.member_keys)
             )
             self._enrich_scope(
                 scope,
@@ -1001,9 +1186,12 @@ class DiagramGenerator:
         """Replay the stored specification and capture the incremental change context."""
         assert self.static_analysis is not None
         if self.static_analysis.incremental_base_results is None:
-            error = IncrementalCacheMissingError(self.output_dir)
-            logger.error("%s", error)
-            raise error
+            if self.changes is None or self.changes.files:
+                error = IncrementalCacheMissingError(self.output_dir)
+                logger.error("%s", error)
+                raise error
+            # Why: with no file changed since the analysis, the graph it was built over is today's.
+            self.static_analysis.incremental_base_results = copy.copy(self.static_analysis)
 
         self._baseline_component_ids = {
             component.component_id
@@ -1025,6 +1213,14 @@ class DiagramGenerator:
             if node.file_path
         }
         remove_deleted_files(root_analysis, sub_analyses, live_files)
+        # Why: what a component's description says may be about the code it lost (a deleted or moved file).
+        self._components_that_lost_code = {
+            component.component_id
+            for _scope_id, analysis in _iter_incremental_scopes(root_analysis, sub_analyses)
+            for component in analysis.components
+            if component.component_id
+            and self._baseline_member_keys.get(component.component_id, frozenset()) - _member_keys(component)
+        }
 
         changed_members = (
             compute_changed_members(
@@ -1036,7 +1232,21 @@ class DiagramGenerator:
             if self.changes is not None
             else None
         )
-        self._changed_members = changed_members.members if changed_members is not None else set()
+        # A language analysed again in full (its adapter VERSION moved, or a change altered how imports resolve), or
+        # with a project the cache lacked, can find other calls in files that did not change, which the content diff
+        # above cannot see.
+        moved_calls = members_with_changed_calls(
+            self.static_analysis.incremental_base_results,
+            self.static_analysis,
+            self.static_analysis.rebuilt_languages,
+        )
+        self.members_with_moved_calls = moved_calls.members
+        if moved_calls.members:
+            rebuilt = sorted(language.value for language in self.static_analysis.rebuilt_languages)
+            logger.info(f"{len(moved_calls.members)} member(s) of {rebuilt} call differently after the rebuild.")
+        self._changed_members = moved_calls.members | (
+            changed_members.members if changed_members is not None else set()
+        )
         self._changed_unattributed_files = changed_members.unattributed_files if changed_members is not None else set()
 
         baseline_membership = _capture_membership_baseline(root_analysis, sub_analyses)
@@ -1051,12 +1261,15 @@ class DiagramGenerator:
             persisted,
             self.repo_location,
             self.output_dir,
+            self.changes.added_files if self.changes is not None else (),
         )
         self.tree_spec = service.spec
         return _IncrementalPreparation(
             structure_changed=hierarchy_differs(self.clustering_hierarchy, persisted),
             baseline_membership=baseline_membership,
-            has_membership_changes=changed_members.has_membership_changes if changed_members is not None else False,
+            has_membership_changes=moved_calls.has_membership_changes
+            or bool(self._components_that_lost_code)
+            or (changed_members.has_membership_changes if changed_members is not None else False),
             has_source_changes=bool(self._changed_members or self._changed_unattributed_files),
         )
 
@@ -1188,21 +1401,6 @@ class DiagramGenerator:
             f.write(report.model_dump_json(indent=2, exclude_none=True))
         logger.info(f"File coverage report written to {coverage_path}")
 
-    def _changed_files_for_static_analysis(self) -> set[Path] | None:
-        """Absolute changed-file paths from the incremental ChangeSet, or None.
-
-        Incremental analysis always carries a git-free ``ChangeSet`` (the
-        fingerprint diff). We hand those files to the static-analysis warm-start
-        so it re-LSPs exactly them without shelling out to git. None means "no
-        ChangeSet" (a full run) and leaves the warm-start to its own git scoping;
-        an empty set means "incremental, nothing changed" and correctly re-LSPs
-        zero files instead of falling back to a full re-LSP via git.
-        """
-        if self.changes is None:
-            return None
-        rel_paths = self.changes.added_files + self.changes.modified_files + self.changes.deleted_files
-        return {(self.repo_location / rel).resolve() for rel in rel_paths}
-
     def _get_static_with_injected_analyzer(self) -> StaticAnalysisResults:
         """Run the injected analyzer with the configured cache policy."""
         assert self._static_analyzer is not None
@@ -1212,11 +1410,11 @@ class DiagramGenerator:
             logger.info("Force full analysis: skipping static analysis cache")
         if disable_reuse:
             logger.info("CODEBOARDING_DISABLE_CACHE_REUSE set; skipping static analysis cache")
-        self._static_analyzer.changed_files = self._changed_files_for_static_analysis()
         result = self._static_analyzer.analyze(
             skip_cache=skip_cache,
             source_sha=self.source_sha,
             cache_dir=self.output_dir,
+            source_file_hashes=self._source_tree_fingerprint_map(),
         )
         result.diagnostics = self._static_analyzer.collected_diagnostics
         return result
@@ -1229,18 +1427,45 @@ class DiagramGenerator:
             logger.info("Force full analysis: skipping static analysis cache")
         if disable_reuse:
             logger.info("CODEBOARDING_DISABLE_CACHE_REUSE set; skipping static analysis cache")
+        current = None if skip_cache else self._static_cache_of_this_tree()
+        if current is not None:
+            return current
         return get_static_analysis(
             self.repo_location,
             skip_cache=skip_cache,
             source_sha=self.source_sha,
             cache_dir=self.output_dir,
-            changed_files=self._changed_files_for_static_analysis(),
+            source_file_hashes=self._source_tree_fingerprint_map(),
         )
 
+    def _static_cache_of_this_tree(self) -> StaticAnalysisResults | None:
+        """The static cache when it was built over today's tree by today's adapters: read as it is, no analyzer.
+
+        Why: an analyzer prepares every project (installs, restores, starts servers) before it finds nothing to do.
+        That holds for a regroup or a full run over an unchanged tree, and for the run after one that failed past
+        saving the cache. Loaded when no file is known to have changed, or when the tag's tree hash is today's, so
+        an update whose files did change does not load the pkl here and again in the analyzer.
+        """
+        cache = StaticAnalysisCache(self.output_dir, self.repo_location)
+        if self.changes is not None and self.changes.files and cache.source_sha() != self._source_tree_hash():
+            return None
+        loaded = cache.load()
+        if loaded is None:
+            return None
+        cached, _sha, recorded = loaded
+        if cached.source_file_hashes != self._source_tree_fingerprint_map() or moved_languages(
+            recorded, recorded.keys()
+        ):
+            return None
+        logger.info("No file and no adapter moved since the static analysis; reading it as it is.")
+        cached.read_as_is = recorded
+        # The graph an update diffs against is the cache's, as when the analyzer finds nothing to re-analyse.
+        cached.incremental_base_results = copy.copy(cached)
+        return cached
+
     def _persist_static_analysis_artifact(self) -> None:
-        """Persist the static-analysis artifact."""
-        if self.static_analysis is None:
-            return
+        """Save the static analysis as ``static_analysis.pkl`` with its source-state tag."""
+        assert self.static_analysis is not None
         if self.source_sha is None:
             raise RuntimeError("Cannot persist static analysis without a source SHA")
         StaticAnalysisCache(self.output_dir, self.repo_location).save(self.static_analysis, source_sha=self.source_sha)
@@ -1261,7 +1486,7 @@ class DiagramGenerator:
         graphs = self.static_analysis.available_cfgs()
         if not graphs:
             raise ClusteringScopeUnavailableError(component.component_id, "no owned CFG nodes")
-        remaining_depth = max(1, hierarchy_depth - _component_depth(component.component_id))
+        remaining_depth = max(1, hierarchy_depth - component_depth(component.component_id))
         assert self.tree_spec is not None
         service = ClusteringService(self.repo_location)
         # The service replays the specification from the root down to this component, so the
@@ -1391,6 +1616,14 @@ class DiagramGenerator:
 
             # Process components using a frontier queue: submit children as soon as parent finishes.
             _expanded_components, sub_analyses = self._generate_subcomponents(analysis, root_components)
+            if self._previous is not None:
+                # Counted before the save reroots absorbed children, while ids are still those the model was shown.
+                shown = self._previous.components
+                self.names_reused = sum(
+                    component.component_id in shown and component.name == shown_name(shown[component.component_id])
+                    for scope in (analysis, *sub_analyses.values())
+                    for component in scope.components
+                )
 
             analysis_path = self.finalize_and_save(analysis, sub_analyses)
             logger.info(f"Analysis complete. Written unified analysis to {analysis_path}")
@@ -1418,8 +1651,8 @@ class DiagramGenerator:
                 source_tree_hash=self._source_tree_hash(),
                 expandable_component_ids=expandable_ids,
                 sub_expandable_ids=sub_expandable_ids,
-                depth_cap=self.depth_cap,
                 tree_spec=self._tree_spec_dict(),
+                record=self._progress_record,
             )
         finally:
             for scope, scope_relations in zip(scopes, relations):
@@ -1455,12 +1688,27 @@ class DiagramGenerator:
                 self._changed_members,
                 self._changed_unattributed_files,
             )
-            live_ids = {
-                component.component_id
+            live = {
+                component.component_id: component
                 for _scope_id, analysis in _iter_incremental_scopes(root_analysis, sub_analyses)
                 for component in analysis.components
                 if component.component_id
             }
+            live_ids = set(live)
+            parents = {scope_id for scope_id, sub in sub_analyses.items() if sub.components}
+            leaves = {
+                component_id: component for component_id, component in live.items() if component_id not in parents
+            }
+            # The relations calls draw join the baseline's leaves, which a change of depth moves. A component that
+            # gained or lost children since is no untouched end of one.
+            carrier = carrier_of({leaf: leaf for leaf in leaves})
+            changed_ids |= {
+                lifted or endpoint
+                for relation in self._baseline_global_relations.values()
+                if drawn_by_calls(relation)
+                for endpoint in (relation.src_id, relation.dst_id)
+                if (lifted := carrier(endpoint)) != endpoint
+            } & live_ids
             live_qnames = {
                 qualified_name
                 for lang in self.static_analysis.get_languages()
@@ -1468,7 +1716,7 @@ class DiagramGenerator:
             }
             global_relations = preserve_unchanged_relations(
                 global_relations,
-                self._baseline_global_relations,
+                lift_relations(self._baseline_global_relations.values(), leaves),
                 changed_ids,
                 live_ids,
                 live_qnames,
@@ -1516,9 +1764,8 @@ class DiagramGenerator:
 
         ``finalize_for_save`` then ``save_analysis`` (stamped with the current
         ``source_tree_hash`` and file-coverage summary). ``persist_side_artifacts``
-        writes ``file_coverage.json``, the static-analysis cache, and
-        ``fingerprint.json``. The partial flow leaves source-state sidecars
-        unchanged and persists its updated lineage after this save.
+        writes ``file_coverage.json`` and ``fingerprint.json``; the partial flow
+        leaves them unchanged. The static-analysis cache was saved when it was built, or is saved here when the run rebuilt a language.
         """
         self.finalize_for_save(root_analysis, sub_analyses)
         if self._scopes_unnamed:
@@ -1548,13 +1795,19 @@ class DiagramGenerator:
             source_tree_hash=source_tree_hash,
             expandable_component_ids=expandable_component_ids,
             sub_expandable_ids=sub_expandable_ids,
-            depth_cap=self.depth_cap,
             tree_spec=self._tree_spec_dict(),
+            # A cap below the tree's realized depth would freeze later runs at that shallower depth (a partial
+            # run grafts a level below the cap); a progress save keeps the stored cap, so it may lag the tree.
+            record=RunRecord(
+                max([self.depth_cap, *(component_depth(scope_id) + 1 for scope_id in sub_analyses)]), self.built_with
+            ),
         ).resolve()
         track_unhashed_members(_unhashed_member_counts((root_analysis, *sub_analyses.values())), self.run_id)
         if persist_side_artifacts:
+            if self._static_analysis_unsaved:
+                self._persist_static_analysis_artifact()
+                self._static_analysis_unsaved = False
             self._write_file_coverage()
-            self._persist_static_analysis_artifact()
             # Whole-tree sidecar (not the component-only files block) so the next
             # incremental diffs the same set source_tree_hash covers.
             write_fingerprint(Path(self.output_dir), self._source_tree_fingerprint_map())
@@ -1706,8 +1959,15 @@ class DiagramGenerator:
                 apply_result.new_component_ids -= removed_ids
             _drop_removed_subtree_analyses(sub_analyses, apply_result.removed_ids | removed_ids)
 
+            # A deeper cap than the baseline's opens the components that cap left as leaves.
+            stored_depth = int((load_analysis_metadata(Path(self.output_dir)) or {}).get("depth_cap", self.depth_cap))
+            opened_ids = {
+                scope_id
+                for scope_id in hierarchy.preclustered_scopes
+                if scope_id not in sub_analyses and component_depth(scope_id) >= stored_depth
+            }
             created_components = _collect_components_by_id(
-                apply_result.new_component_ids,
+                apply_result.new_component_ids | opened_ids,
                 root_analysis,
                 sub_analyses,
             )
@@ -1715,7 +1975,7 @@ class DiagramGenerator:
                 component
                 for component in created_components
                 if component.component_id in hierarchy.preclustered_scopes
-                and _component_depth(component.component_id) < self.depth_cap
+                and component_depth(component.component_id) < self.depth_cap
             ]
             generated_scope_ids: frozenset[str] = frozenset()
             if new_components:
@@ -1745,7 +2005,7 @@ class DiagramGenerator:
                 hierarchy,
                 root_analysis,
                 sub_analyses,
-                apply_result.refresh_ids | apply_result.new_component_ids,
+                apply_result.refresh_ids | apply_result.new_component_ids | self._components_that_lost_code,
                 baseline_membership,
                 generated_scope_ids,
             )

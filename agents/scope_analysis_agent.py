@@ -29,6 +29,7 @@ from agents.llm_config import get_current_agent_context_window, get_current_prom
 from infra.monitoring.callbacks import MONITORING_CALLBACK
 from agents.llm_errors import ScopeContextTooLargeError, raise_if_auth_error
 from agents.llm_renderers import render_scope_context, scope_file_paths, scope_method_names
+from agents.llm_renderers.scope import Previous
 from agents.prompts import get_scope_analysis_prompts
 from agents.prompts.shared import SCOPE_NAME_RETRY_MESSAGE
 from agents.retry import LLM_MAX_ATTEMPTS, classify_llm_error, with_retries
@@ -205,6 +206,7 @@ class ScopeAnalysisAgent(MonitoringMixin):
         changed_files: frozenset[str] = frozenset(),
         incremental: bool = False,
         enclosing_names: Sequence[str] = (),
+        previous: Previous | None = None,
     ) -> ScopeAnalysisResult | None:
         """Run one bounded semantic analysis; None when the run ended without the structured answer."""
         context = RepoContext(
@@ -250,6 +252,7 @@ class ScopeAnalysisAgent(MonitoringMixin):
             incremental,
             enclosing_names,
             max_tokens=max(0, input_budget.max_tokens - prompt_tokens),
+            previous=previous,
         )
 
         def invoke(messages: list) -> dict:

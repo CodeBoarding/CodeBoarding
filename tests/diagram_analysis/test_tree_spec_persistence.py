@@ -9,7 +9,7 @@ from pathlib import Path
 from agents.agent_responses import AnalysisInsights, Component
 from diagram_analysis.diagram_generator import DiagramGenerator
 from diagram_analysis.io_utils import load_analysis_metadata, save_analysis
-from diagram_analysis.analysis_json import FileCoverageSummary
+from diagram_analysis.analysis_json import FileCoverageSummary, RunRecord
 from static_analyzer.clustering.exceptions import IncrementalCacheMissingError
 from static_analyzer.clustering.names.spec import SPEC_VERSION
 
@@ -37,7 +37,7 @@ class TestTreeSpecPersistence(unittest.TestCase):
             repo_name="repo",
             repo_dir=self.temp_dir,
             source_tree_hash="abc",
-            depth_cap=2,
+            record=RunRecord(2, None),
             tree_spec=tree_spec,
             file_coverage_summary=NO_COVERAGE,
         )

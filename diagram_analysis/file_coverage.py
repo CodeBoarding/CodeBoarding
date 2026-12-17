@@ -84,7 +84,7 @@ class FileCoverage:
         """Update existing file coverage incrementally based on changes.
 
         Merges existing coverage with current analysis results, applying
-        repository changes (deletions, renames) to maintain consistency.
+        repository deletions to maintain consistency.
 
         Args:
             existing_coverage: Previous file coverage data
@@ -104,7 +104,7 @@ class FileCoverage:
         existing_analyzed = {Path(p) for p in existing_coverage.get("analyzed_files", [])}
 
         # Apply changes to existing coverage
-        existing_analyzed = self._apply_changes(existing_analyzed, changes, normalized_all)
+        existing_analyzed = self._apply_changes(existing_analyzed, changes)
 
         # Merge with current analysis results
         # Current analysis takes precedence for files it analyzed
@@ -136,17 +136,14 @@ class FileCoverage:
         self,
         existing_analyzed: set[Path],
         changes: "ChangeSet",
-        all_files: set[Path],
     ) -> set[Path]:
         """Apply repository changes to existing analyzed file set.
 
-        Handles deleted files (remove from analyzed) and renamed files
-        (update path in analyzed set).
+        Removes deleted files from the analyzed set.
 
         Args:
             existing_analyzed: Current set of analyzed files (normalized paths)
             changes: Repository changes
-            all_files: Current set of all files in repository (normalized paths)
 
         Returns:
             Updated set of analyzed files after applying changes
@@ -158,17 +155,6 @@ class FileCoverage:
             deleted_normalized = normalize_path(deleted, self.repo_path)
             result.discard(deleted_normalized)
             logger.debug(f"Removed deleted file from coverage: {deleted_normalized}")
-
-        # Handle renames - update paths
-        for old_path, new_path in changes.renames.items():
-            old_normalized = normalize_path(old_path, self.repo_path)
-            new_normalized = normalize_path(new_path, self.repo_path)
-            if old_normalized in result:
-                result.discard(old_normalized)
-                # Only add new path if file still exists
-                if new_normalized in all_files:
-                    result.add(new_normalized)
-                    logger.debug(f"Updated renamed file in coverage: {old_normalized} -> {new_normalized}")
 
         return result
 

@@ -12,7 +12,7 @@ from agents.content_hash import (
     read_source_lines,
     tree_hash_from_file_hashes,
 )
-from diagram_analysis.analysis_json import build_unified_analysis_json, parse_unified_analysis
+from diagram_analysis.analysis_json import build_unified_analysis_json, parse_unified_analysis, RunRecord
 
 
 def test_method_entry_content_hash_defaults_empty():
@@ -37,7 +37,9 @@ def test_stored_analysis_keeps_file_and_method_content_hashes():
             content_hash="ff00",
         )
     }
-    stored = build_unified_analysis_json(analysis, [], "repo", repo_dir=Path("."), source_tree_hash="", depth_cap=1)
+    stored = build_unified_analysis_json(
+        analysis, [], "repo", repo_dir=Path("."), source_tree_hash="", record=RunRecord(1, None)
+    )
 
     parsed, _ = parse_unified_analysis(json.loads(stored))
 

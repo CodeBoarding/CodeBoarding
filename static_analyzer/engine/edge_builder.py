@@ -96,30 +96,6 @@ class DispatchIndex:
     # without its parameters is answered from here.
     declared_type_parameters: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
-    def _type_parameter_names(self, owner: SymbolInfo) -> tuple[str, ...]:
-        """The type parameters *owner* declares: from source where the server dropped them.
-
-        The parameters live by dispatch name. A symbol the source fallback names bare (``Base``, no
-        arity) is looked up by its simple name among the generic dispatch names.
-        """
-        written = _type_name(owner.name)
-        if (found := self.declared_type_parameters.get(written)) is not None:
-            return found
-        if "`" not in written:
-            # The source fallback names a generic type bare, so find its one suffixed dispatch name.
-            suffixed = [name for name in self.declared_type_parameters if name.rpartition("`")[0] == written]
-            if len(suffixed) == 1:
-                return self.declared_type_parameters[suffixed[0]]
-        return tuple(_type_parameter_names(owner.name))
-
-    def _dispatch_name(self, owner: SymbolInfo) -> str:
-        """The dispatch name *owner*'s bases are filed under, also when the symbol drops its arity."""
-        written = _type_name(owner.name)
-        if written in self.subclasses or any(written in arguments for arguments in self.type_arguments.values()):
-            return written
-        suffixed = [name for name in self.declared_type_parameters if name.rpartition("`")[0] == written]
-        return suffixed[0] if len(suffixed) == 1 else written
-
     def dispatches_to(self, owner: SymbolInfo, member: SymbolInfo) -> bool:
         """Whether a call on *owner* can actually land on *member*, a same-named member of a derived type."""
         found = self.modifiers.get(member.definition_location)
@@ -162,6 +138,30 @@ class DispatchIndex:
             owner = symbol.owner_qualified_name or _declaring_owner(qualified_name)
             member = qualified_name[len(owner) + 1 :] if owner else qualified_name
             index.setdefault((owner, _member_name_written(member)), []).append(symbol)
+
+    def _type_parameter_names(self, owner: SymbolInfo) -> tuple[str, ...]:
+        """The type parameters *owner* declares: from source where the server dropped them.
+
+        The parameters live by dispatch name. A symbol the source fallback names bare (``Base``, no
+        arity) is looked up by its simple name among the generic dispatch names.
+        """
+        written = _type_name(owner.name)
+        if (found := self.declared_type_parameters.get(written)) is not None:
+            return found
+        if "`" not in written:
+            # The source fallback names a generic type bare, so find its one suffixed dispatch name.
+            suffixed = [name for name in self.declared_type_parameters if name.rpartition("`")[0] == written]
+            if len(suffixed) == 1:
+                return self.declared_type_parameters[suffixed[0]]
+        return tuple(_type_parameter_names(owner.name))
+
+    def _dispatch_name(self, owner: SymbolInfo) -> str:
+        """The dispatch name *owner*'s bases are filed under, also when the symbol drops its arity."""
+        written = _type_name(owner.name)
+        if written in self.subclasses or any(written in arguments for arguments in self.type_arguments.values()):
+            return written
+        suffixed = [name for name in self.declared_type_parameters if name.rpartition("`")[0] == written]
+        return suffixed[0] if len(suffixed) == 1 else written
 
     def _spelled_under(
         self, subclass: SymbolInfo, base_name: str, seen: frozenset[str] = frozenset()
@@ -816,7 +816,7 @@ def _override_targets(
     """
     if dispatch is None:
         return []
-    owner_qname = parent_qualified_name(target.qualified_name)
+    owner_qname = target.owner_qualified_name or _declaring_owner(target.qualified_name)
     owner = st.symbols.get(owner_qname)
     if owner is None:
         return []
@@ -904,6 +904,25 @@ _BUILTIN_VALUE_TYPES = frozenset(
     }
 )
 _BUILTIN_REFERENCE_TYPES = frozenset({"string", "object", "dynamic", "System.String", "System.Object"})
+_BUILTIN_TYPE_ALIASES = {
+    "System.Boolean": "bool",
+    "System.Byte": "byte",
+    "System.SByte": "sbyte",
+    "System.Char": "char",
+    "System.Decimal": "decimal",
+    "System.Double": "double",
+    "System.Single": "float",
+    "System.Int32": "int",
+    "System.UInt32": "uint",
+    "System.IntPtr": "nint",
+    "System.UIntPtr": "nuint",
+    "System.Int64": "long",
+    "System.UInt64": "ulong",
+    "System.Int16": "short",
+    "System.UInt16": "ushort",
+    "System.String": "string",
+    "System.Object": "object",
+}
 
 
 def _canonical_parameter_type(parameter_type: str, dispatch: DispatchIndex, st: SymbolTable) -> str:
@@ -915,9 +934,10 @@ def _canonical_parameter_type(parameter_type: str, dispatch: DispatchIndex, st: 
 
 
 def _strip_reference_nullability(type_expr: str, dispatch: DispatchIndex, st: SymbolTable) -> str:
-    """Drop trailing reference `?` annotations on known reference types and arrays, recursively."""
+    """Normalize C# built-in/nullable-value spellings and strip reference ``?``, recursively."""
     nullable = type_expr.endswith("?")
     core = type_expr.rstrip("?") if nullable else type_expr
+    core = _BUILTIN_TYPE_ALIASES.get(core.removeprefix("global::"), core)
     if core.endswith("]") and "[" in core:
         bracket = _matching_open(core, len(core) - 1, "[", "]")
         if bracket is not None:
@@ -933,12 +953,26 @@ def _strip_reference_nullability(type_expr: str, dispatch: DispatchIndex, st: Sy
     if args_start is not None:
         head = core[:args_start]
         args = _split_top_level(core[args_start + 1 : -1])
-        rebuilt_args = ",".join(_strip_reference_nullability(arg, dispatch, st) for arg in args)
-        rebuilt = f"{head}<{rebuilt_args}>"
+        rebuilt_args = [_strip_reference_nullability(arg, dispatch, st) for arg in args]
+        if not nullable and len(rebuilt_args) == 1 and _is_nullable_value_wrapper(head, dispatch):
+            return f"{rebuilt_args[0]}?"
+        rebuilt = f"{head}<{','.join(rebuilt_args)}>"
         keep_q = nullable and not _is_known_reference_type(head, len(args), dispatch, st)
         return f"{rebuilt}{'?' if keep_q else ''}"
     keep_q = nullable and not _is_known_reference_type(core, 0, dispatch, st)
     return f"{core}{'?' if keep_q else ''}"
+
+
+def _is_nullable_value_wrapper(head: str, dispatch: DispatchIndex) -> bool:
+    """Return True when *head* names ``System.Nullable<T>`` rather than a user generic type."""
+    bare = head.removeprefix("global::")
+    if bare == "System.Nullable":
+        return True
+    return (
+        bare == "Nullable"
+        and "Nullable`1" not in dispatch.types
+        and "Nullable`1" not in dispatch.declared_type_parameters
+    )
 
 
 def _strip_tuple_element_nullability(element: str, dispatch: DispatchIndex, st: SymbolTable) -> str:
@@ -1066,7 +1100,7 @@ def _substituted(parameter_type: str, substitutions: dict[str, str]) -> str:
             return found.group(0)
         return substitutions.get(found.group(0), found.group(0))
 
-    return re.sub(r"[A-Za-z_]\w*", rewrite, parameter_type)
+    return re.sub(r"@?[^\W\d]\w*", rewrite, parameter_type)
 
 
 @dataclass(frozen=True)

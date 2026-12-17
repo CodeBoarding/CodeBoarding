@@ -89,6 +89,10 @@ class TestAdapter:
         assert command["arguments"][0] == PLUGIN_NAME
         assert command["arguments"][1]["members"]["@acme/core"] == str(tmp_path / "packages" / "core")
 
+    def test_typings_are_never_downloaded(self):
+        # A download racing the analysis decided whether an uninstalled require resolved locally.
+        assert TypeScriptAdapter().get_lsp_init_options()["disableAutomaticTypingAcquisition"] is True
+
     def test_no_workspace_sends_no_command(self, tmp_path: Path):
         assert TypeScriptAdapter().get_lsp_commands(tmp_path) == []
 

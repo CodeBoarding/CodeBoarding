@@ -1,7 +1,6 @@
 import argparse
 import logging
 
-from agents.llm_config import LLMConfigError
 from codeboarding_cli.bootstrap import bootstrap_environment, resolve_local_run_paths
 from codeboarding_cli.view_instructions import print_view_instructions
 from codeboarding_workflows.analysis import run_partial
@@ -38,11 +37,7 @@ def run_from_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
 
     run_paths = resolve_local_run_paths(args)
 
-    try:
-        bootstrap_environment(run_paths.output_dir, args.binary_location)
-    except LLMConfigError as exc:
-        logger.error("LLM provider not configured: %s", exc)
-        raise SystemExit(1) from exc
+    bootstrap_environment(run_paths.output_dir, args.binary_location)
     logger.info("Starting CodeBoarding partial component update...")
 
     run_paths.output_dir.mkdir(parents=True, exist_ok=True)

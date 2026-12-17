@@ -1680,6 +1680,79 @@ class TestDispatchReadFromSource:
         )
         assert _override_targets(st.symbols["Base.G<U>(U? u)"], st, dispatch) == []
 
+    def test_equivalent_csharp_nullable_and_builtin_type_spellings_match(self, tmp_path: Path):
+        base_m = "M(int? x, Nullable<Flag> flag, string? s, List<int?> xs, int?[] ys)"
+        derived_m = (
+            "M(System.Nullable<int> x, Flag? flag, System.String s, "
+            "List<System.Nullable<System.Int32>> xs, System.Nullable<int>[] ys)"
+        )
+        source = (
+            "struct Flag { }\n"
+            "class Base<T> {\n"
+            f"    public virtual void {base_m} {{ }}\n"
+            "    public virtual void N(T? x, System.Nullable<T> y) { }\n"
+            "}\n"
+            "class Derived : Base<System.Int32> {\n"
+            f"    public override void {derived_m} {{ }}\n"
+            "    public override void N(Nullable<int> x, int? y) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("Base<T>", "Base<T>", NodeType.CLASS),
+            (base_m, f"Base<T>.{base_m}", NodeType.METHOD),
+            ("N(T? x, System.Nullable<T> y)", "Base<T>.N(T? x, System.Nullable<T> y)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            (derived_m, f"Derived.{derived_m}", NodeType.METHOD),
+            ("N(Nullable<int> x, int? y)", "Derived.N(Nullable<int> x, int? y)", NodeType.METHOD),
+        ]
+
+        ctx, adapter = _make_ctx()
+        src = tmp_path / "NullableSpellings.cs"
+        src.write_text(source)
+        registered = [
+            _sym("Flag", "Flag", NodeType.STRUCT, str(src), 0, 7),
+            *[_sym(*s, str(src), *pos) for s, pos in _declared_at(source, symbols)],
+        ]
+        _register(ctx, src, registered)
+        dispatch = _build_dispatch_index(adapter, ctx, [src])
+        st = ctx.symbol_table
+
+        assert {sym.qualified_name for sym in _override_targets(st.symbols[f"Base<T>.{base_m}"], st, dispatch)} == {
+            f"Derived.{derived_m}"
+        }
+        assert {
+            sym.qualified_name
+            for sym in _override_targets(st.symbols["Base<T>.N(T? x, System.Nullable<T> y)"], st, dispatch)
+        } == {"Derived.N(Nullable<int> x, int? y)"}
+
+    def test_unicode_type_parameters_substitute_into_overrides(self, tmp_path: Path):
+        base_m = "M(\u53d8\u91cf x, List<\u53d8\u91cf> xs)"
+        source = (
+            "class Base<\u53d8\u91cf> {\n"
+            f"    public virtual void {base_m} {{ }}\n"
+            "    public virtual void K<\u952e>(\u952e k) { }\n"
+            "}\n"
+            "class Derived : Base<int> {\n"
+            "    public override void M(int x, List<int> xs) { }\n"
+            "    public override void K<\u503c>(\u503c k) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("Base<\u53d8\u91cf>", "Base<\u53d8\u91cf>", NodeType.CLASS),
+            (base_m, f"Base<\u53d8\u91cf>.{base_m}", NodeType.METHOD),
+            ("K<\u952e>(\u952e k)", "Base<\u53d8\u91cf>.K<\u952e>(\u952e k)", NodeType.METHOD),
+            ("Derived", "Derived", NodeType.CLASS),
+            ("M(int x, List<int> xs)", "Derived.M(int x, List<int> xs)", NodeType.METHOD),
+            ("K<\u503c>(\u503c k)", "Derived.K<\u503c>(\u503c k)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, f"Base<\u53d8\u91cf>.{base_m}") == {
+            "Derived.M(int x, List<int> xs)"
+        }
+        assert self._overrides(tmp_path, source, symbols, "Base<\u53d8\u91cf>.K<\u952e>(\u952e k)") == {
+            "Derived.K<\u503c>(\u503c k)"
+        }
+
     def _overrides(
         self,
         tmp_path: Path,

@@ -107,6 +107,22 @@ class TestDistinguishExpandedComponentNames(unittest.TestCase):
         self.assertEqual([r[0] for r in renamed], ["2"])
         self.assertEqual(root.components[1].name, "Foo-Bar (2)")
 
+    def test_the_suffix_goes_once_the_component_no_longer_needs_it(self) -> None:
+        """Why: after a shallower depth, or a sibling's rename, it only keeps a document name apart that is gone."""
+        root = AnalysisInsights(
+            description="",
+            components=[_component("1", "Engine"), _component("2", "Engine (2)")],
+            components_relations=[
+                Relation(relation="feeds", src_name="Engine", dst_name="Engine (2)", src_id="1", dst_id="2")
+            ],
+        )
+        one = AnalysisInsights(description="", components=[_component("1.1", "Engine (1.1)")], components_relations=[])
+
+        renamed = distinguish_expanded_component_names(root, {"1": one})
+
+        self.assertEqual(renamed, [("2", "Engine (2)", "Engine"), ("1.1", "Engine (1.1)", "Engine")])
+        self.assertEqual(root.components_relations[0].dst_name, "Engine")
+
 
 if __name__ == "__main__":
     unittest.main()

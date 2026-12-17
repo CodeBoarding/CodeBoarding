@@ -225,3 +225,19 @@ class TestRetryTransientLLMErrors(unittest.TestCase):
             with_retries(fn, max_attempts=LLM_MAX_ATTEMPTS, classify=classify_llm_error)
         self.assertEqual(len(calls), LLM_MAX_ATTEMPTS)
         self.assertEqual(sleep.call_count, LLM_MAX_ATTEMPTS - 1)
+
+    @patch("agents.retry.time.sleep")
+    def test_retry_log_lines_never_quote_refused_input(self, sleep):
+        """Why: OpenRouter echoes refused input after ``flagged_input``, and that input is the customer's code."""
+        refused = "Error code: 502 - {'message': 'Upstream refused', 'metadata': {'flagged_input': 'secret_logic()'}}"
+        decisions = iter([RetryAction.RETRY, RetryAction.RETRY_NOW, RetryAction.RETRY])
+
+        def fn():
+            raise _StatusError(refused, 502)
+
+        with self.assertLogs("agents.retry", level="WARNING") as logs, self.assertRaises(_StatusError):
+            with_retries(fn, max_attempts=3, classify=lambda _e, _a: RetryDecision(next(decisions)))
+        self.assertEqual(len(logs.output), 3)
+        for line in logs.output:
+            self.assertNotIn("secret_logic", line)
+            self.assertIn("'Upstream refused', 'metadata': {'[redacted]", line)

@@ -1,19 +1,27 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
+import httpx
+from langchain.agents.middleware import ModelResponse
+
 from agents.agent_responses import AnalysisInsights
 from codeboarding_cli import main
-from agents.llm_config import CODEBOARDING_KEY_TAIL
+from agents.llm_config import CODEBOARDING_KEY_TAIL, LLM_PROVIDERS, OIDC_RELAY_PLACEHOLDER_KEY, initialize_agent_llm
 from agents.llm_errors import LLMAuthError, LLMQuotaError
+from agents.scope_analysis_agent import TransientErrorRetry
 from codeboarding_cli.commands.full_analysis import _run_remote, run_from_args, validate_arguments
 from codeboarding_workflows.analysis import BaselineUnavailableError, run_full, run_incremental, run_partial
 from codeboarding_workflows.sources import local_source, onboarding_materials_exist, remote_source
+from diagram_analysis.diagram_generator import DiagramGenerator
 from diagram_analysis.exceptions import ScopeSemanticsError
 from diagram_analysis.run_context import RunContext, RunPaths
 from infra.repo_utils.change_detector import ChangeSet
 from infra.analysis_format import ANALYSIS_FORMAT_VERSION
+from infra.monitoring.telemetry.schemas import Carry
+from static_analyzer.clustering.models import ClusterScopeResult
 
 
 class TestOnboardingMaterialsExist(unittest.TestCase):
@@ -70,6 +78,9 @@ class TestGenerateAnalysis(unittest.TestCase):
                 monitoring_enabled=False,
                 static_analyzer=None,
                 changes=None,
+                force_full_analysis=False,
+                carry=Carry.NAMES,
+                source_sha=None,
             )
             mock_generator.generate_analysis.assert_called_once()
 
@@ -168,7 +179,6 @@ class TestPartialUpdate(unittest.TestCase):
                 persist_side_artifacts=False,
                 preserved_expandable_ids={"test_comp_id"},
             )
-            mock_generator._persist_static_analysis_artifact.assert_called_once_with()
 
     @patch("codeboarding_workflows.analysis.load_full_analysis")
     @patch("codeboarding_workflows.analysis.load_analysis_metadata")
@@ -235,7 +245,6 @@ class TestPartialUpdate(unittest.TestCase):
             mock_generator.process_component.assert_called_once_with(nested_component)
             self.assertEqual(mock_generator_class.call_args.kwargs["depth_cap"], 2)
             mock_generator.finalize_and_save.assert_called_once()
-            mock_generator._persist_static_analysis_artifact.assert_called_once_with()
 
     @patch("codeboarding_workflows.analysis.load_full_analysis")
     @patch("codeboarding_workflows.analysis.load_analysis_metadata")
@@ -299,7 +308,7 @@ class TestPartialUpdate(unittest.TestCase):
 
 
 class TestIncrementalDepthSource(unittest.TestCase):
-    """Incremental reuses the configured cap, not the realized depth."""
+    """Incremental needs a baseline; the stored cap it keeps is tested with ``update_analysis``."""
 
     @patch("codeboarding_workflows.analysis.load_analysis_metadata")
     def test_cold_start_raises_incremental_unavailable(self, mock_load_metadata):
@@ -316,32 +325,6 @@ class TestIncrementalDepthSource(unittest.TestCase):
                     RunPaths(repo_path=repo_path, output_dir=output_dir, project_name="test_project"),
                     RunContext(run_id="r", log_path="l"),
                 )
-
-    @patch("codeboarding_workflows.analysis.load_full_analysis")
-    @patch("codeboarding_workflows.analysis.detect_changes_from_fingerprint")
-    @patch("codeboarding_workflows.analysis.DiagramGenerator")
-    @patch("codeboarding_workflows.analysis.load_analysis_metadata")
-    def test_depth_cap_taken_from_metadata(self, mock_load_metadata, mock_generator_class, mock_detect, mock_load_full):
-        mock_detect.return_value = MagicMock(files=[])
-        mock_load_full.return_value = (AnalysisInsights(description="", components=[], components_relations=[]), {})
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            repo_path = Path(temp_dir) / "repo"
-            repo_path.mkdir()
-            output_dir = Path(temp_dir) / "output"
-            output_dir.mkdir()
-
-            # The configured cap, not the realized depth.
-            mock_load_metadata.return_value = {
-                "depth_level": 1,
-                "depth_cap": 4,
-                "format_version": ANALYSIS_FORMAT_VERSION,
-            }
-            run_incremental(
-                RunPaths(repo_path=repo_path, output_dir=output_dir, project_name="test_project"),
-                RunContext(run_id="r", log_path="l"),
-            )
-            self.assertEqual(mock_generator_class.call_args.kwargs["depth_cap"], 4)
 
 
 class TestRemoteSource(unittest.TestCase):
@@ -746,6 +729,78 @@ class TestMainAuthErrorHandler(unittest.TestCase):
         # Only auth errors get the friendly-exit treatment; everything else propagates.
         with self.assertRaises(RuntimeError):
             main.main(["full", "--local", "/tmp/repo"])
+
+
+class TestHostedModelUnavailable(unittest.TestCase):
+    """Why: the hosted proxies answer with this 503 when OpenRouter refuses CodeBoarding's own key or account
+    (credentials, credits, spending limit). No retry can fix that, and the user cannot either."""
+
+    def test_the_run_stops_after_one_request_with_the_service_issue(self):
+        for proxy_type, api_key in (("gha_proxy", OIDC_RELAY_PLACEHOLDER_KEY), ("license_proxy", "cb-license-1234")):
+            with self.subTest(proxy_type=proxy_type):
+                requests, stop, logs = self._run_full_against_the_proxy(proxy_type, api_key)
+
+                quota = stop.__cause__
+                assert isinstance(quota, LLMQuotaError)
+                self.assertEqual(len(requests), 1)
+                self.assertEqual(stop.code, main.EXIT_QUOTA_EXHAUSTED)
+                self.assertEqual(
+                    logs[-1],
+                    "CodeBoarding: CodeBoarding's hosted model is unavailable right now. "
+                    "This is a CodeBoarding service issue. Please try again later or contact CodeBoarding support.",
+                )
+                self.assertEqual(quota.telemetry_properties["error_code"], "hosted_model_unavailable")
+
+    def _run_full_against_the_proxy(
+        self, proxy_type: str, api_key: str
+    ) -> tuple[list[httpx.Request], SystemExit, list[str]]:
+        """A full run whose root scope calls the real model client, through the agent's retry, against the proxy."""
+        requests: list[httpx.Request] = []
+
+        def proxy(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            body = {
+                "error": {
+                    "message": "CodeBoarding's hosted model is unavailable right now.",
+                    "type": proxy_type,
+                    "code": "hosted_model_unavailable",
+                }
+            }
+            return httpx.Response(503, headers={"x-should-retry": "false"}, json=body)
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            httpx.Client(transport=httpx.MockTransport(proxy)) as client,
+            patch.dict(
+                os.environ, {"OPENROUTER_API_KEY": api_key, "OPENROUTER_BASE_URL": "http://127.0.0.1:4000"}, clear=True
+            ),
+            patch.dict(LLM_PROVIDERS["openrouter"].extra_args, {"http_client": client}),
+            patch("agents.retry.time.sleep"),
+            patch("codeboarding_cli.main.full_analysis.run_from_args") as run,
+            self.assertLogs("codeboarding_cli.main", level="ERROR") as logs,
+            self.assertRaises(SystemExit) as stop,
+        ):
+            generator = DiagramGenerator(
+                repo_location=Path(tmp),
+                temp_folder=Path(tmp),
+                repo_name="repo",
+                output_dir=Path(tmp),
+                depth_cap=1,
+                run_id="run",
+                log_path="repo/run-log",
+            )
+            llm = initialize_agent_llm()
+            generator.scope_analysis_agent = MagicMock()
+            generator.scope_analysis_agent.analyze.side_effect = lambda *_args, **_kwargs: TransientErrorRetry(
+                "root"
+            ).wrap_model_call(MagicMock(), lambda _request: ModelResponse(result=[llm.invoke("Name this scope.")]))
+            run.side_effect = lambda *_args: generator._enrich_scope(
+                ClusterScopeResult(scope_id="root"),
+                AnalysisInsights(description="", components=[], components_relations=[]),
+                {"1"},
+            )
+            main.main(["full", "--local", tmp])
+        return requests, stop.exception, [record.getMessage() for record in logs.records]
 
 
 if __name__ == "__main__":
