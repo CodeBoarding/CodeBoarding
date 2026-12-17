@@ -295,19 +295,13 @@ def invalidate_files(analysis_result: dict[str, Any], changed_files: set[Path]) 
         if class_info.get("file_path", "") not in changed_file_strs
     }
 
-    package_relations: dict[str, Any] = {}
-    for package_name, package_info in cached.package_relations.items():
-        remaining_files = [f for f in package_info.get("files", []) if f not in changed_file_strs]
-        if remaining_files:
-            package_relations[package_name] = {**package_info, "files": remaining_files}
-
     references = [ref for ref in cached.references if ref.file_path not in changed_file_strs]
     source_files = [file_path for file_path in cached.source_files if str(file_path) not in changed_file_strs]
 
     updated_result = AnalysisData(
         call_graph=filtered_cg,
         class_hierarchies=class_hierarchies,
-        package_relations=package_relations,
+        package_relations={},
         references=references,
         source_files=source_files,
         diagnostics=diagnostics,
@@ -418,11 +412,6 @@ def _validate_no_dangling_references(analysis_result: AnalysisData) -> None:
         class_file_path = class_info.get("file_path", "")
         if class_file_path and class_file_path not in source_file_strs:
             errors.append(f"Class hierarchy '{class_name}' references non-existent file '{class_file_path}'")
-
-    for package_name, package_info in analysis_result.package_relations.items():
-        for package_file in package_info.get("files", []):
-            if package_file not in source_file_strs:
-                errors.append(f"Package '{package_name}' references non-existent file '{package_file}'")
 
     if errors:
         msg = "Dangling references after file invalidation:\n" + "\n".join(f"  - {e}" for e in errors)

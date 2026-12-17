@@ -47,12 +47,11 @@ def _result(
     references: list[Node] | None = None,
     source_files: list[str] | None = None,
     class_hierarchies: dict | None = None,
-    package_relations: dict | None = None,
 ) -> dict:
     return {
         "call_graph": cg,
         "class_hierarchies": class_hierarchies or {},
-        "package_relations": package_relations or {},
+        "package_relations": {},
         "references": references or [],
         "source_files": [Path(p) for p in (source_files or [])],
     }
@@ -103,7 +102,7 @@ class TestInvalidateFiles(unittest.TestCase):
             [("a.foo", "b.bar")],
         )
 
-    def test_drops_references_class_hierarchies_and_packages(self) -> None:
+    def test_drops_references_and_class_hierarchies(self) -> None:
         cg = CallGraph(language="python")
         cg.add_node(_node("a.foo", "a.py"))
         cached = _result(
@@ -114,14 +113,12 @@ class TestInvalidateFiles(unittest.TestCase):
                 "A": {"file_path": "a.py", "superclasses": [], "subclasses": []},
                 "B": {"file_path": "b.py", "superclasses": [], "subclasses": []},
             },
-            package_relations={"pkg": {"files": ["a.py", "b.py"]}},
         )
 
         updated = invalidate_files(cached, {Path("a.py")}).analysis
 
         self.assertEqual([r.fully_qualified_name for r in updated.references], ["b.bar"])
         self.assertEqual(set(updated.class_hierarchies.keys()), {"B"})
-        self.assertEqual(updated.package_relations["pkg"]["files"], ["b.py"])
 
     def test_diagnostics_preserved_for_unchanged_files(self) -> None:
         cg = CallGraph(language="python")

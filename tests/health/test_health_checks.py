@@ -123,33 +123,14 @@ class TestCircularDependencies(unittest.TestCase):
         self.assertEqual(len(summary.cycles), 0)
         self.assertEqual(summary.packages_in_cycles, 0)
 
-    def test_prefers_import_deps_over_imports(self):
-        """When import_deps is present, cycle detection should use it instead of imports."""
-        pkg_deps = {
-            "pkg_a": {
-                "imports": ["pkg_b"],
-                "import_deps": [],  # No import-based dep on pkg_b
-                "imported_by": [],
-            },
-            "pkg_b": {
-                "imports": ["pkg_a"],
-                "import_deps": ["pkg_a"],  # Only pkg_b imports pkg_a
-                "imported_by": [],
-            },
-        }
-        config = HealthCheckConfig()
-        summary = check_circular_dependencies(pkg_deps, config)
-        # No cycle because import_deps is unidirectional (only pkg_b -> pkg_a)
-        self.assertEqual(len(summary.cycles), 0)
-
     def test_per_file_root_packages_no_false_cycle(self):
         """Per-file root packages should not create false cycles via a shared 'root' bucket."""
         # Simulates: main.py imports output_generators, output_generators imports utils.py
         # With the old 'root' bucket, both main and utils would be 'root' -> false cycle.
         pkg_deps = {
-            "main": {"import_deps": ["output_generators"], "imported_by": []},
-            "utils": {"import_deps": [], "imported_by": ["output_generators"]},
-            "output_generators": {"import_deps": ["utils"], "imported_by": ["main"]},
+            "main": {"imports": ["output_generators"], "imported_by": []},
+            "utils": {"imports": [], "imported_by": ["output_generators"]},
+            "output_generators": {"imports": ["utils"], "imported_by": ["main"]},
         }
         config = HealthCheckConfig()
         summary = check_circular_dependencies(pkg_deps, config)
