@@ -193,7 +193,20 @@ changes trigger it.
 
 ---
 
-## 6) How to PR
+## 6) Adding a new LLM provider
+
+Every OpenAI-compatible service already works with CodeBoarding with no code change: set `openai_api_key`, `openai_base_url` and `agent_model` in `~/.codeboarding/config.toml`, or `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `AGENT_MODEL` in the environment (see [Configuration](README.md#configuration)).
+
+A named provider is code we maintain without being able to test it, so we add one only when CodeBoarding users ask for it:
+
+1. Open an issue that requests the provider before you open a pull request.
+2. Once the issue has 20 👍 from CodeBoarding users (not counting the provider's own team) within 60 days, we review a pull request for it.
+
+Pull requests for a named provider without such an issue are closed. Providers added before this rule stay as they are.
+
+---
+
+## 7) How to PR
 - Fork the repo.
 - Create a branch: `feat/...`, `fix/...`, or `docs/...`.
 - In the PR, explain **WHAT/WHY/HOW**: what changed, why it's useful, and how you tested it.
