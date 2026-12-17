@@ -325,20 +325,6 @@ class StaticAnalysisResults:
         """The languages present in a bucket, from the suffixes of its source files."""
         return {found for path in self.get_source_files(language) if (found := _language_written_in(path)) is not None}
 
-    def resolve_across_languages(self, qualified_name: str) -> Node | None:
-        """Try ``get_reference`` then ``get_loose_reference`` across every language.
-
-        Why: hides the try-exact-then-loose pattern several callers re-implement.
-        """
-        for lang in self.get_languages():
-            try:
-                return self.get_reference(lang, qualified_name)
-            except (ValueError, FileExistsError):
-                _, node = self.get_loose_reference(lang, qualified_name)
-                if node is not None:
-                    return node
-        return None
-
     def iter_reference_nodes(self, language: Language | None = None) -> Iterator[Node]:
         """Yield every stored reference as a ``Node``."""
         languages = [language] if language is not None else self.get_languages()

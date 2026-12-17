@@ -8,7 +8,7 @@ parameters, and dual-registration aliases are correctly excluded from references
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from static_analyzer.cfg import DEFAULT_REFERENCE_KINDS, CallGraph, EdgeKind, ReferenceEdge
+from static_analyzer.cfg import CallGraph, EdgeKind
 from static_analyzer.config import NodeType
 from static_analyzer.engine.language_adapter import LanguageAdapter
 from static_analyzer.engine.models import CallFlowGraph, CallSite, ExternalCallSite, LanguageAnalysisResult, SymbolInfo
@@ -699,28 +699,6 @@ def test_add_reference_edges_contains_and_inherits():
     assert ("mod.helper", "mod.Base", str(EdgeKind.IMPORT)) in got
     # top-level function is not "contained" by any class
     assert not any(ref.src == "mod.helper" and ref.kind is EdgeKind.CONTAINS for ref in cg.reference_edges)
-
-
-def test_to_networkx_folds_in_default_reference_kinds():
-    cg = CallGraph(language="python")
-    for i, qname in enumerate(("mod.A", "mod.B")):
-        cg.add_node(
-            Node(
-                fully_qualified_name=qname,
-                node_type=NodeType.CLASS,
-                file_path="mod.py",
-                line_start=i * 10 + 1,
-                line_end=i * 10 + 5,
-            )
-        )
-    cg.add_reference_edge(ReferenceEdge("mod.A", "mod.B", EdgeKind.CONTAINS))
-
-    # the default kinds include contains -> edge present
-    assert cg.to_networkx(DEFAULT_REFERENCE_KINDS).has_edge("mod.A", "mod.B")
-    # restricting to a kind that isn't present -> edge absent (call graph had no edges)
-    assert not cg.to_networkx({EdgeKind.IMPORT}).has_edge("mod.A", "mod.B")
-    # opting out entirely -> call edges only
-    assert not cg.to_networkx(reference_kinds=()).has_edge("mod.A", "mod.B")
 
 
 class TestIgnoredFilesExcluded:

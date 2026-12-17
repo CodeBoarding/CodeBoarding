@@ -14,16 +14,6 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class KeyEdgeResolution:
-    """Validation-facing classification for one relation key edge."""
-
-    description: str
-    valid: bool = False
-    same_endpoint: bool = False
-    unresolved: bool = False
-
-
-@dataclass(frozen=True)
 class KeyEntityRepair:
     """Resolved, unique key entities and repair metadata."""
 
@@ -212,24 +202,6 @@ class StaticReferenceResolver:
                 return node
 
         return None
-
-    def classify_key_edge(self, edge: RelationEdge) -> KeyEdgeResolution:
-        """Classify whether a relation key edge supports relation evidence."""
-        source_node = self.resolve_node(edge.source)
-        target_node = self.resolve_node(edge.target)
-        description = edge.llm_str()
-
-        if source_node is None and target_node is None:
-            return KeyEdgeResolution(description=description, unresolved=True)
-
-        if (
-            source_node is not None
-            and target_node is not None
-            and self.node_identity(source_node) == self.node_identity(target_node)
-        ):
-            return KeyEdgeResolution(description=description, same_endpoint=True)
-
-        return KeyEdgeResolution(description=description, valid=True)
 
     @staticmethod
     def node_identity(node) -> str:

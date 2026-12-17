@@ -1,10 +1,8 @@
 import unittest
 
-import networkx as nx
-
 from static_analyzer.config import NodeType
 from static_analyzer.node import Node
-from static_analyzer.cfg import CallGraph, DEFAULT_REFERENCE_KINDS, Edge
+from static_analyzer.cfg import CallGraph, Edge
 
 
 class TestNode(unittest.TestCase):
@@ -217,32 +215,6 @@ class TestCallGraph(unittest.TestCase):
         self.assertEqual(len(graph.edges), 1)
         self.assertEqual(len(graph._edge_by_key), 1)
 
-    def test_to_networkx(self):
-        # Test converting to NetworkX graph
-        graph = CallGraph()
-        node1 = Node("module.func1", 12, "/file.py", 1, 10)
-        node2 = Node("module.func2", 12, "/file.py", 20, 30)
-
-        graph.add_node(node1)
-        graph.add_node(node2)
-        graph.add_edge("module.func1", "module.func2")
-
-        nx_graph = graph.to_networkx(DEFAULT_REFERENCE_KINDS)
-
-        # Check it's a DiGraph
-        self.assertIsInstance(nx_graph, nx.DiGraph)
-        # Check nodes
-        self.assertEqual(nx_graph.number_of_nodes(), 2)
-        self.assertIn("module.func1", nx_graph.nodes)
-        self.assertIn("module.func2", nx_graph.nodes)
-        # Check edges
-        self.assertEqual(nx_graph.number_of_edges(), 1)
-        self.assertTrue(nx_graph.has_edge("module.func1", "module.func2"))
-        # Check node attributes
-        self.assertEqual(nx_graph.nodes["module.func1"]["file_path"], "/file.py")
-        self.assertEqual(nx_graph.nodes["module.func1"]["line_start"], 1)
-        self.assertEqual(nx_graph.nodes["module.func1"]["type"], NodeType.FUNCTION)
-
     def test_str_empty_graph(self):
         # Test string representation of empty graph
         graph = CallGraph()
@@ -268,44 +240,6 @@ class TestCallGraph(unittest.TestCase):
         self.assertIn("module.src", str_repr)
         self.assertIn("module.dst", str_repr)
 
-    def test_filter_by_files_creates_new_callgraph(self):
-        graph = CallGraph()
-        for i in range(10):
-            graph.add_node(Node(f"module.func{i}", 12, f"/file{i % 2}.py", i * 10, i * 10 + 5))
-        for i in range(9):
-            graph.add_edge(f"module.func{i}", f"module.func{i+1}")
-
-        sub_graph = graph.filter_by_files({"/file0.py"})
-
-        self.assertIsInstance(sub_graph, CallGraph)
-        self.assertIsNot(sub_graph, graph)
-        self.assertLess(len(sub_graph.nodes), len(graph.nodes))
-        self.assertTrue(all(n.file_path == "/file0.py" for n in sub_graph.nodes.values()))
-
-    def test_filter_by_files_empty_set(self):
-        graph = CallGraph()
-        graph.add_node(Node("module.func", 12, "/file.py", 1, 10))
-
-        sub_graph = graph.filter_by_files(set())
-
-        self.assertEqual(len(sub_graph.nodes), 0)
-        self.assertEqual(len(sub_graph.edges), 0)
-
-    def test_filter_by_files_keeps_only_internal_edges(self):
-        graph = CallGraph()
-        graph.add_node(Node("module.func1", 12, "/file.py", 1, 10))
-        graph.add_node(Node("module.func2", 12, "/file.py", 20, 30))
-        graph.add_node(Node("module.func3", 12, "/other.py", 1, 10))
-        graph.add_edge("module.func1", "module.func2")
-        graph.add_edge("module.func2", "module.func3")
-
-        sub_graph = graph.filter_by_files({"/file.py"})
-
-        self.assertEqual(len(sub_graph.edges), 1)
-        for edge in sub_graph.edges:
-            self.assertIn(edge.get_source(), sub_graph.nodes)
-            self.assertIn(edge.get_destination(), sub_graph.nodes)
-
     def test_node_promotion_with_existing_edges(self):
         """Promoting a node (longer name replaces shorter) after edges exist must not break the graph.
 
@@ -327,11 +261,12 @@ class TestCallGraph(unittest.TestCase):
         self.assertNotIn("index.funcA", graph.nodes)
 
         # Edge objects must reflect the promoted name (in-place mutation)
-        nx_graph = graph.to_networkx(DEFAULT_REFERENCE_KINDS)
-        self.assertEqual(nx_graph.number_of_edges(), 1)
+        self.assertEqual(
+            [(edge.get_source(), edge.get_destination()) for edge in graph.edges], [("src.index.funcA", "index.funcB")]
+        )
 
-        # filter_by_files must not KeyError on stale edge names
-        sub = graph.filter_by_files({"/src/index.py"})
+        # filter must not KeyError on stale edge names
+        sub = graph.filter(lambda node: node.file_path == "/src/index.py")
         self.assertGreaterEqual(len(sub.edges), 1)
 
         # Edge key lookup must have been rewritten so dedup still works

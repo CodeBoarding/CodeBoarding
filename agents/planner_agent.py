@@ -2,7 +2,7 @@
 
 import logging
 
-from agents.agent_responses import AnalysisInsights, Component
+from agents.agent_responses import Component
 
 logger = logging.getLogger(__name__)
 
@@ -64,32 +64,3 @@ def should_expand_component(
     # Neither parent nor current has clusters - we're at leaf level
     logger.debug(f"Component '{component.name}' is a leaf: no clusters and parent also had no clusters")
     return False
-
-
-def get_expandable_components(
-    analysis: AnalysisInsights,
-    parent_had_clusters: bool = True,
-    min_files: int = DEFAULT_MIN_FILES,
-) -> list[Component]:
-    """
-    Determine which components should be expanded for deeper analysis.
-
-    This is a deterministic operation based on CFG structure - no LLM calls.
-
-    Args:
-        analysis: The analysis containing components to evaluate
-        parent_had_clusters: Whether the parent component (that produced this analysis)
-                            had source_cluster_ids. True for top-level analysis.
-        min_files: Minimum files for expansion (default: 1)
-    Returns:
-        List of components that should be expanded
-    """
-    expandable: list[Component] = []
-    for component in analysis.components:
-        if not should_expand_component(component, parent_had_clusters, min_files):
-            continue
-        expandable.append(component)
-
-    logger.info(f"[Planner] {len(expandable)}/{len(analysis.components)} components eligible for expansion")
-
-    return expandable

@@ -14,18 +14,6 @@ from static_analyzer.cfg import CallGraph
 logger = logging.getLogger(__name__)
 
 
-def collect_function_sizes(call_graph: CallGraph) -> list[float]:
-    """Collect function sizes (line counts) for all callable entities in the graph."""
-    sizes: list[float] = []
-    for node in call_graph.nodes.values():
-        if node.is_class() or node.is_data():
-            continue
-        size = node.line_end - node.line_start
-        if size > 0:
-            sizes.append(float(size))
-    return sizes
-
-
 def check_function_size(
     call_graph: CallGraph, config: HealthCheckConfig, ignore_manager: RepoIgnoreManager
 ) -> StandardCheckSummary:

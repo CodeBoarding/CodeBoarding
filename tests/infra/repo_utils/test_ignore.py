@@ -127,7 +127,7 @@ dist/
         self.assertTrue(self.ignore_manager.should_ignore(Path(".vscode")))
         self.assertTrue(self.ignore_manager.should_ignore(Path(".idea")))
 
-    def test_filter_paths_with_mixed_files(self):
+    def test_should_ignore_separates_mixed_files(self):
         """Verify that filtering separates source files from ignored files."""
         paths = [
             # Source files
@@ -143,7 +143,7 @@ dist/
             Path("src/app.bundle.js"),
         ]
 
-        filtered = self.ignore_manager.filter_paths(paths)
+        filtered = [path for path in paths if not self.ignore_manager.should_ignore(path)]
 
         # Only source files should be included (3 files)
         self.assertEqual(len(filtered), 3)

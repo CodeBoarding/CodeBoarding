@@ -434,17 +434,6 @@ class LSPClient:
             },
         )
 
-    def did_close(self, file_path: Path) -> None:
-        """Notify the server that a document was closed."""
-        self._ast_cache.clear()
-        uri = file_path.resolve().as_uri()
-        self._send_notification(
-            "textDocument/didClose",
-            {"textDocument": {"uri": uri}},
-        )
-        self._opened_uris.discard(uri)
-        self._doc_versions.pop(uri, None)
-
     # ---- LSP queries ----
 
     def symbol_info_batch(self, queries: list[tuple[Path, int, int]]) -> list[list[dict]]:
@@ -595,13 +584,6 @@ class LSPClient:
             return result
         return []
 
-    def type_hierarchy_subtypes(self, item: dict) -> list[dict]:
-        """Get subtypes for a type hierarchy item."""
-        result = self._send_request("typeHierarchy/subtypes", {"item": item}, self._default_timeout)
-        if isinstance(result, list):
-            return result
-        return []
-
     # ---- Diagnostics collection ----
 
     def get_collected_diagnostics(self) -> FileDiagnosticsMap:
@@ -718,17 +700,6 @@ class LSPClient:
             return True
         logger.warning("Server ready timeout after %ds. Proceeding with analysis anyway.", timeout)
         return False
-
-    def reset_ready_signal(self) -> None:
-        """Clear the server-ready flag so the next ``wait_for_server_ready``
-        blocks until the LSP server emits its readiness notification again.
-
-        Used by adapters whose LSP transitions out of the ready state during
-        post-didOpen processing (e.g. rust-analyzer flips ``quiescent`` back
-        to ``False`` while ``cargo check`` runs, then back to ``True`` once
-        diagnostics are flushed).
-        """
-        self._server_ready.clear()
 
     @property
     def server_health(self) -> str | None:

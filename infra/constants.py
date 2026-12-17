@@ -27,12 +27,5 @@ CLI_ROOT_DOCUMENT_NAME = "on_boarding"
 ROOT_DOCUMENT_NAMES = (DEFAULT_ROOT_DOCUMENT_NAME, CLI_ROOT_DOCUMENT_NAME)
 
 
-class AppConfig:
-    MAX_CONCURRENT_JOBS = 5
-    DEFAULT_REPO_ROOT = "./repos"
-    DEFAULT_ROOT_RESULT = "./results"
-    DEFAULT_LLM_SIZE_LIMIT = 2_500_000
-
-
 # Minimum number of clusters needed for meaningful component decomposition.
 # If a subgraph has fewer clusters than this threshold, we expand to method-level

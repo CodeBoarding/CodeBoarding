@@ -51,14 +51,6 @@ class LSPDiagnostic:
             ),
         )
 
-    def dedup_key(self) -> tuple[str, str, int, int]:
-        return (
-            self.code,
-            self.message,
-            self.range.start.line,
-            self.range.start.character,
-        )
-
 
 # file_path -> list of diagnostics for that file
 FileDiagnosticsMap = dict[str, list[LSPDiagnostic]]

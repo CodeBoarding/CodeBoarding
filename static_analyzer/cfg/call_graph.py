@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Collection, Hashable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from types import MappingProxyType
 
-import networkx as nx
-
-from static_analyzer.cfg.edge import DEFAULT_REFERENCE_KINDS, Edge, EdgeKind, ReferenceEdge
+from static_analyzer.cfg.edge import Edge, EdgeKind, ReferenceEdge
 from static_analyzer.cfg.location_key import LocationKey
 from static_analyzer.config import ClusteringConfig
 from static_analyzer.node import Node
@@ -45,7 +43,6 @@ class CallGraph:
         self._alias_to_canonical: dict[str, str] = {}
         # Non-call relationship edges (CONTAINS/INHERITS/TYPEREF/IMPORT), kept off
         # ``self.edges`` so relations and ``methods_called_by_me`` stay call-only.
-        # ``to_networkx`` folds them into the export by default.
         self.reference_edges: list[ReferenceEdge] = []
 
     def add_node(self, node: Node) -> None:
@@ -165,10 +162,6 @@ class CallGraph:
         self._carry_reference_edges(out, other)
         return out
 
-    def filter_by_files(self, file_paths: set[str]) -> CallGraph:
-        """Subgraph of the nodes declared in ``file_paths``."""
-        return self.filter(lambda node: node.file_path in file_paths)
-
     def filter_by_nodes(self, qualified_names: set[str]) -> CallGraph:
         """Subgraph of the named nodes."""
         return self.filter(lambda node: node.fully_qualified_name in qualified_names)
@@ -178,33 +171,6 @@ class CallGraph:
             node.file_path = fn(node.file_path)
         for edge in self.edges:
             edge.visit_paths(fn)
-
-    def to_networkx(self, reference_kinds: Collection[str]) -> nx.DiGraph:
-        """Export to networkx: call edges, plus reference edges of the given kinds."""
-        nx_graph = nx.DiGraph()
-        for node in self.nodes.values():
-            nx_graph.add_node(
-                node.fully_qualified_name,
-                file_path=node.file_path,
-                line_start=node.line_start,
-                line_end=node.line_end,
-                type=node.type,
-            )
-        for edge in self.edges:
-            nx_graph.add_edge(edge.get_source(), edge.get_destination())
-
-        kinds = set(reference_kinds)
-        if not kinds:
-            return nx_graph
-        for ref in self.reference_edges:
-            if ref.kind not in kinds:
-                continue
-            # Resolve endpoints through the alias map so an edge stored under a short alias
-            # still lands on the canonical node (matching how add_edge resolves call edges).
-            src, dst = self.canonical_name(ref.src), self.canonical_name(ref.dst)
-            if src in self.nodes and dst in self.nodes:
-                nx_graph.add_edge(src, dst)
-        return nx_graph
 
     def __str__(self) -> str:
         result = f"Control flow graph with {len(self.nodes)} nodes and {len(self.edges)} edges\n"

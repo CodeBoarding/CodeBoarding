@@ -41,25 +41,6 @@ class ProgrammingLanguage:
         # Store language-specific configuration (e.g., JavaConfig for Java)
         self.language_specific_config = language_specific_config
 
-    def get_suffix_pattern(self) -> list[str]:
-        """Generate and return pattern for the file suffixes, to use in .rglob(pattern)"""
-        if not self.suffixes:
-            return ["*"]
-        # Join suffixes with '|' to create a regex pattern
-        return [f"*.{suffix.lstrip('.')}" for suffix in self.suffixes]
-
-    def get_language_id(self) -> str:
-        # id for the language, used in LSP server
-        return self.language.lower().replace(" ", "_")
-
-    def get_server_parameters(self) -> list[str]:
-        if not self.server_commands:
-            raise ValueError(
-                f"No server commands defined for {self.language}. "
-                "Please ensure the language is supported and has server commands defined."
-            )
-        return self.server_commands
-
     def is_supported_lang(self) -> bool:
         return self.server_commands is not None
 
@@ -151,6 +132,3 @@ class ProgrammingLanguageBuilder:
             lsp_server_key=lsp_server_key,
             language_specific_config=language_specific_config,
         )
-
-    def get_supported_extensions(self) -> set[str]:
-        return set(self._extension_to_lsp.keys())

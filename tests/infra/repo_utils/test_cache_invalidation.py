@@ -2,64 +2,9 @@ import tempfile
 import shutil
 import unittest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
 
-from infra.repo_utils import get_repo_state_hash
 from infra.repo_utils.ignore import RepoIgnoreManager
 from infra.utils import CODEBOARDING_DIR_NAME
-
-
-class TestCacheInvalidationWithIgnorePatterns(unittest.TestCase):
-
-    @patch("infra.repo_utils.Repo")
-    def test_state_hash_ignores_test_directory_untracked(self, mock_repo_class):
-        """State hash should not change when untracked files are only in test directories."""
-        mock_repo = MagicMock()
-        mock_repo.head.commit.hexsha = "abc123def456789"
-        mock_repo.git.diff.return_value = ""
-        mock_repo.untracked_files = [
-            "tests/new_test.py",
-            "test/another_test.py",
-        ]
-        mock_repo_class.return_value = mock_repo
-
-        # Since all untracked files are in ignored dirs, the hash should be consistent
-        with patch("infra.repo_utils.GIT_AVAILABLE", True):
-            hash1 = get_repo_state_hash("/fake/repo")
-
-        # Now add more untracked files in ignored dirs
-        mock_repo.untracked_files = [
-            "tests/new_test.py",
-            "tests/more_tests.py",
-            "node_modules/package.json",
-        ]
-
-        with patch("infra.repo_utils.GIT_AVAILABLE", True):
-            hash2 = get_repo_state_hash("/fake/repo")
-
-        # Both should have the same hash since all untracked are in ignored dirs
-        self.assertEqual(hash1, hash2)
-
-    @patch("infra.repo_utils.Repo")
-    def test_state_hash_changes_with_source_untracked(self, mock_repo_class):
-        """State hash should change when untracked files are in source directories."""
-        mock_repo = MagicMock()
-        mock_repo.head.commit.hexsha = "abc123def456789"
-        mock_repo.git.diff.return_value = ""
-        mock_repo.untracked_files = []
-        mock_repo_class.return_value = mock_repo
-
-        with patch("infra.repo_utils.GIT_AVAILABLE", True):
-            hash_no_untracked = get_repo_state_hash("/fake/repo")
-
-        # Add untracked file in source directory
-        mock_repo.untracked_files = ["src/new_feature.py"]
-
-        with patch("infra.repo_utils.GIT_AVAILABLE", True):
-            hash_with_untracked = get_repo_state_hash("/fake/repo")
-
-        # Hash should be different
-        self.assertNotEqual(hash_no_untracked, hash_with_untracked)
 
 
 class TestIgnorePatternEdgeCases(unittest.TestCase):

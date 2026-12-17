@@ -9,7 +9,6 @@ omit =
     static_analyzer/servers/*
     # CLI entry points - tested via integration tests
     install.py
-    health_main.py
     local_app.py
     main.py
     # Debug/demo scripts
