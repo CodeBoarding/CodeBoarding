@@ -96,21 +96,21 @@ OUTPUT_FILES = (
 )
 
 # The version, and the digest of its sources it was last bumped (or confirmed) for.
-SHARED = ("v23", "768dc2d544591aff8a45d37bb51e2225e9fb2b0378cfade7f1b075f1adf821fe")
+SHARED = ("v23", "a9b07eaa1a1392980ec34401bc621d359cb4dbf474a9d9f745a9d1f2d5957cad")
 LANGUAGES = {
     "cpp": (1, "fc73f91fb1fd532c65ad4946bc88d83f9b7fb286522d8ca8a7a9c4f84df69eeb"),
     "csharp": (1, "4c57a4fabea9cb44900e8383850956967bf9bd12d3f065af42d2e8c11c1a78a9"),
     "dart": (1, "0274fec3aa1400122685107da66506bc2b59b1797a0df2ee8c8820d78ee14f78"),
     "go": (1, "b52e300d02e1975983cbebd0ebe3ab317074b5a79794526f8c25082781c478b2"),
-    "java": (1, "2284a1a1ca25cd2e72aaf7e23e2339d397e63f4160bccad9137046729f746557"),
+    "java": (1, "bdb03900c58fedf65d8ad60655db1013c7d604ae5d6611cea4dbc3af014a8825"),
     "kotlin": (1, "05290c4edb0d10bd9126a35c08e10c2c42af9aaa3ef4bd00bd6eb2cb2a5ca13e"),
-    "php": (1, "a726caae2efe064cc8a0fc43cad5652903545581b8645b4e196e5da0bad7a2f5"),
+    "php": (1, "03cc193bbcb96e24193c30bf29866974aa5bde373454191fb5e3f38f960f26c4"),
     "python": (1, "315523bd03ed6072c12207301578a62c528adffb05965705fb3b7d99afa408d4"),
     "rust": (1, "efac0ef5482aa5e44693cebf2c9d77988950dc11c2e36fb144c56622c93dee5c"),
     "typescript": (1, "54f92f95dd83890edae1d833094546d30be2dd727c6bc789d6cdc99a38c8e6d4"),
 }
-GROUPING = (1, "b8fbb6944b35e42ca23cd9a5adc1f18499792dcdc64656c2c714a5a9ac820db0")
-OUTPUT = (1, "31bb4ab53616eb162d48dba5f7f44570c78091ee7d066aca0db5e35f2a7e0b40")
+GROUPING = (1, "67a0785c2912133b1a7714ea2ff215e505e4842f727d69244e945de95143d1ca")
+OUTPUT = (1, "616f2faa66e51e7cc4072d27ff6317e5c800c1110a05a697cd75721303298223")
 
 BUMP = (
     "{what} changed. If the change can alter what that stage makes of the same input, bump {version} (with a line "

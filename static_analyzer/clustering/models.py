@@ -18,18 +18,6 @@ class ClusterResult:
     file_to_clusters: dict[str, set[ClusterId]] = field(default_factory=dict)  # file_path -> cluster_ids
     strategy: str = ""  # which algorithm was used
 
-    def get_cluster_ids(self) -> set[ClusterId]:
-        return set(self.clusters.keys())
-
-    def get_files_for_cluster(self, cluster_id: ClusterId) -> set[str]:
-        return self.cluster_to_files.get(cluster_id, set())
-
-    def get_clusters_for_file(self, file_path: str) -> set[ClusterId]:
-        return self.file_to_clusters.get(file_path, set())
-
-    def get_nodes_for_cluster(self, cluster_id: ClusterId) -> set[str]:
-        return self.clusters.get(cluster_id, set())
-
 
 @dataclass
 class ClusterConnectionEdge:

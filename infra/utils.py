@@ -2,7 +2,6 @@ import logging
 import os
 import re
 import shutil
-import hashlib
 import uuid
 from collections.abc import Iterable
 from pathlib import Path
@@ -11,12 +10,6 @@ from infra.constants import ANALYSIS_FILENAME, CODEBOARDING_DIR_NAME, FINGERPRIN
 from infra.repo_utils.path_utils import to_absolute_path, to_relative_path
 
 logger = logging.getLogger(__name__)
-
-RUN_OUTPUT_DIR_NAME = "run-output"
-
-
-class CFGGenerationError(Exception):
-    pass
 
 
 def create_temp_repo_folder():
@@ -60,17 +53,6 @@ def get_project_root() -> Path:
         return Path(project_root_env)
 
     return Path(__file__).resolve().parent.parent
-
-
-def fingerprint_file(path: Path) -> bytes | None:
-    try:
-        digest = hashlib.sha256()
-        with path.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
-        return digest.digest()
-    except OSError:
-        return None
 
 
 def monitoring_enabled():

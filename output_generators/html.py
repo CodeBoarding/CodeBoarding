@@ -158,14 +158,3 @@ def generate_html_file(
     with open(html_file, "w", encoding="utf-8") as f:
         f.write(content)
     return html_file
-
-
-def component_header_html(component_name: str, component_id: str, expanded_components: set[str]) -> str:
-    """
-    Generate an HTML header for a component with its name and a link to its details.
-    """
-    sanitized_name = sanitize(component_name)
-    if component_id in expanded_components:
-        return f'<h3 id="{sanitized_name}">{component_name} <a href="./{sanitized_name}.html">[Expand]</a></h3>'
-    else:
-        return f'<h3 id="{sanitized_name}">{component_name}</h3>'

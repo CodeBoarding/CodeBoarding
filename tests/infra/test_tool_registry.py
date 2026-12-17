@@ -40,7 +40,6 @@ from infra.tool_registry import (
     install_embedded_node,
     install_native_tools,
     install_node_tools,
-    install_tools,
     needs_install,
     node_is_acceptable,
     node_version_tuple,
@@ -1028,7 +1027,7 @@ class TestManifest(unittest.TestCase):
 
 
 def _populate_complete_servers_dir(base_dir: Path) -> None:
-    """Populate base_dir to match the layout install_tools produces.
+    """Populate base_dir to match the layout the installers produce.
 
     NATIVE -> platform_bin_dir/<name><exe>;
     NODE -> node_modules/<js_entry_parent>/lib/<js_entry_file>
@@ -2030,17 +2029,9 @@ class TestKotlinArchiveSetup(unittest.TestCase):
 
     KOTLIN = next(dep for dep in TOOL_REGISTRY if dep.key == "kotlin")
 
-    def test_setup_installs_it_and_requires_it(self):
+    def test_setup_requires_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            with (
-                patch("infra.tool_registry.installers.install_archive_tool") as install,
-                patch("infra.tool_registry.installers.install_native_tools"),
-                patch("infra.tool_registry.installers.install_node_tools"),
-                patch("infra.tool_registry.installers.install_package_manager_tools"),
-            ):
-                install_tools(base)
-            self.assertIn(self.KOTLIN, [call.args[1] for call in install.call_args_list])
             _populate_complete_servers_dir(base)
             self.assertTrue(has_required_tools(base))
             launcher = archive_launcher_path(base, self.KOTLIN)

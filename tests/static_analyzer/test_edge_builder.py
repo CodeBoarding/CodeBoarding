@@ -1681,10 +1681,10 @@ class TestDispatchReadFromSource:
         assert _override_targets(st.symbols["Base.G<U>(U? u)"], st, dispatch) == []
 
     def test_equivalent_csharp_nullable_and_builtin_type_spellings_match(self, tmp_path: Path):
-        base_m = "M(int? x, Nullable<Flag> flag, string? s, List<int?> xs, int?[] ys)"
+        base_m = "M(int? x, Nullable<Flag> flag, string? s, List<int?> xs, int?[] ys, dynamic d, List<dynamic> ds)"
         derived_m = (
             "M(System.Nullable<int> x, Flag? flag, System.String s, "
-            "List<System.Nullable<System.Int32>> xs, System.Nullable<int>[] ys)"
+            "List<System.Nullable<System.Int32>> xs, System.Nullable<int>[] ys, object d, List<object> ds)"
         )
         source = (
             "struct Flag { }\n"

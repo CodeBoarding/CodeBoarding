@@ -1,6 +1,6 @@
 """Per-language static-analysis buckets used by ``StaticAnalysisResults``.
 
-Each bucket owns its own merge logic and exposes ``visit_paths(fn)`` so the
+Each bucket owns its own merge logic; those holding file paths expose ``visit_paths(fn)`` so the
 cache can rewrite file paths between absolute and repo-relative form without
 reaching into bucket internals. Inner data defaults to ``None`` (rather than
 empty containers) so callers can distinguish "never populated" (raises
@@ -121,13 +121,6 @@ class PackageDependencies:
         if isinstance(other, dict):
             _union_entries(self.entries, other)
 
-    def visit_paths(self, fn: Callable[[str], str]) -> None:
-        if self.entries is None:
-            return
-        for pkg_info in self.entries.values():
-            if isinstance(pkg_info, dict) and "files" in pkg_info:
-                pkg_info["files"] = [fn(f) for f in pkg_info["files"]]
-
 
 @dataclass
 class SourceFiles:
@@ -165,7 +158,6 @@ class LanguageResults:
         self.cfg.visit_paths(fn)
         self.hierarchy.visit_paths(fn)
         self.references.visit_paths(fn)
-        self.dependencies.visit_paths(fn)
         self.source_files.visit_paths(fn)
 
 

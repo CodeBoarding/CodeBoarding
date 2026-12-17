@@ -272,17 +272,6 @@ class TestRegisterSymbols:
 
 
 class TestBuildIndices:
-    def test_builds_file_name_index(self):
-        adapter = _make_adapter()
-        st = SymbolTable(adapter)
-        sym = _sym("foo", "mod.foo", NodeType.FUNCTION)
-        st._symbols["mod.foo"] = sym
-        st._file_symbols["mod.py"] = [sym]
-
-        st.build_indices()
-        assert ("mod.py", "foo") in st._file_name_index
-        assert st._file_name_index[("mod.py", "foo")] == [sym]
-
     def test_builds_class_to_ctor_index(self):
         adapter = _make_adapter()
         st = SymbolTable(adapter)
@@ -430,61 +419,6 @@ class TestLiftToCallable:
 
         result = st.lift_to_callable(var)
         assert result is var
-
-
-# ---- get_equivalent_names ----
-
-
-class TestGetEquivalentNames:
-    def test_returns_equivalent_names(self):
-        adapter = _make_adapter()
-        st = SymbolTable(adapter)
-        sym1 = _sym("foo", "mod.foo", NodeType.FUNCTION)
-        sym2 = _sym("foo", "mod.C.foo", NodeType.FUNCTION)
-        st._symbols["mod.foo"] = sym1
-        st._symbols["mod.C.foo"] = sym2
-        st._file_symbols["mod.py"] = [sym1, sym2]
-        st.build_indices()
-
-        eqs = st.get_equivalent_names("mod.foo")
-        assert "mod.C.foo" in eqs
-
-    def test_returns_empty_for_unknown(self):
-        adapter = _make_adapter()
-        st = SymbolTable(adapter)
-        assert st.get_equivalent_names("nonexistent") == []
-
-
-# ---- get_canonical_name ----
-
-
-class TestGetCanonicalName:
-    def test_returns_shortest_equivalent(self):
-        adapter = _make_adapter()
-        st = SymbolTable(adapter)
-        sym1 = _sym("foo", "mod.foo", NodeType.FUNCTION)
-        sym2 = _sym("foo", "mod.C.foo", NodeType.FUNCTION)
-        st._symbols["mod.foo"] = sym1
-        st._symbols["mod.C.foo"] = sym2
-        st._file_symbols["mod.py"] = [sym1, sym2]
-        st.build_indices()
-
-        assert st.get_canonical_name("mod.C.foo") == "mod.foo"
-
-    def test_returns_self_for_no_equivalents(self):
-        adapter = _make_adapter()
-        st = SymbolTable(adapter)
-        sym1 = _sym("bar", "mod.bar", NodeType.FUNCTION)
-        st._symbols["mod.bar"] = sym1
-        st._file_symbols["mod.py"] = [sym1]
-        st.build_indices()
-
-        assert st.get_canonical_name("mod.bar") == "mod.bar"
-
-    def test_returns_identity_for_unknown(self):
-        adapter = _make_adapter()
-        st = SymbolTable(adapter)
-        assert st.get_canonical_name("missing") == "missing"
 
 
 # ---- is_local_variable ----

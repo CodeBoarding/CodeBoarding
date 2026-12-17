@@ -922,6 +922,7 @@ _BUILTIN_TYPE_ALIASES = {
     "System.UInt16": "ushort",
     "System.String": "string",
     "System.Object": "object",
+    "dynamic": "object",
 }
 
 

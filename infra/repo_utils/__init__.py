@@ -1,7 +1,6 @@
 import logging
 import os
 import shutil
-import hashlib
 from functools import wraps
 from pathlib import Path
 from collections.abc import Collection
@@ -9,11 +8,9 @@ from typing import Callable, Any
 
 from infra.repo_utils.errors import RepoDontExistError, NoGithubTokenFoundError
 from infra.repo_utils.git_ops import approve_https_credentials
-from infra.repo_utils.ignore import RepoIgnoreManager
 from infra.repo_utils.path_utils import normalize_repo_path, to_absolute_path, to_relative_path
 
 logger = logging.getLogger(__name__)
-NO_REPO_STATE_HASH = "NoRepoStateHash"
 
 # Handle the case where git is not installed on the system
 try:
@@ -127,17 +124,6 @@ def clone_repository(repo_url: str, target_dir: Path = Path("./repos")) -> str:
     return repo_name
 
 
-@require_git_import()
-def checkout_repo(repo_dir: Path, branch: str = "main") -> None:
-    repo = Repo(repo_dir)
-    if branch not in repo.heads:
-        logger.info(f"Branch {branch} does not exist, creating it.")
-        raise ValueError(f"Branch {branch} does not exist in the repository {repo_dir}: {repo.heads}")
-    logger.info(f"Checking out branch {branch}.")
-    repo.git.checkout(branch)
-    repo.git.pull()  # Ensure we have the latest changes
-
-
 def store_token():
     if not os.environ.get("GITHUB_TOKEN"):  # Using .get() for safer access
         raise NoGithubTokenFoundError()
@@ -176,47 +162,6 @@ def upload_onboarding_materials(project_name, output_dir, repo_dir):
     repo.git.add(onboarding_repo_location, A=True)
     repo.index.commit(f"Uploading onboarding materials for {project_name}")
     origin.push()
-
-
-@require_git_import(default=False)
-def is_repo_dirty(repo_dir: str) -> bool:
-    """Check if the repository has uncommitted changes."""
-    repo = Repo(repo_dir)
-    return repo.is_dirty(untracked_files=True)
-
-
-@require_git_import(default=NO_REPO_STATE_HASH)
-def get_repo_state_hash(repo_dir: str | Path) -> str:
-    """
-    Get a hash that represents the exact state of the repository,
-    including both the commit hash and any uncommitted changes.
-
-    This is useful for caching based on the actual content state rather than
-    just the commit hash, allowing caches to be valid even with dirty repos.
-
-    Returns a 12-character hash combining:
-    - The current commit hash
-    - A hash of all staged and unstaged changes (git diff)
-    - A hash of untracked file paths (not content, for performance)
-    - The most recent modification time of any tracked file
-    """
-    repo = Repo(repo_dir)
-    repo_path = Path(repo_dir)
-    commit_hash = repo.head.commit.hexsha
-
-    # Get diff of staged and unstaged changes against HEAD
-    diff_content = repo.git.diff("HEAD")
-
-    # Use RepoIgnoreManager to properly filter untracked files based on all ignore patterns
-    ignore_manager = RepoIgnoreManager(repo_path)
-    untracked_files = sorted(f for f in repo.untracked_files if not ignore_manager.should_ignore(Path(f)))
-    untracked_str = "\n".join(untracked_files)
-
-    # Combine all state components (excluding commit_hash since it's in the prefix)
-    state_content = f"{diff_content}\n{untracked_str}"
-    state_hash = hashlib.sha256(state_content.encode("utf-8")).hexdigest()
-
-    return f"{commit_hash[:7]}_{state_hash[:8]}"
 
 
 @require_git_import(default="main")

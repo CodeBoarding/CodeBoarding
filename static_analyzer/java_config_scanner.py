@@ -248,17 +248,3 @@ class JavaConfigScanner:
             return True
         except ValueError:
             return False
-
-
-def scan_java_projects(repo_path: Path) -> list[JavaProjectConfig]:
-    """
-    Convenience function to scan for Java projects.
-
-    Args:
-        repo_path: Root directory of repository
-
-    Returns:
-        List of JavaProjectConfig objects
-    """
-    scanner = JavaConfigScanner(repo_path)
-    return scanner.scan()

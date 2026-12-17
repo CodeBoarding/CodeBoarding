@@ -11,7 +11,6 @@ from unittest.mock import Mock, patch
 from static_analyzer.java_config_scanner import (
     JavaProjectConfig,
     JavaConfigScanner,
-    scan_java_projects,
 )
 from infra.repo_utils.ignore import RepoIgnoreManager
 
@@ -696,35 +695,6 @@ class TestMavenReactorModules(unittest.TestCase):
         projects = JavaConfigScanner(link).scan()
 
         self.assertEqual([project.root for project in projects], [link])
-
-
-class TestScanJavaProjects(unittest.TestCase):
-    """Test scan_java_projects convenience function."""
-
-    def setUp(self):
-        """Set up test directory."""
-        self.temp_dir = tempfile.mkdtemp()
-        self.repo_path = Path(self.temp_dir)
-
-    def tearDown(self):
-        """Clean up test directory."""
-        shutil.rmtree(self.temp_dir, ignore_errors=True)
-
-    def test_scan_java_projects(self):
-        """Test convenience function."""
-        # Create simple Maven project
-        (self.repo_path / "pom.xml").write_text("<project/>")
-
-        projects = scan_java_projects(self.repo_path)
-
-        self.assertEqual(len(projects), 1)
-        self.assertEqual(projects[0].build_system, "maven")
-
-    def test_scan_java_projects_empty_repo(self):
-        """Test scanning empty repository."""
-        projects = scan_java_projects(self.repo_path)
-
-        self.assertEqual(len(projects), 0)
 
 
 if __name__ == "__main__":
