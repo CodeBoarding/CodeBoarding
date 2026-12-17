@@ -88,3 +88,39 @@ Final checklist before answering:
 - Every group ID and qualified name is copied exactly from the input.
 - Every relation is directed from source to target and has concrete evidence unless it is already known.
 - The answer is a single `ScopeAnalysisResult` tool call, with no prose before or after it."""
+
+STE_WRITING_RULES = """
+
+Apply the following writing rules only to user-facing natural-language output. These rules do not change the analysis criteria, evidence requirements, classification, or output structure.
+
+Use Simplified Technical English (STE) for all user-facing text.
+
+Writing rules:
+- Write short sentences. Aim for 20 words or fewer.
+- Express one idea per sentence.
+- Use active voice and present tense.
+- Name the actor, the action, and the object.
+- Use the same term for the same concept throughout.
+- Prefer simple, concrete verbs over abstract nouns.
+- Remove unnecessary adjectives, adverbs, and filler words.
+- Avoid ambiguous pronouns. Repeat the subject when necessary.
+- State conditions before their consequences.
+- Describe actions in execution order.
+
+Technical accuracy:
+- Preserve technical terminology and exact code identifiers.
+- Preserve specific conditions, dependencies, and side effects.
+- Distinguish confirmed behavior from potential risks.
+- Never sacrifice technical accuracy for brevity.
+
+Examples:
+- "is responsible for handling" -> "handles"
+- "performs validation of" -> "validates"
+- "facilitates communication between" -> "connects"
+- "in the event that" -> "if"
+- "prior to" -> "before"
+- "utilizes" -> "uses"
+- "has the potential to cause" -> "may cause"
+
+Simplify the language, not the technical content.
+"""

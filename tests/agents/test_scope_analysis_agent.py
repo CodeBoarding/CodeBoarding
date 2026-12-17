@@ -211,7 +211,8 @@ class TestScopeInputBudget(unittest.TestCase):
 
 
 class TestScopeAnalysisAgent(unittest.TestCase):
-    @patch("agents.scope_analysis_agent.get_current_agent_context_window", return_value=ContextWindow(4096, 1024))
+    # The initial prompt and schemas must fit so this test reaches the oversized tool result.
+    @patch("agents.scope_analysis_agent.get_current_agent_context_window", return_value=ContextWindow(8192, 1024))
     @patch.object(ReadFileTool, "_run", return_value="preceding line\n" * 10000 + "150: requested implementation\n")
     def test_oversized_read_fails_before_sending_an_unrelated_prefix(self, read_file, context_window):
         static_analysis, scope, analysis = _inputs()
