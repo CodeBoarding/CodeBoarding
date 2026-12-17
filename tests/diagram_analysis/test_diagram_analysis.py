@@ -18,6 +18,7 @@ from agents.agent_responses import (
     SourceCodeReference,
     assign_component_ids,
 )
+from agents.content_hash import compute_source_tree_hash
 from agents.file_index_models import FileEntry, FileMethodGroup, MethodEntry
 from agents.incremental_results import RecursiveScopeUpdateResult, ScopeRelationContext, ScopeUpdateResult
 from agents.llm_errors import LLMAuthError
@@ -800,7 +801,6 @@ class TestDiagramGenerator(unittest.TestCase):
             run_id="test-run-id",
             log_path="test_repo/test-run-log",
         )
-        gen.source_sha = "current-sha"
         mock_get_static_analysis.return_value = MagicMock(spec=StaticAnalysisResults)
 
         with patch.dict(os.environ, {"CODEBOARDING_DISABLE_CACHE_REUSE": "true"}):
@@ -1467,7 +1467,6 @@ class TestDiagramGenerator(unittest.TestCase):
             ],
         )
         gen.clustering_hierarchy = hierarchy
-        gen.source_sha = "source-sha"
         gen.scope_assembler.build = Mock(return_value=analysis)
         captured: dict[str, list[Component]] = {}
 
@@ -1555,7 +1554,6 @@ class TestDiagramGenerator(unittest.TestCase):
             ],
         )
         gen.clustering_hierarchy = hierarchy
-        gen.source_sha = "source-sha"
         gen.scope_assembler.build = Mock(return_value=analysis)
 
         gen.generate_analysis()
@@ -2221,7 +2219,6 @@ class TestDiagramGenerator(unittest.TestCase):
             log_path="test_repo/test-run-log",
         )
         gen._static_analyzer = Mock()
-        gen.source_sha = "sha-current"
 
         cfg = CallGraph(language="python")
         cfg.add_node(
@@ -2244,7 +2241,7 @@ class TestDiagramGenerator(unittest.TestCase):
         if loaded is None:
             return
         loaded_results, cached_sha, _ = loaded
-        self.assertEqual(cached_sha, "sha-current")
+        self.assertEqual(cached_sha, compute_source_tree_hash(self.repo_location))
         self.assertEqual(set(loaded_results.get_cfg(Language.PYTHON).nodes), {"test.fn"})
 
     def _finalize_gen(self):

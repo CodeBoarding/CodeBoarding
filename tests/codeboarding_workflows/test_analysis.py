@@ -43,7 +43,7 @@ def patched(tmp_path: Path):
     """Patch the collaborators of ``run_incremental`` and yield their mocks.
 
     Detection is git-free via ``detect_changes_from_fingerprint``; one file changed since a baseline this build
-    made, beside its static cache. The warm-start source_sha is computed inside the generator, not here.
+    made, beside its static cache. The generator names the source state from its own fingerprint.
     """
     built_with = {
         "static_tag": STATIC_ANALYSIS_TAG,

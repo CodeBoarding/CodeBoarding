@@ -160,7 +160,6 @@ def test_depth_cap_maps_to_workflow_parameter(tmp_path: Path, monkeypatch, remot
         patch("codeboarding_cli.commands.full_analysis.monitor_execution"),
         patch("codeboarding_cli.commands.full_analysis.render_docs"),
         patch("codeboarding_cli.commands.full_analysis.get_branch", return_value="main"),
-        patch("codeboarding_cli.commands.full_analysis.get_current_commit", return_value="sha"),
         patch("codeboarding_cli.commands.full_analysis.run_full") as run_full,
     ):
         main(["full", *target, "--depth-cap", "5"])

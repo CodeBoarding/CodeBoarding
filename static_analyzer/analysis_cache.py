@@ -216,9 +216,10 @@ class StaticAnalysisCache:
     def save(self, result: StaticAnalysisResults, source_sha: str) -> None:
         """Save the result with repo-relative paths and a sibling tag.
 
-        ``source_sha`` is the canonical identifier of the source state this
-        pickle reflects (e.g. a git tree SHA over HEAD + dirty overlay). The tag
-        records it with the static keys of the languages the result holds.
+        ``source_sha`` names the source state this pickle reflects: the tree hash
+        over the per-file content hashes, the one ``analysis.json`` records as
+        ``source_tree_hash``. The tag records it with the static keys of the
+        languages the result holds.
         """
         if not source_sha:
             raise ValueError("source_sha must be non-empty")

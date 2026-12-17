@@ -5,7 +5,7 @@ than a class wrapping ``repo_path``) so callers don't have to thread an instance
 around for a handful of calls.
 
 Contract: functions here **raise** ``subprocess.CalledProcessError`` /
-``FileNotFoundError`` on failure, except the soft-fail :func:`get_current_commit`.
+``FileNotFoundError`` on failure, except the boolean :func:`is_git_repository`.
 Retry / fetch policy lives in callers, not here, because "what to do when a ref
 is missing" is use-case-specific.
 """
@@ -33,25 +33,6 @@ def _git_argv(*args: str) -> list[str]:
     on disk, silently mis-scoping any diff-driven flow.
     """
     return ["git", "-c", "core.quotepath=false", *args]
-
-
-def get_current_commit(repo_dir: Path) -> str | None:
-    """Return the current HEAD commit hash, or ``None`` if git fails.
-
-    For callers that tolerate a missing commit (dirty worktrees, fresh repos,
-    non-git directories).
-    """
-    try:
-        result = subprocess.run(
-            _git_argv("rev-parse", "HEAD"),
-            cwd=repo_dir,
-            capture_output=True,
-            **_GIT_TEXT_KWARGS,
-            check=True,
-        )
-        return result.stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return None
 
 
 def is_git_repository(repo_dir: Path) -> bool:

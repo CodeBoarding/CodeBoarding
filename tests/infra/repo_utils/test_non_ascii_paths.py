@@ -13,7 +13,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import patch
 
-from infra.repo_utils.git_ops import get_current_commit
+from infra.repo_utils.git_ops import is_git_repository
 
 
 def _completed(stdout: str = "") -> CompletedProcess:
@@ -23,9 +23,9 @@ def _completed(stdout: str = "") -> CompletedProcess:
 def test_git_argv_disables_quotepath():
     with patch(
         "infra.repo_utils.git_ops.subprocess.run",
-        return_value=_completed("abc123\n"),
+        return_value=_completed(".git\n"),
     ) as run:
-        get_current_commit(Path("/tmp/repo"))
+        is_git_repository(Path("/tmp/repo"))
     for call in run.call_args_list:
         argv = call.args[0]
         assert "-c" in argv and "core.quotepath=false" in argv
@@ -39,9 +39,9 @@ def test_text_decoding_uses_utf8_replace():
     """
     with patch(
         "infra.repo_utils.git_ops.subprocess.run",
-        return_value=_completed("abc123\n"),
+        return_value=_completed(".git\n"),
     ) as run:
-        get_current_commit(Path("/tmp/repo"))
+        is_git_repository(Path("/tmp/repo"))
     kwargs = run.call_args_list[0].kwargs
     assert kwargs.get("encoding") == "utf-8"
     assert kwargs.get("errors") == "replace"

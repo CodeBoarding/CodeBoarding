@@ -648,7 +648,6 @@ class DiagramGenerator:
         changes: ChangeSet | None = None,
         force_full_analysis: bool = False,
         carry: Carry | None = Carry.NAMES,
-        source_sha: str | None = None,
     ):
         self.repo_location = repo_location
         self.temp_folder = temp_folder
@@ -697,13 +696,9 @@ class DiagramGenerator:
         # necessarily a body-hash change), so its relations may legitimately relabel — the
         # save-time global rebuild must treat it as changed.
         self._baseline_member_keys: dict[str, frozenset[tuple[str, str]]] = {}
-        # Whole-tree content hash, stamped into the pkl's sibling .sha file to name
-        # the source state it reflects (NOT a cache gate). ``prepare_analysis``
-        # fills it from the live tree when unset; ``None`` is a tag-less save.
-        self.source_sha = source_sha
         # Whole-tree ``{posix_path: sha16}`` fingerprint, computed once per run and
-        # reused for source_sha, the sidecar, and every save's source_tree_hash
-        # instead of re-walking the tree each time.
+        # reused for the static cache's source sha, the sidecar, and every save's
+        # source_tree_hash instead of re-walking the tree each time.
         self._source_tree_fingerprint: dict[str, str] | None = None
         self._static_analyzer = static_analyzer
 
@@ -755,14 +750,17 @@ class DiagramGenerator:
             raise ValueError("Incremental clustering does not support a selected component scope")
         self._incremental_preparation = None
         self._analysis_start_time = time.time()
-        # Fingerprint the whole tree once; source_sha, the sidecar, and every
+        # Fingerprint the whole tree once; the static cache's source sha, the sidecar, and every
         # save's source_tree_hash reuse it instead of re-walking per call.
         self._source_tree_fingerprint = hash_repo_source_files(self.repo_location)
-        # Compute the source-state tag from live source when a caller didn't
-        # supply one, so the pkl always gets a .sha sibling for the next
-        # warm-start — no caller has to thread source_sha in.
-        if self.source_sha is None:
-            self.source_sha = self._source_tree_hash() or None
+        # Why here: the tree hash is what the analysis, the static cache and the next run's baseline check record,
+        # so a run that cannot name its source state fails before any static or LLM work.
+        if not self._source_tree_fingerprint:
+            raise StaticAnalysisFatalError(
+                f"Found no file to analyse in {self.repo_name}, so the run has no source sha to record: every file is "
+                "empty, unreadable, or excluded by .codeboardingignore or the default ignore rules. Check what "
+                ".codeboardingignore excludes."
+            )
 
         if self._static_analyzer is not None:
             logger.info("Using injected StaticAnalyzer (clients already running)")
@@ -1412,7 +1410,6 @@ class DiagramGenerator:
             logger.info("CODEBOARDING_DISABLE_CACHE_REUSE set; skipping static analysis cache")
         result = self._static_analyzer.analyze(
             skip_cache=skip_cache,
-            source_sha=self.source_sha,
             cache_dir=self.output_dir,
             source_file_hashes=self._source_tree_fingerprint_map(),
         )
@@ -1433,7 +1430,6 @@ class DiagramGenerator:
         return get_static_analysis(
             self.repo_location,
             skip_cache=skip_cache,
-            source_sha=self.source_sha,
             cache_dir=self.output_dir,
             source_file_hashes=self._source_tree_fingerprint_map(),
         )
@@ -1466,9 +1462,9 @@ class DiagramGenerator:
     def _persist_static_analysis_artifact(self) -> None:
         """Save the static analysis as ``static_analysis.pkl`` with its source-state tag."""
         assert self.static_analysis is not None
-        if self.source_sha is None:
-            raise RuntimeError("Cannot persist static analysis without a source SHA")
-        StaticAnalysisCache(self.output_dir, self.repo_location).save(self.static_analysis, source_sha=self.source_sha)
+        StaticAnalysisCache(self.output_dir, self.repo_location).save(
+            self.static_analysis, source_sha=self._source_tree_hash()
+        )
 
     def _source_tree_fingerprint_map(self) -> dict[str, str]:
         """The whole-tree fingerprint, fingerprinting on first use if preparation didn't."""

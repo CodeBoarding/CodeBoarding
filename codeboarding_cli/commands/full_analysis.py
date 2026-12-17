@@ -18,7 +18,6 @@ from infra.monitoring.paths import get_monitoring_run_dir
 from infra.monitoring.telemetry.schemas import Carry
 from output_generators.rendering import render_docs
 from infra.repo_utils import get_branch, store_token
-from infra.repo_utils.git_ops import get_current_commit
 from infra.repo_utils.ignore import initialize_codeboardingignore
 from infra.utils import ANALYSIS_FILENAME, CODEBOARDING_DIR_NAME, copy_files, monitoring_enabled
 
@@ -114,7 +113,6 @@ def _run_local(args: argparse.Namespace) -> None:
             monitoring_enabled=should_monitor,
             force_full=args.force,
             carry=None if args.force else Carry.NAMES,
-            source_sha=get_current_commit(src.repo_path),
         )
 
     run_analysis_pipeline(
@@ -194,7 +192,6 @@ def _process_one_remote(
                 run_context,
                 depth_cap=depth_cap,
                 monitoring_enabled=should_monitor,
-                source_sha=get_current_commit(src.repo_path),
             )
             render_docs(
                 analysis_path=analysis_path,
