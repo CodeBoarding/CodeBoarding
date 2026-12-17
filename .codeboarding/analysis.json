@@ -1,7 +1,7 @@
 {
  "metadata":{
-  "generated_at":"2026-12-17T10:27:56.679018+00:00",
-  "source_tree_hash":"589bfdc716a289713ab31f0e39d986428cc94284834efd6f932f609a55726920",
+  "generated_at":"2026-12-17T19:50:36.829265+00:00",
+  "source_tree_hash":"3af241ed408408418ed1641bd6b4d3c602d117b7116e1d338a40d93022e36576",
   "repo_name":".codeboarding-target",
   "depth_level":4,
   "depth_cap":4,
@@ -2750,9 +2750,9 @@
    "methods":{"agents.planner_agent.should_expand_component":[13,66,"FUNCTION","2b658fa2bc3867b2","aruglZEVl_UR"]}
   },
   "agents/prompts/__init__.py":{
-   "content_hash":"4752f49ddacee317",
-   "module_hash":"7ef85f3525765013",
-   "methods":{"agents.prompts.__init__.get_scope_analysis_prompts":[12,19,"FUNCTION","c20058d48b118c65","N_vzqkBnbx-O"]}
+   "content_hash":"d374afd442c386bc",
+   "module_hash":"3d782766340fca5b",
+   "methods":{"agents.prompts.__init__.get_scope_analysis_prompts":[13,20,"FUNCTION","e4d3ab281d56a873","N_vzqkBnbx-O"]}
   },
   "agents/prompts/profiles.py":{
    "content_hash":"93844a20210d4089",
@@ -8075,8 +8075,8 @@
       {
        "qualified_name":"agents.prompts.__init__.get_scope_analysis_prompts",
        "reference_file":"agents/prompts/__init__.py",
-       "reference_start_line":12,
-       "reference_end_line":19
+       "reference_start_line":13,
+       "reference_end_line":20
       },
       {"qualified_name":"agents.prompts.profiles.PromptProfile","reference_file":"agents/prompts/profiles.py","reference_start_line":6,"reference_end_line":10},
       {
@@ -8115,16 +8115,6 @@
      "key_edges":[["Pd8rX8A4XvrH","lLE_efOD_EVp","Instantiates repository context and inspection tools for scope analysis"]]
     },
     {
-     "relation":"configures prompts using",
-     "src_name":"Scope Analysis Orchestration",
-     "dst_name":"Analysis Prompt Profiles",
-     "evidence":"",
-     "src_id":"3.1",
-     "dst_id":"3.4",
-     "is_static":true,
-     "key_edges":[["X7m29RTcUbGH","dgPlAsv_kgtV","Resolves active model prompt profiles and templates"]]
-    },
-    {
      "relation":"signals budget violations to",
      "src_name":"Scope Context Rendering",
      "dst_name":"Scope Analysis Orchestration",
@@ -8133,6 +8123,19 @@
      "dst_id":"3.1",
      "is_static":true,
      "key_edges":[["Vs69CmVHA2PV","FhYpycAyyY3H","Raises size limit errors during context rendering"]]
+    },
+    {
+     "relation":"configures prompts using",
+     "src_name":"Scope Analysis Orchestration",
+     "dst_name":"Analysis Prompt Profiles",
+     "evidence":"",
+     "src_id":"3.1",
+     "dst_id":"3.4",
+     "is_static":true,
+     "key_edges":[
+      ["X7m29RTcUbGH","dgPlAsv_kgtV","Resolves model prompt profile during LLM configuration."],
+      ["HyMFkIU_AETc","N_vzqkBnbx-O","Loads scope analysis system and task prompts for analysis orchestration."]
+     ]
     }
    ]
   },
