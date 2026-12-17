@@ -58,10 +58,17 @@ class LspAnalysisResult(BaseModel):
     run_id: str | None = None
 
 
+class MemberHashSample(BaseModel):
+    node_kind: str
+    lines_past_eof: int | None = None
+    trailing_newline: bool | None = None
+
+
 class MemberHashResult(BaseModel):
     version: str
     language: str
     unhashed_member_count: int
+    unhashed_member_samples: list[MemberHashSample] = []
     quality_status: Literal["ok", "warning"]
     run_id: str | None = None
 
