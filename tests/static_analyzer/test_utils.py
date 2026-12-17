@@ -3,7 +3,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from infra.utils import (
-    CFGGenerationError,
     create_temp_repo_folder,
     get_config,
     remove_temp_repo_folder,
@@ -13,10 +12,6 @@ from infra.utils import (
 
 
 class TestUtils(unittest.TestCase):
-    def test_cfg_generation_error(self):
-        with self.assertRaises(CFGGenerationError):
-            raise CFGGenerationError("Test error")
-
     def test_create_temp_repo_folder(self):
         temp_folder = create_temp_repo_folder()
         try:

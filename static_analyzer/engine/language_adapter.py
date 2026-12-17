@@ -250,13 +250,9 @@ class LanguageAdapter(ABC):
         TypeScript) publish diagnostics synchronously during didOpen
         handling, so by the time Phase 1/2 finishes everything is in the
         queue. Adapters whose servers publish *asynchronously* override
-        this to either:
-          (a) re-use ``wait_for_server_ready`` after ``reset_ready_signal``
-              when the LSP has a real readiness signal that flips around
-              didOpen processing (rust-analyzer's ``quiescent``); or
-          (b) call ``client.wait_for_diagnostics_quiesce`` to debounce on
-              publishDiagnostics activity when there is no signal at all
-              (csharp-ls).
+        this, e.g. to call ``client.wait_for_diagnostics_quiesce`` and debounce
+        on publishDiagnostics activity when there is no signal at all
+        (csharp-ls).
         """
         return None
 
@@ -530,18 +526,6 @@ class LanguageAdapter(ABC):
         the shared client free of language-specific opt-ins.
         """
         return {}
-
-    def build_edge_name(
-        self,
-        file_path: Path,
-        symbol_name: str,
-        symbol_kind: int,
-        parent_chain: list[tuple[str, int]],
-        project_root: Path,
-        detail: str = "",
-    ) -> str:
-        """Build the name used in call graph edges. Defaults to qualified_name."""
-        return self.build_qualified_name(file_path, symbol_name, symbol_kind, parent_chain, project_root, detail)
 
     def get_all_packages(self, source_files: list[Path], project_root: Path) -> set[str]:
         """Get all packages that should appear in package dependencies.

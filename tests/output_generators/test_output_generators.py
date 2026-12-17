@@ -12,7 +12,6 @@ from agents.agent_responses import (
 )
 from infra.utils import sanitize
 from output_generators.html import (
-    component_header_html,
     generate_cytoscape_data,
     generate_html,
     generate_html_file,
@@ -302,22 +301,6 @@ class TestHTMLGenerator(unittest.TestCase):
 
             content = result_path.read_text()
             self.assertIn("<html", content.lower())
-
-    def test_component_header_html_with_link(self):
-        # Test HTML component header with link
-        expanded = {"test_comp_id"}
-        result = component_header_html("TestComponent", "test_comp_id", expanded)
-
-        self.assertIn("TestComponent", result)
-        self.assertIn("[Expand]", result)
-        self.assertIn('href="./TestComponent.html"', result)
-
-    def test_component_header_html_without_link(self):
-        # Test HTML component header without link
-        result = component_header_html("TestComponent", "test_comp_id", set())
-
-        self.assertIn("TestComponent", result)
-        self.assertNotIn("[Expand]", result)
 
 
 if __name__ == "__main__":

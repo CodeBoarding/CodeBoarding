@@ -37,8 +37,6 @@ class SymbolTable:
         self._ref_key_to_symbol: dict[str, SymbolInfo] = {}
 
         # --- Lookup indices built after registration ---
-        # (file_key, name) -> list of symbols with that name in that file
-        self._file_name_index: dict[tuple[str, str], list[SymbolInfo]] = {}
         # class qualified_name -> list of constructor qualified_names
         self._class_to_ctors: dict[str, list[str]] = {}
         # Declarations of files this build does not read: resolvable, never output.
@@ -199,15 +197,9 @@ class SymbolTable:
     def build_indices(self) -> None:
         """Build optimized lookup indices after symbol registration.
 
-        Called once after all symbols are registered. Provides O(1)
-        name-based equivalent lookups and class-to-constructor mappings.
+        Called once after all symbols are registered. Provides
+        class-to-constructor mappings.
         """
-        # Build (file, name) -> symbols index for equivalent name lookup
-        for file_key, syms in self._file_symbols.items():
-            for sym in syms:
-                idx_key = (file_key, sym.name)
-                self._file_name_index.setdefault(idx_key, []).append(sym)
-
         # Class -> constructors, keyed on the declaring symbol.
         # Why not a slice at the first "(": that names the class only where the scheme
         # doubles it, and it cannot tell a primary symbol from an alias.
@@ -298,35 +290,6 @@ class SymbolTable:
                 best = other
                 best_size = size
         return best or fallback or sym
-
-    def get_equivalent_names(self, qualified_name: str) -> list[str]:
-        """Get equivalent symbol names for edge expansion using pre-built index."""
-        sym = self._symbols.get(qualified_name)
-        if sym is None:
-            return []
-
-        file_key = str(sym.file_path)
-        idx_key = (file_key, sym.name)
-        same_name_syms = self._file_name_index.get(idx_key, [])
-
-        return [s.qualified_name for s in same_name_syms if s.qualified_name != qualified_name]
-
-    def get_canonical_name(self, qualified_name: str) -> str:
-        """Return the canonical (shortest) qualified name for a symbol.
-
-        Dual registration creates multiple qualified names for the same symbol
-        at the same position (e.g. ``Module.Class.method`` and ``Module.method``).
-        To avoid edge duplication, we pick the **shortest** form so that every
-        equivalent alias maps to the same canonical edge.
-        """
-        sym = self._symbols.get(qualified_name)
-        if sym is None:
-            return qualified_name
-        equivalents = self.get_equivalent_names(qualified_name)
-        if not equivalents:
-            return qualified_name
-        all_names = [qualified_name] + equivalents
-        return min(all_names, key=len)
 
     def is_local_variable(self, sym: SymbolInfo) -> bool:
         """Check whether a symbol is a local/parameter that should be excluded.

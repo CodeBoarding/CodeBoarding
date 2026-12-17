@@ -64,7 +64,7 @@ class TestLSPClientInit:
             with pytest.raises(TimeoutError, match="AST timed out"):
                 client.document_ast(tmp_path / "header.hpp")
 
-    @pytest.mark.parametrize("invalidate", ["change", "close", "restart"])
+    @pytest.mark.parametrize("invalidate", ["change", "restart"])
     def test_ast_reuse_expires_with_document_or_server_state(self, tmp_path, invalidate):
         client = LSPClient(["clangd"], tmp_path)
         client._process = MagicMock()
@@ -84,8 +84,6 @@ class TestLSPClientInit:
             # Invalidating a header must also invalidate its including translation unit.
             if invalidate == "change":
                 client.did_change(tmp_path / "header.hpp", "struct Changed {};")
-            elif invalidate == "close":
-                client.did_close(tmp_path / "header.hpp")
             else:
                 client.restart()
             assert client.document_ast(source) == updated
@@ -483,14 +481,6 @@ class TestTypeHierarchy:
             result = client.type_hierarchy_supertypes({"name": "Child"})
 
         assert result == types
-
-    def test_subtypes_returns_empty_for_none(self):
-        client = LSPClient(["cmd"], Path("/root"))
-
-        with patch.object(client, "_send_request", return_value=None):
-            result = client.type_hierarchy_subtypes({"name": "Parent"})
-
-        assert result == []
 
 
 class TestSendRequest:
@@ -1362,29 +1352,6 @@ class TestDidOpenDidChangeDidClose:
 
             # Only one didOpen should be sent
             assert mock_notif.call_count == 1
-
-    def test_did_close_sends_notification(self):
-        client = LSPClient(["cmd"], Path("/root"))
-
-        with patch.object(client, "_send_notification") as mock_notif:
-            client.did_close(Path("/root/test.py"))
-
-            mock_notif.assert_called_once()
-            args = mock_notif.call_args[0]
-            assert args[0] == "textDocument/didClose"
-
-    def test_did_close_allows_reopen(self):
-        client = LSPClient(["cmd"], Path("/root"))
-        file_path = Path("/root/test.py")
-
-        with patch.object(client, "_send_notification") as mock_notif:
-            with patch.object(Path, "read_text", return_value="content"):
-                client.did_open(file_path)
-                client.did_close(file_path)
-                client.did_open(file_path)
-
-            methods = [call[0][0] for call in mock_notif.call_args_list]
-            assert methods == ["textDocument/didOpen", "textDocument/didClose", "textDocument/didOpen"]
 
     def test_did_open_handles_unreadable_file(self):
         client = LSPClient(["cmd"], Path("/root"))

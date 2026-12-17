@@ -69,7 +69,6 @@ class TestBuildWithTypeHierarchy:
         lsp.type_hierarchy_supertypes.side_effect = lambda item: [
             {"name": "Animal", "uri": MOD_PATH.as_uri(), "selectionRange": {"start": {"line": 0}}}
         ]
-        lsp.type_hierarchy_subtypes.return_value = []
 
         si = SourceInspector()
         builder = HierarchyBuilder(lsp, st, si, adapter)
@@ -109,9 +108,6 @@ class TestBuildWithTypeHierarchy:
         lsp.type_hierarchy_supertypes.side_effect = lambda item: [
             {"name": "A", "uri": MOD_PATH.as_uri(), "selectionRange": {"start": {"line": 0}}}
         ]
-        lsp.type_hierarchy_subtypes.side_effect = lambda item: [
-            {"name": "B", "uri": MOD_PATH.as_uri(), "selectionRange": {"start": {"line": 10}}}
-        ]
 
         si = SourceInspector()
         builder = HierarchyBuilder(lsp, st, si, adapter)
@@ -144,7 +140,6 @@ class TestBuildWithTypeHierarchy:
         lsp = MagicMock()
         lsp.type_hierarchy_prepare.return_value = [{"name": "stub"}]
         lsp.type_hierarchy_supertypes.side_effect = MethodNotFoundError("not supported")
-        lsp.type_hierarchy_subtypes.return_value = []
 
         si = SourceInspector()
         builder = HierarchyBuilder(lsp, st, si, adapter)
@@ -160,7 +155,6 @@ class TestBuildWithTypeHierarchy:
         lsp = MagicMock()
         lsp.type_hierarchy_prepare.return_value = []
         lsp.type_hierarchy_supertypes.return_value = []
-        lsp.type_hierarchy_subtypes.return_value = []
 
         si = SourceInspector()
         builder = HierarchyBuilder(lsp, st, si, adapter)

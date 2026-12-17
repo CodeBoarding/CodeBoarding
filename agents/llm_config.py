@@ -510,17 +510,3 @@ def current_provider_key_context() -> tuple[str, str]:
         return name, CODEBOARDING_KEY_TAIL
     key_tail = key[-4:] if key and len(key) >= 4 else "unknown"
     return name, key_tail
-
-
-def supports_prompt_caching(llm: BaseChatModel) -> bool:
-    """Return True when *llm* supports ephemeral prompt caching.
-
-    Only Anthropic's langchain integration exposes ``cache_control`` blocks
-    today; other providers either cache transparently or not at all.
-    """
-    return llm.__class__.__module__.startswith("langchain_anthropic")
-
-
-def supports_json_mode(llm: BaseChatModel) -> bool:
-    """True when *llm* takes OpenAI's ``response_format={"type": "json_object"}``."""
-    return isinstance(llm, ChatOpenAI)

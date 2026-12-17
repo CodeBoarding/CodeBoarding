@@ -1,8 +1,8 @@
 import unittest
 
-from agents.agent_responses import AnalysisInsights, Component
+from agents.agent_responses import Component
 from agents.file_index_models import FileMethodGroup, MethodEntry
-from agents.planner_agent import get_expandable_components, should_expand_component
+from agents.planner_agent import should_expand_component
 
 
 def component(name: str, *, clusters: bool = False, files: bool = True) -> Component:
@@ -49,29 +49,6 @@ class TestShouldExpandComponent(unittest.TestCase):
     def test_component_without_files_never_expands(self):
         self.assertFalse(should_expand_component(component("Empty", clusters=True, files=False)))
         self.assertFalse(should_expand_component(component("Empty", files=False)))
-
-
-class TestGetExpandableComponents(unittest.TestCase):
-    def test_returns_only_structurally_expandable_components(self):
-        clustered = component("Clustered", clusters=True)
-        file_only = component("FileOnly")
-        empty = component("Empty", clusters=True, files=False)
-        analysis = AnalysisInsights(
-            description="analysis",
-            components=[clustered, file_only, empty],
-            components_relations=[],
-        )
-
-        self.assertEqual(get_expandable_components(analysis), [clustered, file_only])
-        self.assertEqual(
-            get_expandable_components(analysis, parent_had_clusters=False),
-            [clustered],
-        )
-
-    def test_empty_analysis_has_no_expandable_components(self):
-        analysis = AnalysisInsights(description="analysis", components=[], components_relations=[])
-
-        self.assertEqual(get_expandable_components(analysis), [])
 
 
 if __name__ == "__main__":

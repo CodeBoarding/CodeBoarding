@@ -1,11 +1,9 @@
 import json
 import logging
-import functools
 import time
 import contextlib
 from contextvars import ContextVar, Token
 from pathlib import Path
-from typing import Callable, Any
 
 from infra.monitoring.stats import RunStats, current_stats
 
@@ -126,48 +124,3 @@ def monitor_execution(
 
         # Reset context var
         current_stats.reset(stats_token)
-
-
-def trace(step_name: str | None | Callable[..., Any] = None):
-    """
-    Sets the current step context and logs start/end events.
-    Usage:
-        @trace("analyze_source")  # Explicit name
-        @trace                    # Uses function name
-    """
-
-    def _create_wrapper(func, name):
-        @functools.wraps(func)
-        def wrapper(*args, **kwargs):
-            # Set context
-            token = current_step.set(name)
-            start_time = time.time()
-
-            # Log Start
-            logger.info(json.dumps({"event": "step_start", "step": name, "timestamp": start_time}))
-
-            try:
-                return func(*args, **kwargs)
-            except Exception as e:
-                logger.error(json.dumps({"event": "step_error", "step": name, "error": str(e)}))
-                raise
-            finally:
-                # Log End
-                duration = time.time() - start_time
-                logger.info(json.dumps({"event": "step_end", "step": name, "duration_ms": round(duration * 1000, 2)}))
-                # Reset context
-                current_step.reset(token)
-
-        return wrapper
-
-    # Case 1: Called as @trace (no parens) -> step_name is the function
-    if callable(step_name) and not isinstance(step_name, str):
-        func = step_name
-        return _create_wrapper(func, func.__name__)
-
-    # Case 2: Called as @trace("name") or @trace() -> step_name is string or None
-    def decorator(func):
-        final_name = step_name or func.__name__
-        return _create_wrapper(func, final_name)
-
-    return decorator

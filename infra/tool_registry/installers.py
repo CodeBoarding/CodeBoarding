@@ -36,12 +36,10 @@ from .registry import (
     KOTLIN_LSP_PIN_URL,
     PINNED_NODE_VERSION,
     PLATFORM_SUFFIX,
-    TOOL_REGISTRY,
     GitHubToolSource,
     PackageManagerToolSource,
     ProgressCallback,
     ToolDependency,
-    ToolKind,
     ToolSource,
     UpstreamToolSource,
     kotlin_lsp_build,
@@ -708,34 +706,6 @@ def _extract_zip(archive_path: Path, destination: Path) -> None:
             zf.extract(info, destination)
             if mode and not info.is_dir() and platform.system() != "Windows":
                 os.chmod(target, stat.S_IMODE(mode))
-
-
-# -- Top-level install_tools orchestrator -------------------------------------
-
-
-def install_tools(target_dir: Path) -> None:
-    """Download and install all registered tools to target_dir.
-
-    Layout:
-        <target_dir>/bin/<platform>/   — native binaries
-        <target_dir>/bin/<subdir>/     — archive extractions (e.g. jdtls)
-        <target_dir>/node_modules/     — Node-based tools
-    """
-    target_dir.mkdir(parents=True, exist_ok=True)
-
-    native_deps = [d for d in TOOL_REGISTRY if d.kind is ToolKind.NATIVE]
-    node_deps = [d for d in TOOL_REGISTRY if d.kind is ToolKind.NODE]
-    archive_deps = [d for d in TOOL_REGISTRY if d.kind is ToolKind.ARCHIVE]
-    pm_deps = [d for d in TOOL_REGISTRY if d.kind is ToolKind.PACKAGE_MANAGER]
-
-    if native_deps:
-        install_native_tools(target_dir, native_deps)
-    if node_deps:
-        install_node_tools(target_dir, node_deps)
-    for dep in archive_deps:
-        install_archive_tool(target_dir, dep)
-    if pm_deps:
-        install_package_manager_tools(target_dir, pm_deps)
 
 
 # -- Embedded Node.js runtime bootstrap ---------------------------------------

@@ -268,10 +268,6 @@ class RepoIgnoreManager:
             logger.error(f"Error checking ignore status for {path}: {e}")
             return False
 
-    def filter_paths(self, paths: list[Path]) -> list[Path]:
-        """Filter a list of paths, returning only those that should not be ignored."""
-        return [p for p in paths if not self.should_ignore(p)]
-
     def strip_ignored(self, analysis: Any) -> Any:
         """Drop file_methods + key_entities entries whose file_path is ignored.
 
