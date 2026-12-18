@@ -49,7 +49,9 @@ STATIC_ANALYSIS_LOCK = "static_analysis.lock"
 # Older pickles are treated as cache misses and re-run.
 # v21: the pkl records each file's content hash, and the tag each language's adapter version.
 # v22: symbol spans exclude a following line when the LSP range ends at column zero.
-STATIC_ANALYSIS_TAG = "v22"
+# v23: an override is matched by name and parameter types, so one written with the subclass's type
+#      arguments or a renamed parameter is found; caches written before it miss those edges.
+STATIC_ANALYSIS_TAG = "v23"
 
 
 # Put before the key a cache or analysis records for a language its run left out in whole or in part (a server that

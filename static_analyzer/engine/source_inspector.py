@@ -522,6 +522,9 @@ class SourceInspector:
         # Retained across tree eviction; paths stay local.
         self.parsed_file_errors: dict[str, int] = {}
         self.parse_error_samples: dict[str, list[dict]] = {}
+        # A declared generic type's own parameter names, by dispatch name; the server drops them,
+        # so a base's arguments know what they rewrite only through here.
+        self.declared_type_parameters: dict[str, tuple[str, ...]] = {}
 
     def cache_stats(self) -> dict[str, int]:
         """Retained per-file cache sizes, for the memory checkpoint log."""
@@ -980,6 +983,77 @@ class SourceInspector:
                 CallSite.from_lsp_position(file=str(file_path), line=pos[0], column=pos[1])
             )
         return reads, writes
+
+    def find_type_bases_with_arguments(
+        self, file_path: Path
+    ) -> list[tuple[str, list[str], dict[str, list[list[str]]]]]:
+        """``find_type_bases`` with each base's type argument lists, keyed by the base's dispatch name.
+
+        Why separate: the parser already reads the arguments while building a base's dispatch name,
+        and an override is written with the subclass's arguments substituted for the base's
+        parameters -- ``Visitor<TState, TResult>``'s ``VisitScalar(TState, Value)`` appears in
+        ``JsonFormatter : Visitor<TextWriter, bool>`` as ``VisitScalar(TextWriter, Value)``.
+        A base named without arguments maps to nothing, since it substitutes nothing.
+        """
+        declared_parameters: dict[str, list[str]] = {}
+        parsed = self._parse(file_path)
+        if parsed is None:
+            return []
+
+        def text(node: TreeSitterNode) -> str:
+            return parsed.content[node.start_byte : node.end_byte].decode("utf8", "replace")
+
+        def arguments(node: TreeSitterNode) -> list[str]:
+            # A qualified base (``N.Base<int>``) keeps its arguments under the name child, which
+            # ``_generic_arity`` unwraps the same way.
+            while node.type in _QUALIFIED_NAME_NODE_TYPES and (name := node.child_by_field_name("name")):
+                node = name
+            found = next((child for child in node.children if child.type in _GENERIC_PARAMETER_LIST_NODE_TYPES), None)
+            if found is None:
+                return []
+            return [
+                text(child) for child in found.named_children if child.type != "attribute_list" and not child.is_extra
+            ]
+
+        declarations: list[tuple[str, list[str], dict[str, list[list[str]]]]] = []
+        for node in self._walk(parsed.tree.root_node):
+            owner = self._kotlin_enum_entry_owner(node)
+            if owner is not None:
+                entry, enum = owner
+                declarations.append((text(entry), [text(enum)], {}))
+                continue
+            if node.type not in _TYPE_DECLARATION_NODE_TYPES:
+                continue
+            name_node = self._declared_name(node)
+            if name_node is None:
+                continue
+            declared_name = dispatch_type_name(text(name_node), self._generic_arity(node))
+            # The server names a generic type without its parameters, so the parameters a base's
+            # arguments rewrite are recorded beside the declaration that owns them — also for a
+            # base nobody derives from in this file, which is the one declaring them.
+            declared_parameters.setdefault(
+                declared_name,
+                [
+                    text(parameter_name)
+                    for param in self._type_parameter_nodes(node)
+                    if (parameter_name := param.child_by_field_name("name")) is not None
+                ],
+            )
+            bases: list[str] = []
+            base_arguments: dict[str, list[list[str]]] = {}
+            for base in self._base_type_nodes(node):
+                base_name = dispatch_type_name(text(self._select_query_node(base) or base), self._generic_arity(base))
+                bases.append(base_name)
+                if named := arguments(base):
+                    entries = base_arguments.setdefault(base_name, [])
+                    if named not in entries:
+                        entries.append(named)
+            if bases:
+                declarations.append((declared_name, bases, base_arguments))
+        for declared_name, parameters in declared_parameters.items():
+            if parameters:
+                self.declared_type_parameters.setdefault(declared_name, tuple(parameters))
+        return declarations
 
     def _method_group_candidates(self, node: TreeSitterNode) -> list[TreeSitterNode]:
         """Names in a position where naming something callable passes it as a value."""
@@ -1531,31 +1605,9 @@ class SourceInspector:
         ``typeHierarchy``, so the parse tree is the only place the inheritance
         needed to expand a virtual call into its overrides survives.
         """
-        parsed = self._parse(file_path)
-        if parsed is None:
-            return []
-
-        def text(node: TreeSitterNode) -> str:
-            return parsed.content[node.start_byte : node.end_byte].decode("utf8", "replace")
-
         declarations: list[tuple[str, list[str]]] = []
-        for node in self._walk(parsed.tree.root_node):
-            owner = self._kotlin_enum_entry_owner(node)
-            if owner is not None:
-                entry, enum = owner
-                declarations.append((text(entry), [text(enum)]))
-                continue
-            if node.type not in _TYPE_DECLARATION_NODE_TYPES:
-                continue
-            name_node = self._declared_name(node)
-            if name_node is None:
-                continue
-            bases = [
-                dispatch_type_name(text(self._select_query_node(base) or base), self._generic_arity(base))
-                for base in self._base_type_nodes(node)
-            ]
-            if bases:
-                declarations.append((dispatch_type_name(text(name_node), self._generic_arity(node)), bases))
+        for name, bases, _ in self.find_type_bases_with_arguments(file_path):
+            declarations.append((name, bases))
         return declarations
 
     def find_derived_type_names(self, file_path: Path) -> set[str]:
@@ -1620,6 +1672,16 @@ class SourceInspector:
             if bases:
                 declarations.append((parsed.lsp_position(name_node.start_point), bases))
         return declarations
+
+    @staticmethod
+    def _type_parameter_nodes(declaration: TreeSitterNode) -> list[TreeSitterNode]:
+        """The ``type_parameter`` nodes a declaration's own ``<...>`` list names."""
+        found = next(
+            (child for child in declaration.children if child.type in _GENERIC_PARAMETER_LIST_NODE_TYPES), None
+        )
+        if found is None:
+            return []
+        return [child for child in found.named_children if child.type != "attribute_list" and not child.is_extra]
 
     @staticmethod
     def _generic_arity(node: TreeSitterNode) -> int:
@@ -1849,8 +1911,10 @@ class SourceInspector:
                 rendered.append(" ".join(parts))
             if loose:
                 rendered.append(" ".join(loose))
-            # The server prints types without their ``pb::`` alias qualifiers.
-            return re.sub(r"\b\w+::", "", ", ".join(rendered))
+            # The server prints types without their ``pb::`` alias qualifiers, but ``global::`` is
+            # structural: it names a namespace type, and override matching must not rewrite it as a
+            # type parameter of the declaring class.
+            return re.sub(r"\b(?!global::)\w+::", "", ", ".join(rendered))
 
         def type_parameters(node: TreeSitterNode) -> str:
             params = node.child_by_field_name("type_parameters")
