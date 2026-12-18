@@ -707,7 +707,7 @@ def _declared_at(
     placed = []
     for name, qname, kind in symbols:
         parent, _, _ = qname.rpartition(".")
-        keyword = r"(?:class|struct|interface)\s+" if kind == NodeType.CLASS else r"void\s+"
+        keyword = r"(?:class|struct|interface)\s+" if kind in (NodeType.CLASS, NodeType.INTERFACE) else r"void\s+"
         bare = name.split("(", 1)[0].split("<", 1)[0]
         start = found.get(parent, 0)
         match = re.compile(keyword + "(" + re.escape(name) + r")(?![\w<])").search(source, start) or re.compile(
@@ -1751,6 +1751,71 @@ class TestDispatchReadFromSource:
         }
         assert self._overrides(tmp_path, source, symbols, "Base<\u53d8\u91cf>.K<\u952e>(\u952e k)") == {
             "Derived.K<\u503c>(\u503c k)"
+        }
+
+    def test_multiple_constructions_of_the_same_generic_interface_keep_each_override(self, tmp_path: Path):
+        """A type implementing ``I<int>, I<string>`` resolves ``I<T>.M(T)`` to both overloads."""
+        source = (
+            "interface I<T> { void M(T x); }\n"
+            "class C : I<int>, I<string>\n"
+            "{\n"
+            "    public void M(int x) { }\n"
+            "    public void M(string x) { }\n"
+            "    public void M(bool x) { }\n"
+            "}\n"
+        )
+        symbols = [
+            ("I<T>", "I<T>", NodeType.INTERFACE),
+            ("M(T x)", "I<T>.M(T x)", NodeType.METHOD),
+            ("C", "C", NodeType.CLASS),
+            ("M(int x)", "C.M(int x)", NodeType.METHOD),
+            ("M(string x)", "C.M(string x)", NodeType.METHOD),
+            ("M(bool x)", "C.M(bool x)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "I<T>.M(T x)") == {
+            "C.M(int x)",
+            "C.M(string x)",
+        }
+
+    def test_composed_and_partial_multiple_constructions_keep_each_override(self, tmp_path: Path):
+        """Multiple constructions compose through intermediate bases and merge across partial declarations."""
+        source = (
+            "interface I<T> { void M(T x); }\n"
+            "class Mid<U> : I<U>, I<List<U>>\n"
+            "{\n"
+            "    public virtual void M(U x) { }\n"
+            "    public virtual void M(List<U> x) { }\n"
+            "}\n"
+            "class Leaf : Mid<int>\n"
+            "{\n"
+            "    public override void M(int x) { }\n"
+            "    public override void M(List<int> x) { }\n"
+            "}\n"
+            "partial class Part : I<int> { public void M(int x) { } }\n"
+            "partial class Part : I<string> { public void M(string x) { } }\n"
+        )
+        symbols = [
+            ("I<T>", "I<T>", NodeType.INTERFACE),
+            ("M(T x)", "I<T>.M(T x)", NodeType.METHOD),
+            ("Mid<U>", "Mid<U>", NodeType.CLASS),
+            ("M(U x)", "Mid<U>.M(U x)", NodeType.METHOD),
+            ("M(List<U> x)", "Mid<U>.M(List<U> x)", NodeType.METHOD),
+            ("Leaf", "Leaf", NodeType.CLASS),
+            ("M(int x)", "Leaf.M(int x)", NodeType.METHOD),
+            ("M(List<int> x)", "Leaf.M(List<int> x)", NodeType.METHOD),
+            ("Part", "Part", NodeType.CLASS),
+            ("M(int x)", "Part.M(int x)", NodeType.METHOD),
+            ("M(string x)", "Part.M(string x)", NodeType.METHOD),
+        ]
+
+        assert self._overrides(tmp_path, source, symbols, "I<T>.M(T x)") == {
+            "Mid<U>.M(U x)",
+            "Mid<U>.M(List<U> x)",
+            "Leaf.M(int x)",
+            "Leaf.M(List<int> x)",
+            "Part.M(int x)",
+            "Part.M(string x)",
         }
 
     def _overrides(

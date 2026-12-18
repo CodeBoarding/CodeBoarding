@@ -984,8 +984,10 @@ class SourceInspector:
             )
         return reads, writes
 
-    def find_type_bases_with_arguments(self, file_path: Path) -> list[tuple[str, list[str], dict[str, list[str]]]]:
-        """``find_type_bases`` with each base's type arguments, keyed by the base's dispatch name.
+    def find_type_bases_with_arguments(
+        self, file_path: Path
+    ) -> list[tuple[str, list[str], dict[str, list[list[str]]]]]:
+        """``find_type_bases`` with each base's type argument lists, keyed by the base's dispatch name.
 
         Why separate: the parser already reads the arguments while building a base's dispatch name,
         and an override is written with the subclass's arguments substituted for the base's
@@ -1013,7 +1015,7 @@ class SourceInspector:
                 text(child) for child in found.named_children if child.type != "attribute_list" and not child.is_extra
             ]
 
-        declarations: list[tuple[str, list[str], dict[str, list[str]]]] = []
+        declarations: list[tuple[str, list[str], dict[str, list[list[str]]]]] = []
         for node in self._walk(parsed.tree.root_node):
             owner = self._kotlin_enum_entry_owner(node)
             if owner is not None:
@@ -1038,12 +1040,14 @@ class SourceInspector:
                 ],
             )
             bases: list[str] = []
-            base_arguments: dict[str, list[str]] = {}
+            base_arguments: dict[str, list[list[str]]] = {}
             for base in self._base_type_nodes(node):
                 base_name = dispatch_type_name(text(self._select_query_node(base) or base), self._generic_arity(base))
                 bases.append(base_name)
                 if named := arguments(base):
-                    base_arguments[base_name] = named
+                    entries = base_arguments.setdefault(base_name, [])
+                    if named not in entries:
+                        entries.append(named)
             if bases:
                 declarations.append((declared_name, bases, base_arguments))
         for declared_name, parameters in declared_parameters.items():

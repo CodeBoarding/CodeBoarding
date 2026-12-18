@@ -81,9 +81,9 @@ class DispatchIndex:
     # Keyed by ``SymbolInfo.definition_location``: where a member's name is declared.
     modifiers: dict[tuple[str, int, int], frozenset[str]]
     ambiguous: set[str]
-    # By the subclass's qualified name, then the base's dispatch name to the arguments it passes:
-    # ``{"JsonFormatter": {"Visitor`2": ["TextWriter", "bool"]}}``.
-    type_arguments: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    # By the subclass's qualified name, then the base's dispatch name to each distinct
+    # argument list it passes: ``{"JsonFormatter": {"Visitor`2": [["TextWriter", "bool"]]}}``.
+    type_arguments: dict[str, dict[str, list[list[str]]]] = field(default_factory=dict)
     # Every callable symbol, by ``(declaring type, member name)``, so a base-typed call does not
     # rescan the repository per derived type.
     symbols: dict[str, SymbolInfo] = field(default_factory=dict, repr=False)
@@ -107,17 +107,32 @@ class DispatchIndex:
             return True
         return "override" in found or "explicit" in found
 
+    def all_substitutions(self, subclass: SymbolInfo, owner: SymbolInfo) -> list[dict[str, str]]:
+        """Every substitution map *owner*'s type parameters take under *subclass*.
+
+        Composed through intermediate bases, generic or not, so ``Leaf : Mid`` answers for
+        ``Mid : Base<int>`` and ``C : I<int>, I<string>`` keeps both mappings. Returns ``[{}]``
+        where the chain passes no arguments or the arities disagree.
+        """
+        parameters = self._type_parameter_names(owner)
+        if not parameters:
+            return [{}]
+        found: list[dict[str, str]] = []
+        for spelled in self._spelled_under(subclass, self._dispatch_name(owner)):
+            if len(parameters) != len(spelled):
+                continue
+            mapping = dict(zip(parameters, spelled, strict=True))
+            if mapping not in found:
+                found.append(mapping)
+        return found or [{}]
+
     def substitutions(self, subclass: SymbolInfo, owner: SymbolInfo) -> dict[str, str]:
         """What *owner*'s type parameters stand for under *subclass*, which names it as a base.
 
         Composed through intermediate bases, generic or not, so ``Leaf : Mid`` answers for
         ``Mid : Base<int>`` too. Empty where the chain passes no arguments or the arities disagree.
         """
-        spelled = self._spelled_under(subclass, self._dispatch_name(owner))
-        parameters = self._type_parameter_names(owner)
-        if spelled is None or len(parameters) != len(spelled):
-            return {}
-        return dict(zip(parameters, spelled, strict=True))
+        return self.all_substitutions(subclass, owner)[0]
 
     def members(self, subclass: SymbolInfo, st: SymbolTable, name: str) -> list[SymbolInfo]:
         """*subclass*'s callable members declared under *name*, whatever their parameter list."""
@@ -165,37 +180,45 @@ class DispatchIndex:
 
     def _spelled_under(
         self, subclass: SymbolInfo, base_name: str, seen: frozenset[str] = frozenset()
-    ) -> list[str] | None:
-        """The arguments *subclass* passes to *base_name*, rewritten in the subclass's own terms."""
+    ) -> list[list[str]]:
+        """The argument lists *subclass* passes to *base_name*, rewritten in the subclass's own terms."""
         if subclass.qualified_name in seen:
-            return None
+            return []
+        found: list[list[str]] = []
+
+        def record(spellings: list[str]) -> None:
+            if spellings not in found:
+                found.append(spellings)
+
         arguments = self.type_arguments.get(subclass.qualified_name, {})
-        if (direct := arguments.get(base_name)) is not None:
-            return [_normalized_type(argument) for argument in direct]
-        for name, passed in arguments.items():
-            if name in self.ambiguous or (intermediate := self.types.get(name)) is None:
+        for direct in arguments.get(base_name, ()):
+            record([_normalized_type(argument) for argument in direct])
+        next_seen = seen | {subclass.qualified_name}
+        for name, passed_lists in arguments.items():
+            if name == base_name or name in self.ambiguous or (intermediate := self.types.get(name)) is None:
                 continue
-            inner = self._spelled_under(intermediate, base_name, seen | {subclass.qualified_name})
-            if inner is None:
+            inners = self._spelled_under(intermediate, base_name, next_seen)
+            if not inners:
                 continue
             parameters = self._type_parameter_names(intermediate)
-            if len(parameters) != len(passed):
-                continue
-            passed_here = dict(zip(parameters, (_normalized_type(argument) for argument in passed), strict=True))
-            return [_substituted(spelling, passed_here) for spelling in inner]
+            for passed in passed_lists:
+                if len(parameters) != len(passed):
+                    continue
+                passed_here = dict(zip(parameters, (_normalized_type(argument) for argument in passed), strict=True))
+                for inner in inners:
+                    record([_substituted(spelling, passed_here) for spelling in inner])
         # A non-generic base entry still links two types, so follow it with nothing to rewrite.
         for name in self.subclasses:
-            if name in self.ambiguous or name == base_name:
+            if name in arguments or name in self.ambiguous or name == base_name:
                 continue
             intermediate = self.types.get(name)
             if intermediate is None or intermediate.qualified_name == subclass.qualified_name:
                 continue
             if subclass.qualified_name not in {s.qualified_name for s in self.subclasses.get(name, [])}:
                 continue
-            inner = self._spelled_under(intermediate, base_name, seen | {subclass.qualified_name})
-            if inner is not None:
-                return inner
-        return None
+            for inner in self._spelled_under(intermediate, base_name, next_seen):
+                record(inner)
+        return found
 
 
 class CallEdgeSink:
@@ -731,7 +754,7 @@ def _build_dispatch_index(
 
     subclasses: dict[str, list[SymbolInfo]] = {}
     modifiers: dict[tuple[str, int, int], frozenset[str]] = {}
-    type_arguments: dict[str, dict[str, list[str]]] = {}
+    type_arguments: dict[str, dict[str, list[list[str]]]] = {}
     # Why the known declarations' files too: on a warm start a subclass declared in an unchanged file
     # still overrides what a changed file calls.
     read = set(source_files)
@@ -750,7 +773,12 @@ def _build_dispatch_index(
                 if base not in ambiguous:
                     subclasses.setdefault(base, []).append(sub)
             if arguments:
-                type_arguments.setdefault(sub.qualified_name, {}).update(arguments)
+                target = type_arguments.setdefault(sub.qualified_name, {})
+                for base_name, arg_lists in arguments.items():
+                    entries = target.setdefault(base_name, [])
+                    for arg_list in arg_lists:
+                        if arg_list not in entries:
+                            entries.append(arg_list)
     if ambiguous:
         logger.info("Skipped %d ambiguous base type name(s) for virtual dispatch", len(ambiguous))
     index = DispatchIndex(
@@ -832,10 +860,13 @@ def _override_targets(
     if narrowed is not None:
         derived = _derived_types(dispatch, [narrowed])
     found: list[SymbolInfo] = []
+    seen: set[str] = set()
     for sub in derived:
-        override = _overriding_member(dispatch, st, sub, signature, dispatch.substitutions(sub, owner))
-        if override is not None and dispatch.dispatches_to(owner, override):
-            found.append(override)
+        for subs in dispatch.all_substitutions(sub, owner):
+            override = _overriding_member(dispatch, st, sub, signature, subs)
+            if override is not None and dispatch.dispatches_to(owner, override) and override.qualified_name not in seen:
+                seen.add(override.qualified_name)
+                found.append(override)
     return found
 
 
