@@ -1,6 +1,6 @@
 {
   "repository_name": ".codeboarding-target",
-  "timestamp": "2026-12-17T19:50:04.530041+00:00",
+  "timestamp": "2026-12-19T04:32:47.710742+00:00",
   "overall_score": 0.9029680365296804,
   "check_summaries": [
     {
@@ -43,15 +43,15 @@
       "check_type": "circular_dependencies",
       "cycles": [
         "codeboarding_cli.commands -> codeboarding_cli -> codeboarding_cli.commands",
-        "health -> health.checks -> health",
+        "health.checks -> health -> health.checks",
         "agents.llm_renderers -> agents -> agents.llm_renderers",
-        "static_analyzer.engine.adapters -> static_analyzer -> static_analyzer.engine.adapters",
-        "static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer -> static_analyzer.engine.adapters",
-        "static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer.cfg -> static_analyzer -> static_analyzer.engine.adapters",
-        "static_analyzer.cfg -> static_analyzer -> static_analyzer.cfg",
-        "static_analyzer.cfg -> static_analyzer -> static_analyzer.engine -> static_analyzer.cfg",
-        "static_analyzer.engine -> static_analyzer -> static_analyzer.engine",
-        "infra.tool_registry -> infra -> infra.tool_registry"
+        "static_analyzer -> static_analyzer.cfg -> static_analyzer",
+        "static_analyzer -> static_analyzer.engine -> static_analyzer",
+        "static_analyzer -> static_analyzer.engine -> static_analyzer.cfg -> static_analyzer",
+        "static_analyzer -> static_analyzer.engine.adapters -> static_analyzer",
+        "static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer",
+        "static_analyzer -> static_analyzer.engine.adapters -> static_analyzer.engine -> static_analyzer.cfg -> static_analyzer",
+        "infra -> infra.tool_registry -> infra"
       ],
       "packages_checked": 25,
       "packages_in_cycles": 12

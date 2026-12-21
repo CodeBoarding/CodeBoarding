@@ -46,7 +46,7 @@
     "infra/tool_registry/__init__.py": "44eb521eb064ddee",
     "infra/tool_registry/manifest.py": "b4d14c0ea545c401",
     "infra/tool_registry/registry.py": "e215c13e51a98205",
-    "infra/tool_registry/kotlin-server-1.json": "b7d5873ecf739119",
+    "infra/tool_registry/kotlin-server-1.json": "9f3eb9ccf1659357",
     "output_generators/html.py": "2b914101b00753a1",
     "output_generators/__init__.py": "e965c82538441254",
     "output_generators/rendering.py": "d222338eddb6b179",
