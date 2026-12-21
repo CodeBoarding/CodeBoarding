@@ -1,7 +1,7 @@
 {
  "metadata":{
-  "generated_at":"2026-12-19T04:32:57.240864+00:00",
-  "source_tree_hash":"2d75559fc5e59c3fed421a6fdc6861360df5c4c2ee2d3549e47a1898985767bf",
+  "generated_at":"2026-12-21T14:11:40.224569+00:00",
+  "source_tree_hash":"4458fbf0df202935d5290e8d2b3c7bde10e4d886214e2b50603cb72860da33a7",
   "repo_name":".codeboarding-target",
   "depth_level":4,
   "depth_cap":4,
@@ -2240,50 +2240,53 @@
    }
   },
   "infra/monitoring/telemetry/events.py":{
-   "content_hash":"b954a00e68729383",
-   "module_hash":"b16183345b7eb8a0",
+   "content_hash":"04daa5f8e67f3d9c",
+   "module_hash":"6ba28bf9e5ba3ffb",
    "methods":{
-    "infra.monitoring.telemetry.events._app_version":[42,46,"FUNCTION","a60f51e6b22b8fd3","5UblMS1og0O5"],
-    "infra.monitoring.telemetry.events._resolve_run_id":[54,56,"FUNCTION","f31ef2c32cd2ee1d","thqO4GvXph17"],
-    "infra.monitoring.telemetry.events._token_usage":[59,71,"FUNCTION","fe545191e26ab8fd","UvrKn6Xzt_YR"],
-    "infra.monitoring.telemetry.events.track_tech_stack":[74,93,"FUNCTION","af31649535f483d8","Q0Lvb4mqFgI_"],
-    "infra.monitoring.telemetry.events.track_lsp_result":[96,175,"FUNCTION","4a692198711c7989","Btj9NE1jrYYM"],
-    "infra.monitoring.telemetry.events.track_unhashed_members":[178,193,"FUNCTION","135e0903e48e1b3c","zCBPzs_vzE_e"],
-    "infra.monitoring.telemetry.events.track_analysis":[196,261,"FUNCTION","2dcb3263eeac4f05","B9DFaiRiLIy4"],
-    "infra.monitoring.telemetry.events.track_analysis.wrapper":[206,259,"FUNCTION","1231442c59db3d23","c_9smYe1H1hd"],
-    "infra.monitoring.telemetry.events.capture_error":[264,279,"FUNCTION","5effabc8260b40f5","-9URpjBH7I4G"],
-    "infra.monitoring.telemetry.events._exception_properties":[282,285,"FUNCTION","0c2163d65271c050","RBPuA-JthuM2"]
+    "infra.monitoring.telemetry.events._app_version":[50,54,"FUNCTION","a60f51e6b22b8fd3","5UblMS1og0O5"],
+    "infra.monitoring.telemetry.events._resolve_run_id":[62,64,"FUNCTION","f31ef2c32cd2ee1d","thqO4GvXph17"],
+    "infra.monitoring.telemetry.events._token_usage":[67,79,"FUNCTION","fe545191e26ab8fd","UvrKn6Xzt_YR"],
+    "infra.monitoring.telemetry.events.track_tech_stack":[82,101,"FUNCTION","af31649535f483d8","Q0Lvb4mqFgI_"],
+    "infra.monitoring.telemetry.events.track_lsp_result":[104,183,"FUNCTION","4a692198711c7989","Btj9NE1jrYYM"],
+    "infra.monitoring.telemetry.events.track_unhashed_members":[186,208,"FUNCTION","4d8b4b0905032999","zCBPzs_vzE_e"],
+    "infra.monitoring.telemetry.events.track_analysis":[211,276,"FUNCTION","2dcb3263eeac4f05","B9DFaiRiLIy4"],
+    "infra.monitoring.telemetry.events.track_analysis.wrapper":[221,274,"FUNCTION","1231442c59db3d23","c_9smYe1H1hd"],
+    "infra.monitoring.telemetry.events.capture_error":[279,294,"FUNCTION","5effabc8260b40f5","-9URpjBH7I4G"],
+    "infra.monitoring.telemetry.events._exception_properties":[297,300,"FUNCTION","0c2163d65271c050","RBPuA-JthuM2"],
+    "infra.monitoring.telemetry.events._member_hash_sample":[303,325,"FUNCTION","e53074713edab64c","wnMIdvF7eT7t"]
    }
   },
   "infra/monitoring/telemetry/schemas.py":{
-   "content_hash":"bc8b2ef0fe781cc5",
-   "module_hash":"4ac3f2a7f96bc8f5",
+   "content_hash":"1388954d2b56e01c",
+   "module_hash":"460cf89a347b8286",
    "methods":{
     "infra.monitoring.telemetry.schemas.Carry":[13,19,"CLASS","361674d97537a531","VYhXyMU9encv"],
     "infra.monitoring.telemetry.schemas.LanguageStat":[22,25,"CLASS","f996f843ab1fcf79","RSDPaUgUcww1"],
     "infra.monitoring.telemetry.schemas.RepoScanned":[28,35,"CLASS","6983aa577b86f7e2","JhHwnQ1_NdaL"],
     "infra.monitoring.telemetry.schemas.LspAnalysisResult":[38,58,"CLASS","35f2fe4436a99345","35aeBS7af7-T"],
-    "infra.monitoring.telemetry.schemas.MemberHashResult":[61,66,"CLASS","0ce6abd28d64577d","qIpjIHnhooT_"],
-    "infra.monitoring.telemetry.schemas.AnalysisStarted":[69,73,"CLASS","82a235e4a38638d0","72EUtLsCSsQM"],
-    "infra.monitoring.telemetry.schemas.AnalysisCompleted":[76,90,"CLASS","d4c406f7037d5170","wBR0iFp35cIL"],
-    "infra.monitoring.telemetry.schemas.TokenSnapshot":[93,97,"CLASS","e018d6c4642174a6","uWAHLFQjPRFO"]
+    "infra.monitoring.telemetry.schemas.MemberHashSample":[61,64,"CLASS","813aba2e4a509a6a","t5k6_OuB-jlA"],
+    "infra.monitoring.telemetry.schemas.MemberHashResult":[67,73,"CLASS","2f64d341b9d3df85","qIpjIHnhooT_"],
+    "infra.monitoring.telemetry.schemas.AnalysisStarted":[76,80,"CLASS","82a235e4a38638d0","72EUtLsCSsQM"],
+    "infra.monitoring.telemetry.schemas.AnalysisCompleted":[83,97,"CLASS","d4c406f7037d5170","wBR0iFp35cIL"],
+    "infra.monitoring.telemetry.schemas.TokenSnapshot":[100,104,"CLASS","e018d6c4642174a6","uWAHLFQjPRFO"]
    }
   },
   "infra/monitoring/telemetry/service.py":{
-   "content_hash":"c7c7ca1730244ac8",
+   "content_hash":"fac3a6faa06234f7",
    "module_hash":"1566169978c90c39",
    "methods":{
     "infra.monitoring.telemetry.service._telemetry_disabled":[27,30,"FUNCTION","c991bd3199988727","mkCC5sXDp4fj"],
     "infra.monitoring.telemetry.service._org":[33,40,"FUNCTION","6e2f648eb4dffa6a","iSNtZdL_6MIW"],
     "infra.monitoring.telemetry.service._origin":[59,71,"FUNCTION","1ee8c1062f5bb7af","xH8T515AQQBs"],
     "infra.monitoring.telemetry.service._with_origin":[74,76,"FUNCTION","4f61247c3d8c5e19","GiL08wVYgIFB"],
-    "infra.monitoring.telemetry.service.ProductTelemetry":[79,150,"CLASS","0c81e54583ff14e2","dC9e6kiKANkh"],
+    "infra.monitoring.telemetry.service.ProductTelemetry":[79,154,"CLASS","d2834f4751ddc5b5","dC9e6kiKANkh"],
     "infra.monitoring.telemetry.service.ProductTelemetry.__new__":[84,88,"METHOD","f1471dc7af4a7c80","QDVT-41x8gNb"],
     "infra.monitoring.telemetry.service.ProductTelemetry._init":[90,107,"METHOD","56ec15bc076b1d8e","8FBPFfFO1QEg"],
-    "infra.monitoring.telemetry.service.ProductTelemetry.user_id":[110,118,"METHOD","2d40e975683dcf2f","wVcQf3CvB7ei"],
-    "infra.monitoring.telemetry.service.ProductTelemetry.capture":[120,130,"METHOD","f4fb5b58977b8294","7pVQyapYijTi"],
-    "infra.monitoring.telemetry.service.ProductTelemetry.capture_exception":[132,143,"METHOD","14a984f969847b3f","gqgv1AYat74n"],
-    "infra.monitoring.telemetry.service.ProductTelemetry.flush":[145,150,"METHOD","ed92f7dcb0a416aa","OnGq2EzugBew"]
+    "infra.monitoring.telemetry.service.ProductTelemetry.enabled":[110,111,"METHOD","dbf230da2d74be3e","RG3WfvUf6plA"],
+    "infra.monitoring.telemetry.service.ProductTelemetry.user_id":[114,122,"METHOD","2d40e975683dcf2f","wVcQf3CvB7ei"],
+    "infra.monitoring.telemetry.service.ProductTelemetry.capture":[124,134,"METHOD","f4fb5b58977b8294","7pVQyapYijTi"],
+    "infra.monitoring.telemetry.service.ProductTelemetry.capture_exception":[136,147,"METHOD","14a984f969847b3f","gqgv1AYat74n"],
+    "infra.monitoring.telemetry.service.ProductTelemetry.flush":[149,154,"METHOD","ed92f7dcb0a416aa","OnGq2EzugBew"]
    }
   },
   "infra/monitoring/writers.py":{
@@ -3118,7 +3121,7 @@
    }
   },
   "diagram_analysis/diagram_generator.py":{
-   "content_hash":"26e1d2c558e48117",
+   "content_hash":"00a2f5d09fb004e7",
    "module_hash":"19c17a4d7e89ae11",
    "methods":{
     "diagram_analysis.diagram_generator._empty_analysis_message":[109,123,"FUNCTION","3e4a89da2583b09a","pF5v1QX9fZSb"],
@@ -3146,7 +3149,7 @@
     "diagram_analysis.diagram_generator.drawn_by_calls":[553,555,"FUNCTION","bb7ef41c3e918a2b","boDIGkz8xtce"],
     "diagram_analysis.diagram_generator.lift_relations":[558,590,"FUNCTION","638eba724b58de95","TQ0ffJjBuGiP"],
     "diagram_analysis.diagram_generator.distinguish_expanded_component_names":[593,632,"FUNCTION","5b5de1fc6765a0df","s6fVmWwZMwsw"],
-    "diagram_analysis.diagram_generator.DiagramGenerator":[635,2043,"CLASS","f84c408016ef7903","gtuXnq9RXnjp"],
+    "diagram_analysis.diagram_generator.DiagramGenerator":[635,2045,"CLASS","df88eeba16682b95","gtuXnq9RXnjp"],
     "diagram_analysis.diagram_generator.DiagramGenerator.__init__":[636,737,"METHOD","541f0100b06248f0","A8GxZ3EnR9WR"],
     "diagram_analysis.diagram_generator.DiagramGenerator.process_component":[740,743,"METHOD","dc8a5a3bc49e165b","qMddfp1C1h5o"],
     "diagram_analysis.diagram_generator.DiagramGenerator.deterministic_analysis":[745,891,"METHOD","22b3aa20bfb19705","eqjpFNIkMuZY"],
@@ -3189,17 +3192,17 @@
     "diagram_analysis.diagram_generator.DiagramGenerator._save_progress":[1632,1659,"METHOD","743e73dedbf091ce","2NsJGH9ZN9GQ"],
     "diagram_analysis.diagram_generator.DiagramGenerator.rebuild_global_relations":[1661,1735,"METHOD","b1a4ed6fd6b48467","D73r8aQdvs7x"],
     "diagram_analysis.diagram_generator.DiagramGenerator.finalize_for_save":[1737,1753,"METHOD","137822fb1021237e","52oktfkmQVfB"],
-    "diagram_analysis.diagram_generator.DiagramGenerator.finalize_and_save":[1755,1814,"METHOD","aee5f4a11d70b122","lRLP-oV2-_Pm"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._build_file_coverage_summary":[1816,1817,"METHOD","fc1f9daec0aecee6","uFq97TWXuJDv"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._rescope_child_analyses":[1819,1853,"METHOD","06f9609d8cd4b0fc","D9sXQVGXwZZB"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._apply_incremental_hierarchy":[1855,1890,"METHOD","de7f48ba0506a878","CGLfhij_aaRc"],
-    "diagram_analysis.diagram_generator.DiagramGenerator.generate_analysis_incremental":[1893,2023,"METHOD","7f43673c2e329fbd","Z4z7cpYM0Dci"],
-    "diagram_analysis.diagram_generator.DiagramGenerator._refresh_files_index":[2025,2043,"METHOD","2f755384d04325e3","AJDF2O-QXIUN"],
-    "diagram_analysis.diagram_generator.assert_scope_containment":[2046,2074,"FUNCTION","bb3641628652828c","2qB-jJ7y5m_5"],
-    "diagram_analysis.diagram_generator._unhashed_member_counts":[2077,2093,"FUNCTION","0e0a720b62eb2d10","wsc_QNSV7uzA"],
-    "diagram_analysis.diagram_generator._collect_components_by_id":[2096,2111,"FUNCTION","5ddebec0bc81a8ab","kTzoS2vpycLC"],
-    "diagram_analysis.diagram_generator._drop_removed_subtree_analyses":[2114,2118,"FUNCTION","60bded4cd2d7778f","xiIc6ppmlLA_"],
-    "diagram_analysis.diagram_generator._merge_sub_analyses":[2121,2149,"FUNCTION","127520ec08bf03e1","HNFGM6usaXXI"]
+    "diagram_analysis.diagram_generator.DiagramGenerator.finalize_and_save":[1755,1816,"METHOD","7cbb166e01ba93ec","lRLP-oV2-_Pm"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._build_file_coverage_summary":[1818,1819,"METHOD","fc1f9daec0aecee6","uFq97TWXuJDv"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._rescope_child_analyses":[1821,1855,"METHOD","06f9609d8cd4b0fc","D9sXQVGXwZZB"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._apply_incremental_hierarchy":[1857,1892,"METHOD","de7f48ba0506a878","CGLfhij_aaRc"],
+    "diagram_analysis.diagram_generator.DiagramGenerator.generate_analysis_incremental":[1895,2025,"METHOD","7f43673c2e329fbd","Z4z7cpYM0Dci"],
+    "diagram_analysis.diagram_generator.DiagramGenerator._refresh_files_index":[2027,2045,"METHOD","2f755384d04325e3","AJDF2O-QXIUN"],
+    "diagram_analysis.diagram_generator.assert_scope_containment":[2048,2076,"FUNCTION","bb3641628652828c","2qB-jJ7y5m_5"],
+    "diagram_analysis.diagram_generator._unhashed_members":[2079,2098,"FUNCTION","ae4dc214fdccd26c","-WUjFdw3IEWm"],
+    "diagram_analysis.diagram_generator._collect_components_by_id":[2101,2116,"FUNCTION","5ddebec0bc81a8ab","kTzoS2vpycLC"],
+    "diagram_analysis.diagram_generator._drop_removed_subtree_analyses":[2119,2123,"FUNCTION","60bded4cd2d7778f","xiIc6ppmlLA_"],
+    "diagram_analysis.diagram_generator._merge_sub_analyses":[2126,2154,"FUNCTION","127520ec08bf03e1","HNFGM6usaXXI"]
    }
   },
   "diagram_analysis/exceptions.py":{
@@ -6097,8 +6100,8 @@
     {
      "qualified_name":"infra.monitoring.telemetry.events.track_lsp_result",
      "reference_file":"infra/monitoring/telemetry/events.py",
-     "reference_start_line":96,
-     "reference_end_line":175
+     "reference_start_line":104,
+     "reference_end_line":183
     }
    ],
    "source_cluster_ids":[
@@ -6501,7 +6504,7 @@
     {
      "name":"Telemetry and Monitoring",
      "component_id":"2.2",
-     "description":"Collects run metrics, LLM token counts, tool execution latency, and product telemetry events.",
+     "description":"Collects execution statistics, LLM token counts, tool latencies, and emits product telemetry events.",
      "key_entities":[
       {
        "qualified_name":"infra.monitoring.callbacks.MonitoringCallback",
@@ -6514,7 +6517,13 @@
        "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry",
        "reference_file":"infra/monitoring/telemetry/service.py",
        "reference_start_line":79,
-       "reference_end_line":150
+       "reference_end_line":154
+      },
+      {
+       "qualified_name":"infra.monitoring.telemetry.events.track_analysis",
+       "reference_file":"infra/monitoring/telemetry/events.py",
+       "reference_start_line":211,
+       "reference_end_line":276
       },
       {
        "qualified_name":"infra.monitoring.paths.get_monitoring_base_dir",
@@ -6734,19 +6743,19 @@
          "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry",
          "reference_file":"infra/monitoring/telemetry/service.py",
          "reference_start_line":79,
-         "reference_end_line":150
+         "reference_end_line":154
         },
         {
          "qualified_name":"infra.monitoring.telemetry.events.track_analysis",
          "reference_file":"infra/monitoring/telemetry/events.py",
-         "reference_start_line":196,
-         "reference_end_line":261
+         "reference_start_line":211,
+         "reference_end_line":276
         },
         {
          "qualified_name":"infra.monitoring.telemetry.schemas.AnalysisCompleted",
          "reference_file":"infra/monitoring/telemetry/schemas.py",
-         "reference_start_line":76,
-         "reference_end_line":90
+         "reference_start_line":83,
+         "reference_end_line":97
         }
        ],
        "source_cluster_ids":["2.2.5","2.2.6","2.2.7","2.2.8"],
@@ -6755,43 +6764,43 @@
         {
          "name":"Analysis Event Emitters",
          "component_id":"2.2.2.2",
-         "description":"Defines event payload schemas and provides tracking wrappers for analysis lifecycles and diagnostics.",
+         "description":"Defines telemetry event schemas and provides decorators and tracking functions for analysis lifecycles, errors, and LSP results.",
          "key_entities":[
           {
            "qualified_name":"infra.monitoring.telemetry.events.track_analysis",
            "reference_file":"infra/monitoring/telemetry/events.py",
-           "reference_start_line":196,
-           "reference_end_line":261
+           "reference_start_line":211,
+           "reference_end_line":276
           },
           {
            "qualified_name":"infra.monitoring.telemetry.events.capture_error",
            "reference_file":"infra/monitoring/telemetry/events.py",
-           "reference_start_line":264,
-           "reference_end_line":279
+           "reference_start_line":279,
+           "reference_end_line":294
           },
           {
            "qualified_name":"infra.monitoring.telemetry.events.track_tech_stack",
            "reference_file":"infra/monitoring/telemetry/events.py",
-           "reference_start_line":74,
-           "reference_end_line":93
+           "reference_start_line":82,
+           "reference_end_line":101
           },
           {
            "qualified_name":"infra.monitoring.telemetry.events.track_lsp_result",
            "reference_file":"infra/monitoring/telemetry/events.py",
-           "reference_start_line":96,
-           "reference_end_line":175
+           "reference_start_line":104,
+           "reference_end_line":183
           },
           {
            "qualified_name":"infra.monitoring.telemetry.schemas.AnalysisStarted",
            "reference_file":"infra/monitoring/telemetry/schemas.py",
-           "reference_start_line":69,
-           "reference_end_line":73
+           "reference_start_line":76,
+           "reference_end_line":80
           },
           {
            "qualified_name":"infra.monitoring.telemetry.schemas.AnalysisCompleted",
            "reference_file":"infra/monitoring/telemetry/schemas.py",
-           "reference_start_line":76,
-           "reference_end_line":90
+           "reference_start_line":83,
+           "reference_end_line":97
           }
          ],
          "source_cluster_ids":["2.2.2.1","2.2.2.2"],
@@ -6807,10 +6816,12 @@
           "c_9smYe1H1hd",
           "-9URpjBH7I4G",
           "RBPuA-JthuM2",
+          "wnMIdvF7eT7t",
           "VYhXyMU9encv",
           "RSDPaUgUcww1",
           "JhHwnQ1_NdaL",
           "35aeBS7af7-T",
+          "t5k6_OuB-jlA",
           "qIpjIHnhooT_",
           "72EUtLsCSsQM",
           "wBR0iFp35cIL",
@@ -6822,13 +6833,37 @@
         {
          "name":"Telemetry Client Service",
          "component_id":"2.2.2.1",
-         "description":"Initializes PostHog telemetry ingestion and sends user events, exceptions, and origin metadata.",
+         "description":"Manages PostHog client initialization, device identity, execution origin metadata, and direct event dispatching.",
          "key_entities":[
           {
            "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry",
            "reference_file":"infra/monitoring/telemetry/service.py",
            "reference_start_line":79,
-           "reference_end_line":150
+           "reference_end_line":154
+          },
+          {
+           "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry.capture",
+           "reference_file":"infra/monitoring/telemetry/service.py",
+           "reference_start_line":124,
+           "reference_end_line":134
+          },
+          {
+           "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry.capture_exception",
+           "reference_file":"infra/monitoring/telemetry/service.py",
+           "reference_start_line":136,
+           "reference_end_line":147
+          },
+          {
+           "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry.flush",
+           "reference_file":"infra/monitoring/telemetry/service.py",
+           "reference_start_line":149,
+           "reference_end_line":154
+          },
+          {
+           "qualified_name":"infra.monitoring.telemetry.service.ProductTelemetry.user_id",
+           "reference_file":"infra/monitoring/telemetry/service.py",
+           "reference_start_line":114,
+           "reference_end_line":122
           }
          ],
          "source_cluster_ids":["2.2.2.3"],
@@ -6841,6 +6876,7 @@
           "dC9e6kiKANkh",
           "QDVT-41x8gNb",
           "8FBPFfFO1QEg",
+          "RG3WfvUf6plA",
           "wVcQf3CvB7ei",
           "7pVQyapYijTi",
           "gqgv1AYat74n",
@@ -6870,6 +6906,19 @@
        ],
        "components_relations":[
         {
+         "relation":"dispatches structured telemetry events through",
+         "src_name":"Analysis Event Emitters",
+         "dst_name":"Telemetry Client Service",
+         "evidence":"",
+         "src_id":"2.2.2.2",
+         "dst_id":"2.2.2.1",
+         "is_static":true,
+         "key_edges":[
+          ["-9URpjBH7I4G","gqgv1AYat74n","Captures unhandled exceptions and flushes diagnostic error events to the telemetry service."],
+          ["c_9smYe1H1hd","7pVQyapYijTi","Decorators and helper functions emit structured telemetry payloads and exceptions via the PostHog client singleton."]
+         ]
+        },
+        {
          "relation":"resolves device identity using",
          "src_name":"Telemetry Client Service",
          "dst_name":"Device Identification Service",
@@ -6877,17 +6926,9 @@
          "src_id":"2.2.2.1",
          "dst_id":"2.2.2.3",
          "is_static":true,
-         "key_edges":[["wVcQf3CvB7ei","dEX8YM1HKWD_","Generates anonymous device identifier for distinct user ID when environment overrides are absent"]]
-        },
-        {
-         "relation":"dispatches telemetry events to",
-         "src_name":"Analysis Event Emitters",
-         "dst_name":"Telemetry Client Service",
-         "evidence":"",
-         "src_id":"2.2.2.2",
-         "dst_id":"2.2.2.1",
-         "is_static":true,
-         "key_edges":[["-9URpjBH7I4G","gqgv1AYat74n","Captures unhandled exceptions and flushes telemetry events"]]
+         "key_edges":[
+          ["wVcQf3CvB7ei","dEX8YM1HKWD_","Resolves device identity for distinct user attribution when no GitHub Actions owner or override is configured."]
+         ]
         }
        ]
       }
@@ -6902,8 +6943,7 @@
        "dst_id":"2.2.1",
        "is_static":true,
        "key_edges":[
-        ["UvrKn6Xzt_YR","VMLt2Xi8snYN","Extracts cumulative token counts from active monitoring callbacks to populate telemetry events."],
-        ["UvrKn6Xzt_YR","su6JGx619y7u","Reads execution metrics and token totals from run statistics objects."]
+        ["UvrKn6Xzt_YR","3YyE8_ccR4uc","Reads token counters and model metadata from monitoring callbacks to calculate token usage deltas for analysis events."]
        ]
       }
      ]
@@ -7360,16 +7400,6 @@
      "key_edges":[["uEpXaPQIkdO0","IuFNskCrceoC","Resolves executable paths for tools using find_runnable."]]
     },
     {
-     "relation":"queries project root from",
-     "src_name":"Telemetry and Monitoring",
-     "dst_name":"Installation and Environment Setup",
-     "evidence":"",
-     "src_id":"2.2",
-     "dst_id":"2.3",
-     "is_static":true,
-     "key_edges":[["x4SRPe3Fxc8J","ZPIJ_lhlv1aI","Resolves monitoring directory paths relative to the project root."]]
-    },
-    {
      "relation":"installs tools and verifies runtimes via",
      "src_name":"Installation and Environment Setup",
      "dst_name":"Language Tool Registry",
@@ -7381,6 +7411,16 @@
       ["OV2sFmifaYRl","FEXrj1Vo1Kdb","Locates server directories for bootstrapping npm packages."],
       ["55aqTUVeX8q5","2nos0snYDx1G","Checks installed tools and binary sources against registry definitions."]
      ]
+    },
+    {
+     "relation":"queries project root from",
+     "src_name":"Telemetry and Monitoring",
+     "dst_name":"Installation and Environment Setup",
+     "evidence":"",
+     "src_id":"2.2",
+     "dst_id":"2.3",
+     "is_static":true,
+     "key_edges":[["x4SRPe3Fxc8J","ZPIJ_lhlv1aI","Resolves base monitoring directory from repository root"]]
     }
    ]
   },
@@ -8591,7 +8631,7 @@
      "qualified_name":"diagram_analysis.diagram_generator.DiagramGenerator",
      "reference_file":"diagram_analysis/diagram_generator.py",
      "reference_start_line":635,
-     "reference_end_line":2043
+     "reference_end_line":2045
     },
     {
      "qualified_name":"diagram_analysis.cluster_relations.build_component_relations",
@@ -8624,7 +8664,7 @@
        "qualified_name":"diagram_analysis.diagram_generator.DiagramGenerator",
        "reference_file":"diagram_analysis/diagram_generator.py",
        "reference_start_line":635,
-       "reference_end_line":2043
+       "reference_end_line":2045
       },
       {
        "qualified_name":"diagram_analysis.file_coverage.FileCoverage",
@@ -8645,7 +8685,7 @@
          "qualified_name":"diagram_analysis.diagram_generator.DiagramGenerator",
          "reference_file":"diagram_analysis/diagram_generator.py",
          "reference_start_line":635,
-         "reference_end_line":2043
+         "reference_end_line":2045
         },
         {
          "qualified_name":"diagram_analysis.cluster_relations.build_global_relations",
@@ -8678,7 +8718,7 @@
            "qualified_name":"diagram_analysis.diagram_generator.DiagramGenerator",
            "reference_file":"diagram_analysis/diagram_generator.py",
            "reference_start_line":635,
-           "reference_end_line":2043
+           "reference_end_line":2045
           },
           {
            "qualified_name":"diagram_analysis.diagram_generator.DiagramGenerator.deterministic_analysis",
@@ -8777,7 +8817,7 @@
           "Z4z7cpYM0Dci",
           "AJDF2O-QXIUN",
           "2qB-jJ7y5m_5",
-          "wsc_QNSV7uzA",
+          "-WUjFdw3IEWm",
           "kTzoS2vpycLC",
           "xiIc6ppmlLA_",
           "HNFGM6usaXXI"
@@ -8980,7 +9020,7 @@
          "src_id":"5.1.1.1",
          "dst_id":"5.1.1.2",
          "is_static":true,
-         "key_edges":[["D73r8aQdvs7x","gVa26IVVuu6H","Reconstructs project-wide relations across component boundaries from call flow graphs"]]
+         "key_edges":[["D73r8aQdvs7x","gVa26IVVuu6H","Reconstructs inter-component relations across the architecture hierarchy."]]
         },
         {
          "relation":"collapses single child scopes",
@@ -8990,30 +9030,7 @@
          "src_id":"5.1.1.1",
          "dst_id":"5.1.1.3",
          "is_static":true,
-         "key_edges":[["52oktfkmQVfB","0x_IMeGKGH5N","Simplifies tree hierarchy by collapsing redundant single-child component scopes before saving"]]
-        },
-        {
-         "relation":"detects changed code members",
-         "src_name":"Diagram Analysis Orchestrator",
-         "dst_name":"Incremental Code Change Detection",
-         "evidence":"",
-         "src_id":"5.1.1.1",
-         "dst_id":"5.1.1.6",
-         "is_static":true,
-         "key_edges":[["VxhNm0kgT5kE","aRs19A90460A","Computes member-level content differences to prepare incremental clustering"]]
-        },
-        {
-         "relation":"persists and loads analysis data",
-         "src_name":"Diagram Analysis Orchestrator",
-         "dst_name":"Analysis Document Persistence Store",
-         "evidence":"",
-         "src_id":"5.1.1.1",
-         "dst_id":"5.1.1.7",
-         "is_static":true,
-         "key_edges":[
-          ["P5kc-3dQIZD7","vetAZMmx2KoL","Loads previously saved analysis insights to support incremental analysis runs"],
-          ["2NsJGH9ZN9GQ","o4BZ6qS8H-VE","Saves finalized analysis insights and component hierarchies atomically to storage"]
-         ]
+         "key_edges":[["52oktfkmQVfB","0x_IMeGKGH5N","Simplifies nested single-child scope trees before final persistence."]]
         },
         {
          "relation":"computes file analysis coverage",
@@ -9023,7 +9040,27 @@
          "src_id":"5.1.1.1",
          "dst_id":"5.1.1.4",
          "is_static":true,
-         "key_edges":[["PC4eBmJ0A6Cm","EG4Y9kZ9uodF","DiagramGenerator calls FileCoverage.build to summarize analyzed and unanalyzed repository files."]]
+         "key_edges":[["PC4eBmJ0A6Cm","EG4Y9kZ9uodF","Calculates repository file coverage and excluded file statistics."]]
+        },
+        {
+         "relation":"detects changed code members",
+         "src_name":"Diagram Analysis Orchestrator",
+         "dst_name":"Incremental Code Change Detection",
+         "evidence":"",
+         "src_id":"5.1.1.1",
+         "dst_id":"5.1.1.6",
+         "is_static":true,
+         "key_edges":[["VxhNm0kgT5kE","aRs19A90460A","Identifies modified code entities to scope incremental diagram updates."]]
+        },
+        {
+         "relation":"persists and loads analysis data",
+         "src_name":"Diagram Analysis Orchestrator",
+         "dst_name":"Analysis Document Persistence Store",
+         "evidence":"",
+         "src_id":"5.1.1.1",
+         "dst_id":"5.1.1.7",
+         "is_static":true,
+         "key_edges":[["2NsJGH9ZN9GQ","o4BZ6qS8H-VE","Persists intermediate and final analysis state to disk."]]
         }
        ]
       },
@@ -9147,10 +9184,9 @@
        "dst_id":"5.1.2",
        "is_static":true,
        "key_edges":[
-        ["A8GxZ3EnR9WR","nB8DaLFkAYMy","Initializes execution run metadata record."],
-        ["CGLfhij_aaRc","UTlJg_9NaIVY","Plans incremental scope updates when refining hierarchy."],
-        ["9es2qdYpn0ir","N4pVoWy2U2k9","Handles semantic analysis validation failures."],
-        ["uFq97TWXuJDv","k-_F1i7WkzNP","Constructs file coverage summary records for analysis persistence."]
+        ["A8GxZ3EnR9WR","nB8DaLFkAYMy","Instantiates run tracking records for diagram generation passes."],
+        ["CGLfhij_aaRc","UTlJg_9NaIVY","Plans incremental scope updates during diagram hierarchy generation."],
+        ["uFq97TWXuJDv","k-_F1i7WkzNP","Constructs file coverage summaries stored within the analysis schema."]
        ]
       }
      ]
@@ -9495,11 +9531,8 @@
      "dst_id":"5.2",
      "is_static":true,
      "key_edges":[
-      ["A8GxZ3EnR9WR","jseWkkmosQnz","Diagram generator instantiates the scope assembler during initialization"],
-      ["CGLfhij_aaRc","OnOvWVnf0-kF","Diagram generator instantiates updater to refresh existing hierarchy scopes"],
-      ["CGLfhij_aaRc","kz6CL_9gelBj","Diagram generator invokes updater to update scope models"],
-      ["9es2qdYpn0ir","jseWkkmosQnz","Diagram generator calls scope assembler during semantic scope processing"],
-      ["9es2qdYpn0ir","jbBNactT7eHQ","Diagram generator delegates reference and edge resolution to static reference resolver"]
+      ["CGLfhij_aaRc","kz6CL_9gelBj","Updates scope structures during incremental analysis"],
+      ["9es2qdYpn0ir","jseWkkmosQnz","Instantiates scope assembler and applies static reference resolution and incremental hierarchy updates"]
      ]
     },
     {
@@ -9510,7 +9543,7 @@
      "src_id":"5.3",
      "dst_id":"5.1",
      "is_static":true,
-     "key_edges":[["ria0-HjOxxk9","gtuXnq9RXnjp","Exports generator lazily via package attribute lookup"]]
+     "key_edges":[["ria0-HjOxxk9","gtuXnq9RXnjp","Lazily loads and exposes DiagramGenerator on package import"]]
     }
    ]
   },
@@ -10915,8 +10948,8 @@
    "dst_id":"2.2.1.3",
    "is_static":true,
    "key_edges":[
-    ["UvrKn6Xzt_YR","VMLt2Xi8snYN","Extracts cumulative token counts from active monitoring callbacks to populate telemetry events."],
-    ["UvrKn6Xzt_YR","3YyE8_ccR4uc","Extracts token usage counters from the global callback container to include in analysis completion events"]
+    ["UvrKn6Xzt_YR","3YyE8_ccR4uc","Extracts token usage counters from the global callback container to include in analysis completion events"],
+    ["UvrKn6Xzt_YR","VMLt2Xi8snYN","Extracts cumulative token counts from active monitoring callbacks to populate telemetry events."]
    ]
   },
   {
@@ -10933,14 +10966,17 @@
    ]
   },
   {
-   "relation":"dispatches telemetry events to",
+   "relation":"dispatches structured telemetry events through",
    "src_name":"Analysis Event Emitters",
    "dst_name":"Telemetry Client Service",
    "evidence":"",
    "src_id":"2.2.2.2",
    "dst_id":"2.2.2.1",
    "is_static":true,
-   "key_edges":[["-9URpjBH7I4G","gqgv1AYat74n","Captures unhandled exceptions and flushes telemetry events"]]
+   "key_edges":[
+    ["-9URpjBH7I4G","gqgv1AYat74n","Captures unhandled exceptions and flushes diagnostic error events to the telemetry service."],
+    ["c_9smYe1H1hd","7pVQyapYijTi","Decorators and helper functions emit structured telemetry payloads and exceptions via the PostHog client singleton."]
+   ]
   },
   {
    "relation":"installs tools and verifies runtimes via",
@@ -11050,7 +11086,7 @@
    "src_id":"3.1.1.1",
    "dst_id":"2.2.2.2",
    "is_static":true,
-   "key_edges":[]
+   "key_edges":[["uchd3GfdEaU6","-9URpjBH7I4G","captures telemetry errors on exhausted quota"]]
   },
   {
    "relation":"uses repo filters and monitoring",
@@ -11316,7 +11352,7 @@
    "src_id":"4.1.1",
    "dst_id":"2.3.5",
    "is_static":true,
-   "key_edges":[]
+   "key_edges":[["zYOZoUvKx3NL","Aml4p_oK0fIU","initializes user configuration settings"]]
   },
   {
    "relation":"configures environment and tooling",
@@ -11512,7 +11548,7 @@
    "src_id":"4.1.2",
    "dst_id":"5.1.2",
    "is_static":true,
-   "key_edges":[]
+   "key_edges":[["htZdCpONHVpD","N4pVoWy2U2k9","catches semantic analysis exceptions"]]
   },
   {
    "relation":"orchestrates diagram run contexts",
@@ -11708,7 +11744,7 @@
    "src_id":"5.1.1.1",
    "dst_id":"1.2.1.1",
    "is_static":true,
-   "key_edges":[]
+   "key_edges":[["A6FRa_OjNNBa","nqgWqBT1hKUr","extracts language analysis results to build component scopes"]]
   },
   {
    "relation":"resolves call graph relationships",
@@ -11999,8 +12035,8 @@
    "dst_id":"5.1.1.7",
    "is_static":true,
    "key_edges":[
-    ["P5kc-3dQIZD7","vetAZMmx2KoL","Loads previously saved analysis insights to support incremental analysis runs"],
-    ["2NsJGH9ZN9GQ","o4BZ6qS8H-VE","Saves finalized analysis insights and component hierarchies atomically to storage"]
+    ["2NsJGH9ZN9GQ","o4BZ6qS8H-VE","Saves finalized analysis insights and component hierarchies atomically to storage"],
+    ["P5kc-3dQIZD7","vetAZMmx2KoL","Loads previously saved analysis insights to support incremental analysis runs"]
    ]
   },
   {
@@ -12014,8 +12050,8 @@
    "key_edges":[
     ["A8GxZ3EnR9WR","nB8DaLFkAYMy","Records run configuration and built-with version metadata for analysis output"],
     ["CGLfhij_aaRc","UTlJg_9NaIVY","Plans component creation, update, and deletion operations during incremental hierarchy updates"],
-    ["9es2qdYpn0ir","N4pVoWy2U2k9","Raises domain error when scope semantic naming fails"],
-    ["uFq97TWXuJDv","k-_F1i7WkzNP","Constructs file coverage summary records for analysis persistence."]
+    ["uFq97TWXuJDv","k-_F1i7WkzNP","Constructs file coverage summary records for analysis persistence."],
+    ["9es2qdYpn0ir","N4pVoWy2U2k9","Raises domain error when scope semantic naming fails"]
    ]
   },
   {
@@ -12027,8 +12063,8 @@
    "dst_id":"5.2.1",
    "is_static":true,
    "key_edges":[
-    ["CGLfhij_aaRc","OnOvWVnf0-kF","Diagram generator instantiates updater to refresh existing hierarchy scopes"],
-    ["CGLfhij_aaRc","kz6CL_9gelBj","Delegates incremental hierarchy updates and scope refreshes"]
+    ["CGLfhij_aaRc","kz6CL_9gelBj","Delegates incremental hierarchy updates and scope refreshes"],
+    ["CGLfhij_aaRc","OnOvWVnf0-kF","Diagram generator instantiates updater to refresh existing hierarchy scopes"]
    ]
   },
   {
@@ -12050,8 +12086,8 @@
    "dst_id":"5.2.3",
    "is_static":true,
    "key_edges":[
-    ["A8GxZ3EnR9WR","jseWkkmosQnz","Initializes scope assembler for materializing diagram components and static relations"],
-    ["9es2qdYpn0ir","jseWkkmosQnz","Diagram generator calls scope assembler during semantic scope processing"]
+    ["9es2qdYpn0ir","jseWkkmosQnz","Diagram generator calls scope assembler during semantic scope processing"],
+    ["A8GxZ3EnR9WR","jseWkkmosQnz","Initializes scope assembler for materializing diagram components and static relations"]
    ]
   },
   {
@@ -12072,7 +12108,10 @@
    "src_id":"5.1.1.1",
    "dst_id":"6.1",
    "is_static":true,
-   "key_edges":[["hocIH4Ybwsa2","o7EAkvUpMGQN","Diagram generator executes codebase health checks as part of generating reporting artifacts."]]
+   "key_edges":[
+    ["hocIH4Ybwsa2","FSut055KfErT","initializes health check output directory"],
+    ["hocIH4Ybwsa2","o7EAkvUpMGQN","Diagram generator executes codebase health checks as part of generating reporting artifacts."]
+   ]
   },
   {
    "relation":"resolves call graph relationships",
@@ -12265,7 +12304,7 @@
    "src_id":"5.1.2",
    "dst_id":"2.4.5",
    "is_static":true,
-   "key_edges":[]
+   "key_edges":[["WCiZh3Ny1ViJ","GS8ALg5sXgiS","normalizes entity paths against repository root"]]
   },
   {
    "relation":"invokes architectural analysis agents",
@@ -12634,7 +12673,7 @@
    "src_id":"5.3",
    "dst_id":"3.1.1.1",
    "is_static":true,
-   "key_edges":[]
+   "key_edges":[["ria0-HjOxxk9","uYL3K73_mz5p","delegates model configuration to LLM settings"]]
   },
   {
    "relation":"lazily exports generator",
@@ -12941,10 +12980,10 @@
   ["gVa26IVVuu6H","Clr0ubVCEDRL",[[177,21],[178,21]]],
   ["A8GxZ3EnR9WR","nB8DaLFkAYMy",[[715,33]]],
   ["A8GxZ3EnR9WR","jseWkkmosQnz",[[722,32]]],
-  ["CGLfhij_aaRc","IqcCBBnHEfX9",[[1865,20],[1874,18]]],
-  ["CGLfhij_aaRc","OnOvWVnf0-kF",[[1868,44]]],
-  ["CGLfhij_aaRc","kz6CL_9gelBj",[[1868,44]]],
-  ["CGLfhij_aaRc","UTlJg_9NaIVY",[[1867,20]]],
+  ["CGLfhij_aaRc","IqcCBBnHEfX9",[[1867,20],[1876,18]]],
+  ["CGLfhij_aaRc","OnOvWVnf0-kF",[[1870,44]]],
+  ["CGLfhij_aaRc","kz6CL_9gelBj",[[1870,44]]],
+  ["CGLfhij_aaRc","UTlJg_9NaIVY",[[1869,20]]],
   ["9es2qdYpn0ir","iJG2QU-IayiS",[[984,17]]],
   ["9es2qdYpn0ir","JXa9HB-Q3xl5",[[988,23],[984,31]]],
   ["9es2qdYpn0ir","tGd6aPIFH2VR",[[987,16]]],
@@ -12967,7 +13006,7 @@
   ["PC4eBmJ0A6Cm","ZN0_c9GF_d1k",[[1377,26]]],
   ["PC4eBmJ0A6Cm","nqgWqBT1hKUr",[[1382,60]]],
   ["PC4eBmJ0A6Cm","h8a0ISRUsg6p",[[1382,60]]],
-  ["uFq97TWXuJDv","k-_F1i7WkzNP",[[1817,16]]],
+  ["uFq97TWXuJDv","k-_F1i7WkzNP",[[1819,16]]],
   ["QANvlW_rYCOS","aEbNjqHFCg4I",[[1070,31]]],
   ["QANvlW_rYCOS","AIOEtXHNxyVM",[[1070,31]]],
   ["QANvlW_rYCOS","PVWFLRxVVor6",[[1062,84]]],
@@ -13013,11 +13052,11 @@
   ["ytMP_SQ8JyYV","jseWkkmosQnz",[[1320,45],[1321,34]]],
   ["ytMP_SQ8JyYV","dqBRv-YQlKd4",[[1320,45]]],
   ["ytMP_SQ8JyYV","Rtt2iRWendL7",[[1321,34]]],
-  ["AJDF2O-QXIUN","JaOF5t6IwY5B",[[2042,59],[2042,46]]],
-  ["AJDF2O-QXIUN","-aCeTIJzUvZe",[[2042,59]]],
-  ["AJDF2O-QXIUN","f-CejQOlf9q4",[[2037,13]]],
-  ["AJDF2O-QXIUN","up0DrvPJWLw3",[[2036,30]]],
-  ["AJDF2O-QXIUN","ZhZR3DDtoGlI",[[2035,13]]],
+  ["AJDF2O-QXIUN","JaOF5t6IwY5B",[[2044,59],[2044,46]]],
+  ["AJDF2O-QXIUN","-aCeTIJzUvZe",[[2044,59]]],
+  ["AJDF2O-QXIUN","f-CejQOlf9q4",[[2039,13]]],
+  ["AJDF2O-QXIUN","up0DrvPJWLw3",[[2038,30]]],
+  ["AJDF2O-QXIUN","ZhZR3DDtoGlI",[[2037,13]]],
   ["hocIH4Ybwsa2","FSut055KfErT",[[1336,9]]],
   ["hocIH4Ybwsa2","Xg4YpJyiqeyF",[[1337,25]]],
   ["hocIH4Ybwsa2","o7EAkvUpMGQN",[[1339,25]]],
@@ -13063,7 +13102,7 @@
   ["lRLP-oV2-_Pm","nB8DaLFkAYMy",[[1801,20]]],
   ["lRLP-oV2-_Pm","j6FBQSU86O0I",[[1781,30]]],
   ["lRLP-oV2-_Pm","o4BZ6qS8H-VE",[[1788,25]]],
-  ["lRLP-oV2-_Pm","ZmZ_8x50E25b",[[1813,13]]],
+  ["lRLP-oV2-_Pm","ZmZ_8x50E25b",[[1815,13]]],
   ["lRLP-oV2-_Pm","zCBPzs_vzE_e",[[1805,9]]],
   ["52oktfkmQVfB","0x_IMeGKGH5N",[[1747,24]]],
   ["52oktfkmQVfB","Xjd9mwZ_1Uw8",[[1749,39]]],
@@ -13074,11 +13113,11 @@
   ["w-_vZgEaIYsk","jseWkkmosQnz",[[1604,45]]],
   ["w-_vZgEaIYsk","dqBRv-YQlKd4",[[1604,45]]],
   ["w-_vZgEaIYsk","B9DFaiRiLIy4",[[1587,6]]],
-  ["Z4z7cpYM0Dci","OnOvWVnf0-kF",[[1993,42]]],
-  ["Z4z7cpYM0Dci","Nl4GTv5xYJOb",[[1993,42]]],
-  ["Z4z7cpYM0Dci","qXHaHBqxznMa",[[1956,27]]],
-  ["Z4z7cpYM0Dci","j6FBQSU86O0I",[[1963,33]]],
-  ["Z4z7cpYM0Dci","B9DFaiRiLIy4",[[1892,6]]],
+  ["Z4z7cpYM0Dci","OnOvWVnf0-kF",[[1995,42]]],
+  ["Z4z7cpYM0Dci","Nl4GTv5xYJOb",[[1995,42]]],
+  ["Z4z7cpYM0Dci","qXHaHBqxznMa",[[1958,27]]],
+  ["Z4z7cpYM0Dci","j6FBQSU86O0I",[[1965,33]]],
+  ["Z4z7cpYM0Dci","B9DFaiRiLIy4",[[1894,6]]],
   ["qMddfp1C1h5o","B9DFaiRiLIy4",[[739,6]]],
   ["D73r8aQdvs7x","10qP8ZwfisiX",[[1677,45],[1729,27]]],
   ["D73r8aQdvs7x","LV1Z1RoykKlP",[[1677,45]]],
@@ -13094,13 +13133,13 @@
   ["D73r8aQdvs7x","VIsaYYc_mzwt",[[1675,55],[1715,60]]],
   ["D73r8aQdvs7x","lfyoxNsMjogd",[[1675,102],[1714,50]]],
   ["WELYIuLoZaBv","qvlJpUeiEU-Q",[[252,35]]],
-  ["xiIc6ppmlLA_","Clr0ubVCEDRL",[[2117,16]]],
+  ["xiIc6ppmlLA_","Clr0ubVCEDRL",[[2122,16]]],
   ["pF5v1QX9fZSb","oevXSS-Ml9lu",[[111,27]]],
   ["K5Vw2FQ5_k49","Clr0ubVCEDRL",[[437,20]]],
   ["6aD3u3Ajo0gz","GS8ALg5sXgiS",[[160,19],[161,25]]],
   ["DuxMJvKRIcfL","up0DrvPJWLw3",[[219,25]]],
   ["RaNyjxTY0rSQ","Clr0ubVCEDRL",[[474,20]]],
-  ["2qB-jJ7y5m_5","1gZmdjqZrWgY",[[2074,15]]],
+  ["2qB-jJ7y5m_5","1gZmdjqZrWgY",[[2076,15]]],
   ["vXqFiAKzETef","HAdf0rsS1RhU",[[548,58]]],
   ["s6fVmWwZMwsw","d1SxXYP1vlZm",[[608,48]]],
   ["s6fVmWwZMwsw","3eKxNbVmsT5_",[[608,48]]],
@@ -13369,24 +13408,25 @@
   ["P5gqrKkUPDEx","su6JGx619y7u",[[16,33]]],
   ["P5gqrKkUPDEx","9paqfCdKU6P4",[[16,33]]],
   ["x4SRPe3Fxc8J","ZPIJ_lhlv1aI",[[12,12]]],
-  ["UvrKn6Xzt_YR","VMLt2Xi8snYN",[[62,37]]],
-  ["UvrKn6Xzt_YR","3YyE8_ccR4uc",[[62,37]]],
-  ["UvrKn6Xzt_YR","su6JGx619y7u",[[62,43]]],
-  ["UvrKn6Xzt_YR","9paqfCdKU6P4",[[62,43]]],
-  ["-9URpjBH7I4G","dC9e6kiKANkh",[[278,15],[279,15]]],
-  ["-9URpjBH7I4G","gqgv1AYat74n",[[278,15]]],
-  ["-9URpjBH7I4G","OnGq2EzugBew",[[279,15]]],
-  ["c_9smYe1H1hd","dC9e6kiKANkh",[[212,19],[235,23],[258,27],[259,23]]],
-  ["c_9smYe1H1hd","7pVQyapYijTi",[[212,19],[235,23]]],
-  ["c_9smYe1H1hd","gqgv1AYat74n",[[258,27]]],
-  ["c_9smYe1H1hd","OnGq2EzugBew",[[259,23]]],
-  ["Btj9NE1jrYYM","dC9e6kiKANkh",[[175,15]]],
-  ["Btj9NE1jrYYM","7pVQyapYijTi",[[175,15]]],
-  ["Q0Lvb4mqFgI_","dC9e6kiKANkh",[[93,15]]],
-  ["Q0Lvb4mqFgI_","7pVQyapYijTi",[[93,15]]],
-  ["zCBPzs_vzE_e","dC9e6kiKANkh",[[193,19]]],
-  ["zCBPzs_vzE_e","7pVQyapYijTi",[[193,19]]],
-  ["wVcQf3CvB7ei","dEX8YM1HKWD_",[[117,80]]],
+  ["UvrKn6Xzt_YR","VMLt2Xi8snYN",[[70,37]]],
+  ["UvrKn6Xzt_YR","3YyE8_ccR4uc",[[70,37]]],
+  ["UvrKn6Xzt_YR","su6JGx619y7u",[[70,43]]],
+  ["UvrKn6Xzt_YR","9paqfCdKU6P4",[[70,43]]],
+  ["-9URpjBH7I4G","dC9e6kiKANkh",[[293,15],[294,15]]],
+  ["-9URpjBH7I4G","gqgv1AYat74n",[[293,15]]],
+  ["-9URpjBH7I4G","OnGq2EzugBew",[[294,15]]],
+  ["c_9smYe1H1hd","dC9e6kiKANkh",[[227,19],[250,23],[273,27],[274,23]]],
+  ["c_9smYe1H1hd","7pVQyapYijTi",[[227,19],[250,23]]],
+  ["c_9smYe1H1hd","gqgv1AYat74n",[[273,27]]],
+  ["c_9smYe1H1hd","OnGq2EzugBew",[[274,23]]],
+  ["Btj9NE1jrYYM","dC9e6kiKANkh",[[183,15]]],
+  ["Btj9NE1jrYYM","7pVQyapYijTi",[[183,15]]],
+  ["Q0Lvb4mqFgI_","dC9e6kiKANkh",[[101,15]]],
+  ["Q0Lvb4mqFgI_","7pVQyapYijTi",[[101,15]]],
+  ["zCBPzs_vzE_e","dC9e6kiKANkh",[[208,19],[203,30]]],
+  ["zCBPzs_vzE_e","7pVQyapYijTi",[[208,19]]],
+  ["zCBPzs_vzE_e","RG3WfvUf6plA",[[203,30]]],
+  ["wVcQf3CvB7ei","dEX8YM1HKWD_",[[121,80]]],
   ["0srTVJxrur1g","GS8ALg5sXgiS",[[207,17]]],
   ["anZJp7ukDj7z","mNTMkGDITln-",[[131,5]]],
   ["2nos0snYDx1G","0VwHWDEZgzUj",[[518,76]]],
