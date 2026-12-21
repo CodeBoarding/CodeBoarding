@@ -91,6 +91,10 @@ class DispatchIndex:
     # Declaring class by dispatch name, so composed substitutions can read an intermediate base's
     # own type parameters.
     types: dict[str, SymbolInfo] = field(default_factory=dict, repr=False)
+    # Reverse of ``subclasses``: subclass qualified name -> base dispatch names, indexed once so
+    # ``_spelled_under`` follows non-generic parent links without scanning every inheritance key.
+    parents_by_subclass: dict[str, list[str]] = field(default_factory=dict, repr=False)
+    _parents_indexed_from: int = field(default=-1, repr=False)
 
     # A declared generic type's own parameter names, by dispatch name; an owner the server names
     # without its parameters is answered from here.
@@ -178,6 +182,27 @@ class DispatchIndex:
         suffixed = [name for name in self.declared_type_parameters if name.rpartition("`")[0] == written]
         return suffixed[0] if len(suffixed) == 1 else written
 
+    def _ensure_parents_index(self) -> None:
+        """Index ``subclasses`` in reverse once per current entry count."""
+        size = len(self.subclasses)
+        if self._parents_indexed_from == size and (self.parents_by_subclass or size == 0):
+            return
+        self.index_parents()
+
+    def index_parents(self) -> None:
+        """Fill ``parents_by_subclass`` from ``subclasses``, once, for O(parents) traversal."""
+        reverse: dict[str, list[str]] = {}
+        seen_pairs: set[tuple[str, str]] = set()
+        for base_name, subs in self.subclasses.items():
+            for sub in subs:
+                pair = (sub.qualified_name, base_name)
+                if pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
+                reverse.setdefault(sub.qualified_name, []).append(base_name)
+        self.parents_by_subclass = reverse
+        self._parents_indexed_from = len(self.subclasses)
+
     def _spelled_under(
         self, subclass: SymbolInfo, base_name: str, seen: frozenset[str] = frozenset()
     ) -> list[list[str]]:
@@ -208,13 +233,12 @@ class DispatchIndex:
                 for inner in inners:
                     record([_substituted(spelling, passed_here) for spelling in inner])
         # A non-generic base entry still links two types, so follow it with nothing to rewrite.
-        for name in self.subclasses:
+        self._ensure_parents_index()
+        for name in self.parents_by_subclass.get(subclass.qualified_name, ()):
             if name in arguments or name in self.ambiguous or name == base_name:
                 continue
             intermediate = self.types.get(name)
             if intermediate is None or intermediate.qualified_name == subclass.qualified_name:
-                continue
-            if subclass.qualified_name not in {s.qualified_name for s in self.subclasses.get(name, [])}:
                 continue
             for inner in self._spelled_under(intermediate, base_name, next_seen):
                 record(inner)
@@ -791,6 +815,7 @@ def _build_dispatch_index(
         declared_type_parameters=ctx.source_inspector.declared_type_parameters,
     )
     index.index_members()
+    index.index_parents()
     return index
 
 

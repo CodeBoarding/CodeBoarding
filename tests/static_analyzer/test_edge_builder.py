@@ -1818,6 +1818,28 @@ class TestDispatchReadFromSource:
             "Part.M(string x)",
         }
 
+    def test_spelled_under_uses_parent_index_instead_of_scanning_subclasses(self, tmp_path: Path):
+        """Composing through a non-generic parent uses ``parents_by_subclass`` without iterating ``subclasses``."""
+        root = _sym("I<T>", "I<T>", NodeType.INTERFACE, str(tmp_path / "T.cs"), 0, 0)
+        mid = _sym("Mid", "Mid", NodeType.CLASS, str(tmp_path / "T.cs"), 1, 0)
+        leaf = _sym("Leaf", "Leaf", NodeType.CLASS, str(tmp_path / "T.cs"), 2, 0)
+
+        class NoIterDict(dict):
+            def __iter__(self):
+                raise AssertionError("must not iterate subclasses during _spelled_under")
+
+        subclasses = NoIterDict({"I`1": [mid], "Mid": [leaf], "Unrelated": []})
+        index = DispatchIndex(
+            subclasses=subclasses,
+            modifiers={},
+            ambiguous=set(),
+            type_arguments={"Mid": {"I`1": [["int"]]}},
+            types={"I`1": root, "Mid": mid, "Leaf": leaf},
+            declared_type_parameters={"I`1": ("T",)},
+        )
+        index.index_parents()
+        assert index.all_substitutions(leaf, root) == [{"T": "int"}]
+
     def _overrides(
         self,
         tmp_path: Path,
