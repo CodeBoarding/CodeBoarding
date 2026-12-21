@@ -12,18 +12,22 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import stat
 import time
 
 from contextvars import ContextVar
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from agents.content_hash import SOURCE_DECODE_ERRORS, SOURCE_ENCODING
+from agents.file_index_models import MethodEntry
 from infra.monitoring.telemetry.schemas import (
     AnalysisCompleted,
     AnalysisStarted,
     LanguageStat,
     LspAnalysisResult,
     MemberHashResult,
+    MemberHashSample,
     RepoScanned,
     TokenSnapshot,
 )
@@ -32,6 +36,10 @@ from infra.monitoring.telemetry.service import telemetry
 from infra.monitoring.callbacks import MONITORING_CALLBACK
 
 logger = logging.getLogger(__name__)
+
+MAX_MEMBER_HASH_SAMPLES = 3
+# Larger sources are reported without line facts rather than read whole.
+MAX_MEMBER_HASH_SAMPLE_BYTES = 4 * 1024 * 1024
 
 # Current analysis run_id, set by ``track_analysis`` for the duration of a run
 # so nested emitters (e.g. the scanner's ``repo_scanned``) can tag the same id
@@ -175,20 +183,27 @@ def track_lsp_result(
     telemetry.capture("lsp_analysis_result", event.model_dump(exclude_none=True))
 
 
-def track_unhashed_members(counts: dict[str, int], run_id: str) -> None:
+def track_unhashed_members(members: dict[str, list[tuple[str, MethodEntry]]], repo_dir: Path, run_id: str) -> None:
     """Emit one ``member_hash_result`` per language in the saved analysis.
 
     Why: the viewer reads an empty member hash as unchanged, so edits to that member go unseen.
     """
-    for language, count in sorted(counts.items()):
-        if count:
-            logger.warning("%d %s members have no source hash; edits to them read as unchanged", count, language)
+    for language, unhashed in sorted(members.items()):
+        if unhashed:
+            logger.warning(
+                "%d %s members have no source hash; edits to them read as unchanged", len(unhashed), language
+            )
         event = MemberHashResult(
             version=_app_version(),
             run_id=_resolve_run_id() or run_id,
             language=language,
-            unhashed_member_count=count,
-            quality_status="warning" if count else "ok",
+            unhashed_member_count=len(unhashed),
+            unhashed_member_samples=(
+                [_member_hash_sample(repo_dir, path, method) for path, method in unhashed[:MAX_MEMBER_HASH_SAMPLES]]
+                if telemetry.enabled
+                else []
+            ),
+            quality_status="warning" if unhashed else "ok",
         )
         telemetry.capture("member_hash_result", event.model_dump(exclude_none=True))
 
@@ -283,3 +298,28 @@ def _exception_properties(exc: BaseException) -> dict:
     """Diagnostic properties an exception carries for its ``$exception`` event."""
     props = getattr(exc, "telemetry_properties", None)
     return props if isinstance(props, dict) else {}
+
+
+def _member_hash_sample(repo_dir: Path, path: str, method: MethodEntry) -> MemberHashSample:
+    """Anonymous span facts for one unhashed member; line facts are absent when the source is unreadable."""
+    sample = MemberHashSample(node_kind=method.node_type)
+    try:
+        source = (repo_dir / path).resolve()
+    except (OSError, RuntimeError):  # Why: Python 3.12 raises RuntimeError on a symlink loop.
+        return sample
+    if not source.is_relative_to(repo_dir.resolve()):
+        return sample
+    try:
+        # Why: a non-blocking open keeps a FIFO swapped in after indexing from stalling the save.
+        with os.fdopen(os.open(source, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)), "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return sample
+            data = handle.read(MAX_MEMBER_HASH_SAMPLE_BYTES + 1)
+    except OSError:
+        return sample
+    if len(data) > MAX_MEMBER_HASH_SAMPLE_BYTES:
+        return sample
+    text = data.decode(SOURCE_ENCODING, errors=SOURCE_DECODE_ERRORS)
+    sample.lines_past_eof = method.end_line - len(text.splitlines())
+    sample.trailing_newline = text.endswith(("\n", "\r"))
+    return sample

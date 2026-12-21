@@ -77,7 +77,7 @@ never personal data.
 | `repo_scanned` | The repository is scanned (once per repo) | `version`, `run_id`, `repo`, `total_loc`, `language_count`, `languages`, `stack` |
 | `$exception` | Any unhandled exception, via PostHog's built-in error tracking | `command`, `version`, `run_id` (plus the exception type, message, and stack trace captured automatically by the SDK) |
 | `lsp_analysis_result` | Static analysis finishes for one language | `version`, `run_id`, `repo`, `language`, `loc`, `status`, `duration_ms`, `source_file_count`, `node_count`, `edge_count`, `reference_count`, `diagnostic_file_count`, `diagnostic_count`, `parsed_file_count`, `parse_error_file_count`, `parse_error_node_count`, `parse_error_samples`, `quality_status`, `zero_nodes_with_loc`, `zero_edges_with_loc` |
-| `member_hash_result` | Once per language in the final saved analysis | `version`, `run_id`, `language`, `unhashed_member_count`, `quality_status` |
+| `member_hash_result` | Once per language in the final saved analysis | `version`, `run_id`, `language`, `unhashed_member_count`, `unhashed_member_samples`, `quality_status` |
 | `mcp_request_received` | An MCP client calls the server | `method`, `is_notification`, `has_workspace` |
 | `mcp_tool_called` | An MCP tool runs | `method`, `is_notification`, `has_workspace` |
 
@@ -169,6 +169,14 @@ Property meanings:
   no copy has a hash. Counting requires no extra source reads or hashing. The
   language comes from the file suffix. A nonzero count sets `quality_status` to
   `warning`; the analysis still succeeds.
+- `unhashed_member_samples` — on `member_hash_result`: up to three unhashed
+  members per language, each with `node_kind` (e.g. `METHOD`, `CLASS`),
+  `lines_past_eof` (the span's last line minus the file's line count) and
+  `trailing_newline` (whether the file ends with a line break). Only these
+  values are sent: no names, paths, line numbers or source. Sampling reads at
+  most 4 MiB of each sampled file, only when telemetry is on and members lack a
+  hash. `lines_past_eof` and `trailing_newline` are absent when the file cannot
+  be read or exceeds that limit.
 - `method`, `is_notification`, `has_workspace` — which MCP call was made, and
   whether a workspace was open. No arguments or results.
 - `stack` — sorted, comma-joined language names (the tech stack), e.g.
