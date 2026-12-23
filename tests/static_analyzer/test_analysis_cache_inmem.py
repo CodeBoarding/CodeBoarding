@@ -636,6 +636,117 @@ class TestRestoringCachedEdges:
         assert client.send_type_definition_batch.called
         assert [(edge.get_source(), edge.get_destination()) for edge in graph.edges] == [("Runner.Run(Bag)", "Bag")]
 
+    def test_caller_files_are_drained_with_scaled_probe_before_definition_batches(self, tmp_path: Path) -> None:
+        """Why (#595): bulk didOpen queues work proportional to caller file count;
+        without a scaled drain barrier, the first definition batch absorbs the drain
+        on the fixed per-request timeout."""
+        caller_a = tmp_path / "alpha.py"
+        caller_a.write_text("def a():\n    target()\n")
+        caller_b = tmp_path / "beta.py"
+        caller_b.write_text("def b():\n    target()\n")
+        callee = tmp_path / "callee.py"
+        callee.write_text("def target():\n    return 1\n")
+
+        graph = CallGraph(language="python")
+        graph.add_node(Node("alpha.a", NodeType.FUNCTION, str(caller_a), line_start=1, line_end=2, col_start=4))
+        graph.add_node(Node("beta.b", NodeType.FUNCTION, str(caller_b), line_start=1, line_end=2, col_start=4))
+        graph.add_node(Node("callee.target", NodeType.FUNCTION, str(callee), line_start=1, line_end=2, col_start=4))
+
+        invalidated: list[InvalidatedEdge] = [
+            (
+                "alpha.a",
+                "callee.target",
+                graph.nodes["alpha.a"],
+                graph.nodes["callee.target"],
+                [{"file": str(caller_a), "line": 2, "column": 5}],
+            ),
+            (
+                "beta.b",
+                "callee.target",
+                graph.nodes["beta.b"],
+                graph.nodes["callee.target"],
+                [{"file": str(caller_b), "line": 2, "column": 5}],
+            ),
+        ]
+
+        client = MagicMock()
+        client.document_symbol.return_value = []
+        client.send_definition_batch.side_effect = lambda queries: [
+            [{"uri": callee.as_uri(), "range": {"start": {"line": 0, "character": 4}}}] for _ in queries
+        ]
+        client.send_type_definition_batch.side_effect = lambda queries: [[] for _ in queries]
+        client.send_implementation_batch.side_effect = lambda queries, **_: [[] for _ in queries]
+
+        _restore_inbound_edges_via_definitions(
+            GraphIndex(graph), invalidated, {str(callee)}, PythonAdapter(), client, SourceInspector()
+        )
+
+        ordered = [
+            (call[0], call.args[0] if call[0] in {"did_open", "document_symbol"} else None)
+            for call in client.method_calls
+            if call[0] in {"did_open", "document_symbol", "send_definition_batch", "send_type_definition_batch"}
+        ]
+        assert ordered == [
+            ("did_open", caller_a),
+            ("did_open", caller_b),
+            ("document_symbol", caller_a),
+            ("send_definition_batch", None),
+        ]
+        # Scaled timeout: 60s startup base + 2s * 2 opened caller files = 64s.
+        assert client.document_symbol.call_args.kwargs["timeout"] == 64
+        assert sorted((edge.get_source(), edge.get_destination()) for edge in graph.edges) == [
+            ("alpha.a", "callee.target"),
+            ("beta.b", "callee.target"),
+        ]
+
+    def test_failed_did_open_does_not_probe_unopened_file(self, tmp_path: Path) -> None:
+        caller_a = tmp_path / "alpha.py"
+        caller_a.write_text("def a():\n    target()\n")
+        caller_b = tmp_path / "beta.py"
+        caller_b.write_text("def b():\n    target()\n")
+        callee = tmp_path / "callee.py"
+        callee.write_text("def target():\n    return 1\n")
+
+        graph = CallGraph(language="python")
+        graph.add_node(Node("alpha.a", NodeType.FUNCTION, str(caller_a), line_start=1, line_end=2, col_start=4))
+        graph.add_node(Node("beta.b", NodeType.FUNCTION, str(caller_b), line_start=1, line_end=2, col_start=4))
+        graph.add_node(Node("callee.target", NodeType.FUNCTION, str(callee), line_start=1, line_end=2, col_start=4))
+
+        invalidated: list[InvalidatedEdge] = [
+            (
+                "alpha.a",
+                "callee.target",
+                graph.nodes["alpha.a"],
+                graph.nodes["callee.target"],
+                [{"file": str(caller_a), "line": 2, "column": 5}],
+            ),
+            (
+                "beta.b",
+                "callee.target",
+                graph.nodes["beta.b"],
+                graph.nodes["callee.target"],
+                [{"file": str(caller_b), "line": 2, "column": 5}],
+            ),
+        ]
+
+        def flaky_open(path: Path) -> None:
+            if path == caller_a:
+                raise OSError("unreadable")
+
+        client = MagicMock()
+        client.did_open.side_effect = flaky_open
+        client.document_symbol.return_value = []
+        client.send_definition_batch.side_effect = lambda queries: [[] for _ in queries]
+        client.send_type_definition_batch.side_effect = lambda queries: [[] for _ in queries]
+        client.send_implementation_batch.side_effect = lambda queries, **_: [[] for _ in queries]
+
+        _restore_inbound_edges_via_definitions(
+            GraphIndex(graph), invalidated, {str(callee)}, PythonAdapter(), client, SourceInspector()
+        )
+
+        # Only caller_b opened, so the barrier probes caller_b with 60 + 2*1 = 62s.
+        client.document_symbol.assert_called_once_with(caller_b, timeout=62)
+
 
 class TestPotentialCallsRequests:
     """What a cached site is re-asked with, when the source says it has two shapes."""

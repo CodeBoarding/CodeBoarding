@@ -20,7 +20,7 @@ from static_analyzer.analysis_cache import (
 )
 from static_analyzer.cfg import CallGraph
 from static_analyzer.config import Language
-from static_analyzer.engine.call_graph_builder import CallGraphBuilder, build_package_dependencies
+from static_analyzer.engine.call_graph_builder import CallGraphBuilder, build_package_dependencies, bulk_did_open
 from static_analyzer.engine.language_adapter import LanguageAdapter
 from static_analyzer.engine.lsp_client import LSPClient
 from static_analyzer.engine.lsp_constants import CLASS_LIKE_KINDS
@@ -169,11 +169,8 @@ def _restore_inbound_edges_via_definitions(
     if not pending:
         return
 
-    for file_path in {str(site["file"]) for sites in pending.values() for site in sites}:
-        try:
-            engine_client.did_open(Path(file_path))
-        except Exception:
-            logger.debug("Failed to open %s while restoring cached edges", file_path, exc_info=True)
+    caller_files = sorted({Path(str(site["file"])) for sites in pending.values() for site in sites})
+    bulk_did_open(engine_client, adapter, caller_files, ignore_open_errors=True)
 
     # A cached site is re-asked as the shape it was written as: a construction reaches the
     # constructors, a collection initializer reaches ``Add``, a loop asks for the type it
