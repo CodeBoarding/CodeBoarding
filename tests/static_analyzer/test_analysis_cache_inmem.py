@@ -5,7 +5,6 @@ pkl's tag SHA, and uses ``invalidate_files`` + ``merge_results`` to bring
 the cached analysis-dict up to date in memory before saving a new pkl.
 """
 
-import logging
 import unittest
 import tempfile
 from pathlib import Path
@@ -14,6 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from static_analyzer import EngineConfig, StaticAnalyzer
+from static_analyzer.exceptions import StaticAnalysisFatalError
 from static_analyzer.analysis_cache import StaticAnalysisCache, invalidate_files, merge_results
 from static_analyzer.analysis_result import AnalysisData, CallSiteLocation, InvalidatedEdge, StaticAnalysisResults
 from static_analyzer.config import Language, NodeType
@@ -750,9 +750,7 @@ class TestRestoringCachedEdges:
         # Only caller_b opened, so the barrier probes caller_b with 60 + 2*1 = 62s.
         client.document_symbol.assert_called_once_with(caller_b, timeout=62)
 
-    def test_drain_probe_timeout_logs_and_continues_to_definition_batches(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
-    ) -> None:
+    def test_drain_probe_timeout_aborts_restore_before_definition_batches(self, tmp_path: Path) -> None:
         caller = tmp_path / "alpha.py"
         caller.write_text("def a():\n    target()\n")
         callee = tmp_path / "callee.py"
@@ -774,22 +772,17 @@ class TestRestoringCachedEdges:
 
         client = MagicMock()
         client.document_symbol.side_effect = TimeoutError("probe timed out")
-        client.send_definition_batch.side_effect = lambda queries: [
-            [{"uri": callee.as_uri(), "range": {"start": {"line": 0, "character": 4}}}] for _ in queries
-        ]
-        client.send_type_definition_batch.side_effect = lambda queries: [[] for _ in queries]
-        client.send_implementation_batch.side_effect = lambda queries, **_: [[] for _ in queries]
 
-        with caplog.at_level(logging.ERROR, logger="static_analyzer.incremental_orchestrator"):
+        with pytest.raises(StaticAnalysisFatalError, match="Drain probe timed out") as exc_info:
             _restore_inbound_edges_via_definitions(
                 GraphIndex(graph), invalidated, {str(callee)}, PythonAdapter(), client, SourceInspector()
             )
 
+        assert isinstance(exc_info.value.__cause__, TimeoutError)
         client.did_open.assert_called_once_with(caller)
         client.document_symbol.assert_called_once_with(caller, timeout=62)
-        assert client.send_definition_batch.called
-        assert [(edge.get_source(), edge.get_destination()) for edge in graph.edges] == [("alpha.a", "callee.target")]
-        assert any("Drain probe timed out" in record.getMessage() and record.exc_info for record in caplog.records)
+        assert not client.send_definition_batch.called
+        assert not client.send_type_definition_batch.called
 
 
 class TestPotentialCallsRequests:

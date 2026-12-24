@@ -28,6 +28,7 @@ from static_analyzer.engine.models import CallSite, SymbolInfo
 from static_analyzer.engine.result_converter import convert_to_codeboarding_format
 from static_analyzer.engine.source_inspector import SourceInspector
 from static_analyzer.engine.utils import definition_location
+from static_analyzer.exceptions import StaticAnalysisFatalError
 from static_analyzer.graph_definitions import GraphIndex, implemented_by, potential_calls, targets_for
 from static_analyzer.internal_references import parent_qualified_name, simple_name
 
@@ -172,12 +173,11 @@ def _restore_inbound_edges_via_definitions(
     caller_files = sorted({Path(str(site["file"])) for sites in pending.values() for site in sites})
     try:
         bulk_did_open(engine_client, adapter, caller_files, ignore_open_errors=True)
-    except TimeoutError:
-        logger.exception(
-            "Drain probe timed out after opening %d caller file(s) while restoring cached edges; "
-            "continuing to definition batches",
-            len(caller_files),
-        )
+    except TimeoutError as exc:
+        raise StaticAnalysisFatalError(
+            f"Drain probe timed out after opening {len(caller_files)} caller file(s) while restoring cached edges; "
+            "continuing without a readiness barrier could silently drop inbound edges."
+        ) from exc
 
     # A cached site is re-asked as the shape it was written as: a construction reaches the
     # constructors, a collection initializer reaches ``Add``, a loop asks for the type it
