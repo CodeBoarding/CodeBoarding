@@ -170,7 +170,14 @@ def _restore_inbound_edges_via_definitions(
         return
 
     caller_files = sorted({Path(str(site["file"])) for sites in pending.values() for site in sites})
-    bulk_did_open(engine_client, adapter, caller_files, ignore_open_errors=True)
+    try:
+        bulk_did_open(engine_client, adapter, caller_files, ignore_open_errors=True)
+    except TimeoutError:
+        logger.exception(
+            "Drain probe timed out after opening %d caller file(s) while restoring cached edges; "
+            "continuing to definition batches",
+            len(caller_files),
+        )
 
     # A cached site is re-asked as the shape it was written as: a construction reaches the
     # constructors, a collection initializer reaches ``Add``, a loop asks for the type it
