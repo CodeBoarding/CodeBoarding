@@ -1,7 +1,7 @@
 {
  "metadata":{
-  "generated_at":"2026-12-21T14:11:40.224569+00:00",
-  "source_tree_hash":"4458fbf0df202935d5290e8d2b3c7bde10e4d886214e2b50603cb72860da33a7",
+  "generated_at":"2026-12-25T04:33:14.058565+00:00",
+  "source_tree_hash":"fc365d6701ebf85222be088e2f7fee393d39efb4ac3b5e7504570914038e2698",
   "repo_name":".codeboarding-target",
   "depth_level":4,
   "depth_cap":4,
@@ -7400,6 +7400,16 @@
      "key_edges":[["uEpXaPQIkdO0","IuFNskCrceoC","Resolves executable paths for tools using find_runnable."]]
     },
     {
+     "relation":"queries project root from",
+     "src_name":"Telemetry and Monitoring",
+     "dst_name":"Installation and Environment Setup",
+     "evidence":"",
+     "src_id":"2.2",
+     "dst_id":"2.3",
+     "is_static":true,
+     "key_edges":[["x4SRPe3Fxc8J","ZPIJ_lhlv1aI","Resolves base monitoring directory from repository root"]]
+    },
+    {
      "relation":"installs tools and verifies runtimes via",
      "src_name":"Installation and Environment Setup",
      "dst_name":"Language Tool Registry",
@@ -7411,16 +7421,6 @@
       ["OV2sFmifaYRl","FEXrj1Vo1Kdb","Locates server directories for bootstrapping npm packages."],
       ["55aqTUVeX8q5","2nos0snYDx1G","Checks installed tools and binary sources against registry definitions."]
      ]
-    },
-    {
-     "relation":"queries project root from",
-     "src_name":"Telemetry and Monitoring",
-     "dst_name":"Installation and Environment Setup",
-     "evidence":"",
-     "src_id":"2.2",
-     "dst_id":"2.3",
-     "is_static":true,
-     "key_edges":[["x4SRPe3Fxc8J","ZPIJ_lhlv1aI","Resolves base monitoring directory from repository root"]]
     }
    ]
   },
