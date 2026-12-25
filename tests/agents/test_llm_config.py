@@ -13,6 +13,7 @@ from agents.llm_config import (
     LLM_PROVIDER_ENV_VARS,
     LLMConfigError,
     MONITORING_CALLBACK,
+    _initialize_llm,
     _model_accepts_temperature,
     get_current_agent_context_window,
     get_current_prompt_profile,
@@ -224,6 +225,13 @@ class TestProviderSelection:
             extra_args = anthropic.get_resolved_extra_args()
             assert extra_args["base_url"] == env["ANTHROPIC_BASE_URL"]
             assert extra_args["thinking"] == {"type": "disabled"}
+
+    def test_anthropic_55_models_use_adaptive_thinking(self):
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test"}, clear=True):
+            with patch.object(LLM_PROVIDERS["anthropic"], "chat_class") as mock_chat:
+                _initialize_llm("claude-opus-5-5")
+                mock_chat.assert_called_once()
+                assert mock_chat.call_args.kwargs["thinking"] == {"type": "adaptive"}
 
     def test_anthropic_base_url_requires_key_without_selecting_provider(self):
         env = {"ANTHROPIC_BASE_URL": "https://resource.services.ai.azure.com/anthropic"}
