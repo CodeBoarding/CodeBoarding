@@ -20,7 +20,7 @@ from static_analyzer.analysis_cache import (
 )
 from static_analyzer.cfg import CallGraph
 from static_analyzer.config import Language
-from static_analyzer.engine.call_graph_builder import CallGraphBuilder, build_package_dependencies
+from static_analyzer.engine.call_graph_builder import CallGraphBuilder, build_package_dependencies, bulk_did_open
 from static_analyzer.engine.language_adapter import LanguageAdapter
 from static_analyzer.engine.lsp_client import LSPClient
 from static_analyzer.engine.lsp_constants import CLASS_LIKE_KINDS
@@ -28,6 +28,7 @@ from static_analyzer.engine.models import CallSite, SymbolInfo
 from static_analyzer.engine.result_converter import convert_to_codeboarding_format
 from static_analyzer.engine.source_inspector import SourceInspector
 from static_analyzer.engine.utils import definition_location
+from static_analyzer.exceptions import StaticAnalysisFatalError
 from static_analyzer.graph_definitions import GraphIndex, implemented_by, potential_calls, targets_for
 from static_analyzer.internal_references import parent_qualified_name, simple_name
 
@@ -169,11 +170,14 @@ def _restore_inbound_edges_via_definitions(
     if not pending:
         return
 
-    for file_path in {str(site["file"]) for sites in pending.values() for site in sites}:
-        try:
-            engine_client.did_open(Path(file_path))
-        except Exception:
-            logger.debug("Failed to open %s while restoring cached edges", file_path, exc_info=True)
+    caller_files = sorted({Path(str(site["file"])) for sites in pending.values() for site in sites})
+    try:
+        bulk_did_open(engine_client, adapter, caller_files, ignore_open_errors=True)
+    except TimeoutError as exc:
+        raise StaticAnalysisFatalError(
+            f"Drain probe timed out after opening {len(caller_files)} caller file(s) while restoring cached edges; "
+            "continuing without a readiness barrier could silently drop inbound edges."
+        ) from exc
 
     # A cached site is re-asked as the shape it was written as: a construction reaches the
     # constructors, a collection initializer reaches ``Add``, a loop asks for the type it

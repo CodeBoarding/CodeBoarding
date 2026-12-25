@@ -47,6 +47,87 @@ def build_package_dependencies(
     }
 
 
+def probe_timeout_for_files(total_files: int, adapter: LanguageAdapter) -> int:
+    """Compute the scaled LSP sync-probe timeout for *total_files*."""
+    _PROBE_STARTUP_BASE = 60  # seconds — LSP startup independent of file count
+    _PROBE_PER_FILE = 2.0  # seconds — ceiling across OSes (Linux observed ~0.35s/file)
+    _PROBE_MAX_TIMEOUT = 1800  # seconds — hard cap
+    probe_timeout = int(min(_PROBE_STARTUP_BASE + total_files * _PROBE_PER_FILE, _PROBE_MAX_TIMEOUT))
+    return max(probe_timeout, adapter.get_probe_timeout_minimum())
+
+
+def send_sync_probe(
+    lsp: LSPClient,
+    source_files: list[Path],
+    probe_timeout: int,
+    label: str = "indexing",
+    round_seconds: int | None = None,
+) -> list[dict]:
+    """Send a documentSymbol probe to wait for the LSP server to finish ``label``."""
+    probe_result: list[dict] = []
+    logger.info("Waiting for LSP server %s (timeout=%ds)...", label, probe_timeout)
+    t_probe = time.monotonic()
+    deadline = t_probe + probe_timeout
+    round_seconds = round_seconds or probe_timeout
+    rounds = math.ceil(probe_timeout / round_seconds) if source_files else 0
+    for attempt in range(rounds):
+        timeout = max(1, math.ceil(min(deadline - time.monotonic(), round_seconds)))
+        try:
+            probe_result = lsp.document_symbol(source_files[0], timeout=timeout)
+            break
+        except TimeoutError:
+            if attempt == rounds - 1:
+                raise
+            logger.info("Still waiting for LSP server %s (%.0fs)...", label, time.monotonic() - t_probe)
+    logger.info(
+        "Sync probe: %.1fs (%d symbols)",
+        time.monotonic() - t_probe,
+        len(probe_result) if probe_result else 0,
+    )
+    return probe_result
+
+
+def bulk_did_open(
+    lsp: LSPClient,
+    adapter: LanguageAdapter,
+    source_files: list[Path],
+    probe_timeout: int | None = None,
+    *,
+    ignore_open_errors: bool = False,
+) -> list[dict]:
+    """Open every file in *source_files*, then block until the server has drained them.
+
+    Why the trailing probe: didOpen queues work proportional to the file count,
+    so the next request pays for it, on the scaled timeout wherever it lands.
+    """
+    total = len(source_files)
+    if total == 0:
+        return []
+    opened: list[Path] = []
+    t_open_start = time.monotonic()
+    pbar = ProgressLogger("Phase 0 (open)", total, unit="file")
+    for i in range(0, total, DID_OPEN_BATCH_SIZE):
+        batch = source_files[i : i + DID_OPEN_BATCH_SIZE]
+        for file_path in batch:
+            if ignore_open_errors:
+                try:
+                    lsp.did_open(file_path)
+                except Exception:
+                    logger.debug("Failed to open %s during bulk didOpen", file_path, exc_info=True)
+                    continue
+            else:
+                lsp.did_open(file_path)
+            opened.append(file_path)
+        pbar.update(len(batch))
+        time.sleep(0.1)
+    pbar.finish()
+    logger.info("did_open %d files: %.1fs", len(opened), time.monotonic() - t_open_start)
+    if not opened:
+        return []
+    timeout = probe_timeout if probe_timeout is not None else probe_timeout_for_files(len(opened), adapter)
+    return send_sync_probe(lsp, opened, timeout, "didOpen drain", adapter.drain_probe_round_seconds)
+
+
 class CallGraphBuilder:
     """Builds a call flow graph using LSP document symbols and references."""
 
@@ -182,11 +263,7 @@ class CallGraphBuilder:
         Adapters can raise the floor via ``get_probe_timeout_minimum()`` (e.g.
         csharp-ls needs extra time to load a Roslyn workspace).
         """
-        _PROBE_STARTUP_BASE = 60  # seconds — LSP startup independent of file count
-        _PROBE_PER_FILE = 2.0  # seconds — ceiling across OSes (Linux observed ~0.35s/file)
-        _PROBE_MAX_TIMEOUT = 1800  # seconds — hard cap
-        probe_timeout = int(min(_PROBE_STARTUP_BASE + total_files * _PROBE_PER_FILE, _PROBE_MAX_TIMEOUT))
-        return max(probe_timeout, self._adapter.get_probe_timeout_minimum())
+        return probe_timeout_for_files(total_files, self._adapter)
 
     def _discover_symbols(self, source_files: list[Path]) -> None:
         """Phase 0+1: Synchronize with the server, open files, and extract symbols."""
@@ -272,46 +349,13 @@ class CallGraphBuilder:
         Why the trailing probe: didOpen queues work proportional to the file count,
         so the next request pays for it, on the scaled timeout wherever it lands.
         """
-        total = len(source_files)
-        t_open_start = time.monotonic()
-        pbar = ProgressLogger("Phase 0 (open)", total, unit="file")
-        for i in range(0, total, DID_OPEN_BATCH_SIZE):
-            batch = source_files[i : i + DID_OPEN_BATCH_SIZE]
-            for file_path in batch:
-                self._lsp.did_open(file_path)
-            pbar.update(len(batch))
-            time.sleep(0.1)
-        pbar.finish()
-        logger.info("did_open %d files: %.1fs", total, time.monotonic() - t_open_start)
-        return self._send_sync_probe(
-            source_files, probe_timeout, "didOpen drain", self._adapter.drain_probe_round_seconds
-        )
+        return bulk_did_open(self._lsp, self._adapter, source_files, probe_timeout)
 
     def _send_sync_probe(
         self, source_files: list[Path], probe_timeout: int, label: str = "indexing", round_seconds: int | None = None
     ) -> list[dict]:
         """Send a documentSymbol probe to wait for the LSP server to finish ``label``."""
-        probe_result: list[dict] = []
-        logger.info("Waiting for LSP server %s (timeout=%ds)...", label, probe_timeout)
-        t_probe = time.monotonic()
-        deadline = t_probe + probe_timeout
-        round_seconds = round_seconds or probe_timeout
-        rounds = math.ceil(probe_timeout / round_seconds) if source_files else 0
-        for attempt in range(rounds):
-            timeout = max(1, math.ceil(min(deadline - time.monotonic(), round_seconds)))
-            try:
-                probe_result = self._lsp.document_symbol(source_files[0], timeout=timeout)
-                break
-            except TimeoutError:
-                if attempt == rounds - 1:
-                    raise
-                logger.info("Still waiting for LSP server %s (%.0fs)...", label, time.monotonic() - t_probe)
-        logger.info(
-            "Sync probe: %.1fs (%d symbols)",
-            time.monotonic() - t_probe,
-            len(probe_result) if probe_result else 0,
-        )
-        return probe_result
+        return send_sync_probe(self._lsp, source_files, probe_timeout, label, round_seconds)
 
     def _postprocess_edges(self, edge_set: EdgeMap) -> EdgeMap:
         """Deduplicate edges by definition location and expand constructor edges.
