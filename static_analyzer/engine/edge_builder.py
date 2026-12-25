@@ -8,7 +8,8 @@ polymorphic calls a base declaration stands in for.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
 
@@ -72,7 +73,7 @@ class DefinitionResolution:
 _NON_DISPATCHING_MODIFIERS = frozenset({"new", "static", "private"})
 
 
-@dataclass(frozen=True)
+@dataclass
 class DispatchIndex:
     """What source says about inheritance, for servers that answer no hierarchy query."""
 
@@ -80,6 +81,24 @@ class DispatchIndex:
     # Keyed by ``SymbolInfo.definition_location``: where a member's name is declared.
     modifiers: dict[tuple[str, int, int], frozenset[str]]
     ambiguous: set[str]
+    # By the subclass's qualified name, then the base's dispatch name to each distinct
+    # argument list it passes: ``{"JsonFormatter": {"Visitor`2": [["TextWriter", "bool"]]}}``.
+    type_arguments: dict[str, dict[str, list[list[str]]]] = field(default_factory=dict)
+    # Every callable symbol, by ``(declaring type, member name)``, so a base-typed call does not
+    # rescan the repository per derived type.
+    symbols: dict[str, SymbolInfo] = field(default_factory=dict, repr=False)
+    member_index: dict[tuple[str, str], list[SymbolInfo]] = field(default_factory=dict, repr=False)
+    # Declaring class by dispatch name, so composed substitutions can read an intermediate base's
+    # own type parameters.
+    types: dict[str, SymbolInfo] = field(default_factory=dict, repr=False)
+    # Reverse of ``subclasses``: subclass qualified name -> base dispatch names, indexed once so
+    # ``_spelled_under`` follows non-generic parent links without scanning every inheritance key.
+    parents_by_subclass: dict[str, list[str]] = field(default_factory=dict, repr=False)
+    _parents_indexed_from: int = field(default=-1, repr=False)
+
+    # A declared generic type's own parameter names, by dispatch name; an owner the server names
+    # without its parameters is answered from here.
+    declared_type_parameters: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def dispatches_to(self, owner: SymbolInfo, member: SymbolInfo) -> bool:
         """Whether a call on *owner* can actually land on *member*, a same-named member of a derived type."""
@@ -91,6 +110,139 @@ class DispatchIndex:
         if found is None:
             return True
         return "override" in found or "explicit" in found
+
+    def all_substitutions(self, subclass: SymbolInfo, owner: SymbolInfo) -> list[dict[str, str]]:
+        """Every substitution map *owner*'s type parameters take under *subclass*.
+
+        Composed through intermediate bases, generic or not, so ``Leaf : Mid`` answers for
+        ``Mid : Base<int>`` and ``C : I<int>, I<string>`` keeps both mappings. Returns ``[{}]``
+        where the chain passes no arguments or the arities disagree.
+        """
+        parameters = self._type_parameter_names(owner)
+        if not parameters:
+            return [{}]
+        found: list[dict[str, str]] = []
+        for spelled in self._spelled_under(subclass, self._dispatch_name(owner)):
+            if len(parameters) != len(spelled):
+                continue
+            mapping = dict(zip(parameters, spelled, strict=True))
+            if mapping not in found:
+                found.append(mapping)
+        return found or [{}]
+
+    def substitutions(self, subclass: SymbolInfo, owner: SymbolInfo) -> dict[str, str]:
+        """What *owner*'s type parameters stand for under *subclass*, which names it as a base.
+
+        Composed through intermediate bases, generic or not, so ``Leaf : Mid`` answers for
+        ``Mid : Base<int>`` too. Empty where the chain passes no arguments or the arities disagree.
+        """
+        return self.all_substitutions(subclass, owner)[0]
+
+    def members(self, subclass: SymbolInfo, st: SymbolTable, name: str) -> list[SymbolInfo]:
+        """*subclass*'s callable members declared under *name*, whatever their parameter list."""
+        if not self.member_index and self.symbols:
+            self.index_members()
+        if not self.member_index:
+            # A hand-built index carries no symbols to index; read the table instead.
+            return _members_declared_under(st, subclass, name)
+        return self.member_index.get((subclass.qualified_name, name), [])
+
+    def index_members(self) -> None:
+        """Fill ``member_index`` from ``symbols``, once, so each dispatch call is a lookup."""
+        index = self.member_index
+        index.clear()
+        for qualified_name, symbol in self.symbols.items():
+            if not _is_callable_kind(symbol.kind):
+                continue
+            owner = symbol.owner_qualified_name or _declaring_owner(qualified_name)
+            member = qualified_name[len(owner) + 1 :] if owner else qualified_name
+            index.setdefault((owner, _member_name_written(member)), []).append(symbol)
+
+    def _type_parameter_names(self, owner: SymbolInfo) -> tuple[str, ...]:
+        """The type parameters *owner* declares: from source where the server dropped them.
+
+        The parameters live by dispatch name. A symbol the source fallback names bare (``Base``, no
+        arity) is looked up by its simple name among the generic dispatch names.
+        """
+        written = _type_name(owner.name)
+        if (found := self.declared_type_parameters.get(written)) is not None:
+            return found
+        if "`" not in written:
+            # The source fallback names a generic type bare, so find its one suffixed dispatch name.
+            suffixed = [name for name in self.declared_type_parameters if name.rpartition("`")[0] == written]
+            if len(suffixed) == 1:
+                return self.declared_type_parameters[suffixed[0]]
+        return tuple(_type_parameter_names(owner.name))
+
+    def _dispatch_name(self, owner: SymbolInfo) -> str:
+        """The dispatch name *owner*'s bases are filed under, also when the symbol drops its arity."""
+        written = _type_name(owner.name)
+        if written in self.subclasses or any(written in arguments for arguments in self.type_arguments.values()):
+            return written
+        suffixed = [name for name in self.declared_type_parameters if name.rpartition("`")[0] == written]
+        return suffixed[0] if len(suffixed) == 1 else written
+
+    def _ensure_parents_index(self) -> None:
+        """Index ``subclasses`` in reverse once per current entry count."""
+        size = len(self.subclasses)
+        if self._parents_indexed_from == size and (self.parents_by_subclass or size == 0):
+            return
+        self.index_parents()
+
+    def index_parents(self) -> None:
+        """Fill ``parents_by_subclass`` from ``subclasses``, once, for O(parents) traversal."""
+        reverse: dict[str, list[str]] = {}
+        seen_pairs: set[tuple[str, str]] = set()
+        for base_name, subs in self.subclasses.items():
+            for sub in subs:
+                pair = (sub.qualified_name, base_name)
+                if pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
+                reverse.setdefault(sub.qualified_name, []).append(base_name)
+        self.parents_by_subclass = reverse
+        self._parents_indexed_from = len(self.subclasses)
+
+    def _spelled_under(
+        self, subclass: SymbolInfo, base_name: str, seen: frozenset[str] = frozenset()
+    ) -> list[list[str]]:
+        """The argument lists *subclass* passes to *base_name*, rewritten in the subclass's own terms."""
+        if subclass.qualified_name in seen:
+            return []
+        found: list[list[str]] = []
+
+        def record(spellings: list[str]) -> None:
+            if spellings not in found:
+                found.append(spellings)
+
+        arguments = self.type_arguments.get(subclass.qualified_name, {})
+        for direct in arguments.get(base_name, ()):
+            record([_normalized_type(argument) for argument in direct])
+        next_seen = seen | {subclass.qualified_name}
+        for name, passed_lists in arguments.items():
+            if name == base_name or name in self.ambiguous or (intermediate := self.types.get(name)) is None:
+                continue
+            inners = self._spelled_under(intermediate, base_name, next_seen)
+            if not inners:
+                continue
+            parameters = self._type_parameter_names(intermediate)
+            for passed in passed_lists:
+                if len(parameters) != len(passed):
+                    continue
+                passed_here = dict(zip(parameters, (_normalized_type(argument) for argument in passed), strict=True))
+                for inner in inners:
+                    record([_substituted(spelling, passed_here) for spelling in inner])
+        # A non-generic base entry still links two types, so follow it with nothing to rewrite.
+        self._ensure_parents_index()
+        for name in self.parents_by_subclass.get(subclass.qualified_name, ()):
+            if name in arguments or name in self.ambiguous or name == base_name:
+                continue
+            intermediate = self.types.get(name)
+            if intermediate is None or intermediate.qualified_name == subclass.qualified_name:
+                continue
+            for inner in self._spelled_under(intermediate, base_name, next_seen):
+                record(inner)
+        return found
 
 
 class CallEdgeSink:
@@ -618,9 +770,15 @@ def _build_dispatch_index(
     # both declare cannot be told apart — and expanding it would wire every
     # subclass of one to calls on the other.
     ambiguous = {name for name, sites in declaring_files.items() if len(sites) > 1}
+    # First declaring site per name; an ambiguous name is never looked up here.
+    types: dict[str, SymbolInfo] = {}
+    for declared in classes_by_file.values():
+        for name, sym in declared.items():
+            types.setdefault(name, sym)
 
     subclasses: dict[str, list[SymbolInfo]] = {}
     modifiers: dict[tuple[str, int, int], frozenset[str]] = {}
+    type_arguments: dict[str, dict[str, list[list[str]]]] = {}
     # Why the known declarations' files too: on a warm start a subclass declared in an unchanged file
     # still overrides what a changed file calls.
     read = set(source_files)
@@ -631,16 +789,34 @@ def _build_dispatch_index(
             continue
         for (line, char), found in ctx.source_inspector.find_member_modifiers(file_path).items():
             modifiers[(str(file_path), line, char)] = found
-        for type_name, bases in ctx.source_inspector.find_type_bases(file_path):
+        for type_name, bases, arguments in ctx.source_inspector.find_type_bases_with_arguments(file_path):
             sub = declared.get(type_name)
             if sub is None:
                 continue
             for base in bases:
                 if base not in ambiguous:
                     subclasses.setdefault(base, []).append(sub)
+            if arguments:
+                target = type_arguments.setdefault(sub.qualified_name, {})
+                for base_name, arg_lists in arguments.items():
+                    entries = target.setdefault(base_name, [])
+                    for arg_list in arg_lists:
+                        if arg_list not in entries:
+                            entries.append(arg_list)
     if ambiguous:
         logger.info("Skipped %d ambiguous base type name(s) for virtual dispatch", len(ambiguous))
-    return DispatchIndex(subclasses=subclasses, modifiers=modifiers, ambiguous=ambiguous)
+    index = DispatchIndex(
+        subclasses=subclasses,
+        modifiers=modifiers,
+        ambiguous=ambiguous,
+        type_arguments=type_arguments,
+        symbols=st.symbols,
+        types=types,
+        declared_type_parameters=ctx.source_inspector.declared_type_parameters,
+    )
+    index.index_members()
+    index.index_parents()
+    return index
 
 
 def _members_named(target: SymbolInfo, st: SymbolTable, name: str) -> list[SymbolInfo]:
@@ -680,31 +856,466 @@ def _override_targets(
     dispatch: DispatchIndex | None,
     receiver: str = "",
 ) -> list[SymbolInfo]:
-    """Same-named members on every type deriving from the target's own type, or only from *receiver* down.
+    """The overrides of *target* under every type deriving from its own, or only from *receiver* down.
 
     A call through a base-typed reference resolves to the base declaration,
     which for an abstract member has no body; the overrides are what actually run.
     A call on the running object of a derived *receiver* class runs only that class's chain.
+
+    An override is matched by name and parameter list, not by the whole qualified name:
+    C# spells an override's parameters with the types of the subclass's own arguments
+    (``VisitScalar(TextWriter state, Value value)`` overriding
+    ``VisitScalar(TState state, Value value)``), so the base's name never repeats verbatim.
     """
     if dispatch is None:
         return []
-    owner_qname = parent_qualified_name(target.qualified_name)
+    owner_qname = target.owner_qualified_name or _declaring_owner(target.qualified_name)
     owner = st.symbols.get(owner_qname)
-    owner_name = _type_name(owner.name) if owner is not None else ""
-    if owner is None or owner_name in dispatch.ambiguous or not dispatch.subclasses.get(owner_name):
+    if owner is None:
+        return []
+    owner_name = dispatch._dispatch_name(owner)
+    bare_name = _type_name(owner.name)
+    if bare_name in dispatch.ambiguous or not dispatch.subclasses.get(owner_name):
         return []
 
     member = target.qualified_name[len(owner_qname) + 1 :]
+    signature = _member_signature(member)
     derived = _derived_types(dispatch, dispatch.subclasses[owner_name])
     narrowed = next((sub for sub in derived if sub.qualified_name == receiver), None)
     if narrowed is not None:
         derived = _derived_types(dispatch, [narrowed])
-    return [
-        override
-        for sub in derived
-        if (override := st.symbols.get(f"{sub.qualified_name}.{member}")) is not None
-        and dispatch.dispatches_to(owner, override)
+    found: list[SymbolInfo] = []
+    seen: set[str] = set()
+    for sub in derived:
+        for subs in dispatch.all_substitutions(sub, owner):
+            override = _overriding_member(dispatch, st, sub, signature, subs)
+            if override is not None and dispatch.dispatches_to(owner, override) and override.qualified_name not in seen:
+                seen.add(override.qualified_name)
+                found.append(override)
+    return found
+
+
+def _overriding_member(
+    dispatch: DispatchIndex,
+    st: SymbolTable,
+    sub: SymbolInfo,
+    signature: "_MemberSignature",
+    substitutions: dict[str, str],
+) -> SymbolInfo | None:
+    """*sub*'s member that overrides the member *signature* names, past the same name under another signature."""
+    prefix = f"{sub.qualified_name}."
+    base_types = [
+        _canonical_parameter_type(parameter_type, dispatch, st)
+        for parameter_type in _canonical_types(signature.parameter_types, signature.type_parameters, substitutions)
     ]
+    for candidate in dispatch.members(sub, st, signature.name):
+        written = _member_signature(candidate.qualified_name[len(prefix) :])
+        if written.type_parameter_count != signature.type_parameter_count:
+            continue
+        if written.parameter_count != signature.parameter_count:
+            continue
+        candidate_types = [
+            _canonical_parameter_type(parameter_type, dispatch, st)
+            for parameter_type in _canonical_types(written.parameter_types, written.type_parameters, {})
+        ]
+        if candidate_types == base_types:
+            return candidate
+    return None
+
+
+_BUILTIN_VALUE_TYPES = frozenset(
+    {
+        "bool",
+        "byte",
+        "sbyte",
+        "char",
+        "decimal",
+        "double",
+        "float",
+        "int",
+        "uint",
+        "nint",
+        "nuint",
+        "long",
+        "ulong",
+        "short",
+        "ushort",
+        "System.Boolean",
+        "System.Byte",
+        "System.SByte",
+        "System.Char",
+        "System.Decimal",
+        "System.Double",
+        "System.Single",
+        "System.Int32",
+        "System.UInt32",
+        "System.IntPtr",
+        "System.UIntPtr",
+        "System.Int64",
+        "System.UInt64",
+        "System.Int16",
+        "System.UInt16",
+        "Nullable",
+        "System.Nullable",
+    }
+)
+_BUILTIN_REFERENCE_TYPES = frozenset({"string", "object", "dynamic", "System.String", "System.Object"})
+_BUILTIN_TYPE_ALIASES = {
+    "System.Boolean": "bool",
+    "System.Byte": "byte",
+    "System.SByte": "sbyte",
+    "System.Char": "char",
+    "System.Decimal": "decimal",
+    "System.Double": "double",
+    "System.Single": "float",
+    "System.Int32": "int",
+    "System.UInt32": "uint",
+    "System.IntPtr": "nint",
+    "System.UIntPtr": "nuint",
+    "System.Int64": "long",
+    "System.UInt64": "ulong",
+    "System.Int16": "short",
+    "System.UInt16": "ushort",
+    "System.String": "string",
+    "System.Object": "object",
+    "dynamic": "object",
+}
+
+
+def _canonical_parameter_type(parameter_type: str, dispatch: DispatchIndex, st: SymbolTable) -> str:
+    """Strip reference nullability from a canonical parameter type while keeping passing mode."""
+    head, sep, rest = parameter_type.partition(" ")
+    if head in _PASSING_MODES and sep:
+        return f"{head} {_strip_reference_nullability(rest, dispatch, st)}"
+    return _strip_reference_nullability(parameter_type, dispatch, st)
+
+
+def _strip_reference_nullability(type_expr: str, dispatch: DispatchIndex, st: SymbolTable) -> str:
+    """Normalize C# built-in/nullable-value spellings and strip reference ``?``, recursively."""
+    nullable = type_expr.endswith("?")
+    core = type_expr.rstrip("?") if nullable else type_expr
+    core = _BUILTIN_TYPE_ALIASES.get(core.removeprefix("global::"), core)
+    if core.endswith("]") and "[" in core:
+        bracket = _matching_open(core, len(core) - 1, "[", "]")
+        if bracket is not None:
+            inner = _strip_reference_nullability(core[:bracket], dispatch, st)
+            suffix = core[bracket:]
+            # Any C# array is a reference type, so outer `?` is a nullable annotation, not Nullable<T>.
+            return f"{inner}{suffix}"
+    if core.startswith("(") and core.endswith(")"):
+        elements = _split_top_level(core[1:-1])
+        rebuilt = ",".join(_strip_tuple_element_nullability(item, dispatch, st) for item in elements)
+        return f"({rebuilt}){'?' if nullable else ''}"
+    args_start = _trailing_angle_open(core)
+    if args_start is not None:
+        head = core[:args_start]
+        args = _split_top_level(core[args_start + 1 : -1])
+        rebuilt_args = [_strip_reference_nullability(arg, dispatch, st) for arg in args]
+        if not nullable and len(rebuilt_args) == 1 and _is_nullable_value_wrapper(head, dispatch):
+            return f"{rebuilt_args[0]}?"
+        rebuilt = f"{head}<{','.join(rebuilt_args)}>"
+        keep_q = nullable and not _is_known_reference_type(head, len(args), dispatch, st)
+        return f"{rebuilt}{'?' if keep_q else ''}"
+    keep_q = nullable and not _is_known_reference_type(core, 0, dispatch, st)
+    return f"{core}{'?' if keep_q else ''}"
+
+
+def _is_nullable_value_wrapper(head: str, dispatch: DispatchIndex) -> bool:
+    """Return True when *head* names ``System.Nullable<T>`` rather than a user generic type."""
+    bare = head.removeprefix("global::")
+    if bare == "System.Nullable":
+        return True
+    return (
+        bare == "Nullable"
+        and "Nullable`1" not in dispatch.types
+        and "Nullable`1" not in dispatch.declared_type_parameters
+    )
+
+
+def _strip_tuple_element_nullability(element: str, dispatch: DispatchIndex, st: SymbolTable) -> str:
+    """Normalize the type part of a tuple element while keeping an optional trailing element name."""
+    parts = element.rsplit(" ", 1)
+    if len(parts) == 2 and re.fullmatch(r"@?[^\W\d]\w*", parts[1]):
+        return f"{_strip_reference_nullability(parts[0], dispatch, st)} {parts[1]}"
+    return _strip_reference_nullability(element, dispatch, st)
+
+
+def _matching_open(text: str, close_index: int, open_char: str, close_char: str) -> int | None:
+    """Return index of bracket matching *close_index*, or None if unbalanced."""
+    depth = 0
+    for idx in range(close_index, -1, -1):
+        char = text[idx]
+        depth += char == close_char
+        depth -= char == open_char
+        if depth == 0:
+            return idx
+    return None
+
+
+def _trailing_angle_open(text: str) -> int | None:
+    """Return index of trailing `<...>` argument list opener if *text* ends with `>`."""
+    if not text.endswith(">"):
+        return None
+    return _matching_open(text, len(text) - 1, "<", ">")
+
+
+def _split_top_level(text: str) -> list[str]:
+    """Split comma-separated arguments respecting nested brackets."""
+    if not text:
+        return []
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    for idx, char in enumerate(text):
+        depth += char in "(<["
+        depth -= char in ")>]"
+        if char == "," and depth == 0:
+            parts.append(text[start:idx])
+            start = idx + 1
+    parts.append(text[start:])
+    return parts
+
+
+def _is_known_reference_type(name: str, arity: int, dispatch: DispatchIndex, st: SymbolTable) -> bool:
+    """Return True only when *name* positively identifies a C# reference type."""
+    bare = name.removeprefix("global::")
+    if bare in _BUILTIN_VALUE_TYPES:
+        return False
+    if arity == 0 and bare in _BUILTIN_REFERENCE_TYPES:
+        return True
+    if arity == 0 and bare in st.symbols:
+        return st.symbols[bare].kind in (NodeType.CLASS, NodeType.INTERFACE)
+    simple = bare.rsplit(".", 1)[-1]
+    key = dispatch_type_name(simple, arity)
+    if key in dispatch.ambiguous:
+        return False
+    sym = dispatch.types.get(key)
+    if sym is None and arity == 0:
+        sym = dispatch.types.get(simple)
+    return sym is not None and sym.kind in (NodeType.CLASS, NodeType.INTERFACE)
+
+
+def _canonical_types(
+    types: list[str], method_type_parameters: tuple[str, ...], substitutions: dict[str, str]
+) -> list[str]:
+    """Parameter types with a method's own type parameters renamed by position and the class's substituted.
+
+    An override may rename a method's type parameter (``U`` to ``V``), so only its position identifies
+    it; one that shadows a class parameter takes its meaning, so position outranks substitution.
+    """
+    by_position = dict(
+        zip(method_type_parameters, (f"!{ordinal}" for ordinal in range(len(method_type_parameters))), strict=True)
+    )
+    return [_substituted(parameter_type, {**substitutions, **by_position}) for parameter_type in types]
+
+
+def _declaring_owner(qualified_name: str) -> str:
+    """The type a member's qualified name declares it under.
+
+    A parameter list may hold a qualified type (``M(System.String x)``), so the owner separator is
+    the last dot before that list, not the last dot in the name.
+    """
+    before_parameters = qualified_name.split("(", 1)[0]
+    owner, _, _ = before_parameters.rpartition(".")
+    return owner
+
+
+def _member_name_written(member: str) -> str:
+    """The member's own name from the portion a qualified name writes it as."""
+    name = member.split("(", 1)[0]
+    return name.split("<", 1)[0]
+
+
+def _is_callable_kind(kind: int) -> bool:
+    """Whether a member of *kind* is called rather than read, so it can stand in for an overridden call."""
+    return kind in CALLABLE_KINDS
+
+
+def _members_declared_under(st: SymbolTable, sub: SymbolInfo, name: str) -> list[SymbolInfo]:
+    """Every member of *sub* declared under *name*, whatever its parameter list."""
+    prefix = f"{sub.qualified_name}.{name}"
+    found: list[SymbolInfo] = []
+    for qualified_name, symbol in st.symbols.items():
+        if not qualified_name.startswith(prefix):
+            continue
+        # Only that member, not a longer name starting with it.
+        if qualified_name[len(prefix) :].startswith(("(", "<")) or qualified_name == prefix:
+            found.append(symbol)
+    return found
+
+
+def _substituted(parameter_type: str, substitutions: dict[str, str]) -> str:
+    """*parameter_type* with type parameters replaced by their arguments, past alias-qualified names.
+
+    ``global::T`` names a namespace type, never a type parameter, so a ``::`` before a token keeps it.
+    """
+    if not substitutions:
+        return parameter_type
+
+    def rewrite(found: re.Match[str]) -> str:
+        if parameter_type[max(0, found.start() - 2) : found.start()] == "::":
+            return found.group(0)
+        return substitutions.get(found.group(0), found.group(0))
+
+    return re.sub(r"@?[^\W\d]\w*", rewrite, parameter_type)
+
+
+@dataclass(frozen=True)
+class _MemberSignature:
+    """A member's name, the type parameters it declares, and the parameter types it is written with."""
+
+    name: str
+    parameters: tuple[str, ...]
+    type_parameters: tuple[str, ...] = ()
+
+    @property
+    def parameter_count(self) -> int:
+        return len(self.parameters)
+
+    @property
+    def type_parameter_count(self) -> int:
+        return len(self.type_parameters)
+
+    @property
+    def parameter_types(self) -> list[str]:
+        """Each parameter's declared type, without the name it binds: ``TState state`` is ``TState``."""
+        return [_parameter_type(parameter) for parameter in self.parameters]
+
+
+def _member_signature(member: str) -> _MemberSignature:
+    """The name, type parameters and parameter types a member portion of a qualified name ends with."""
+    if member.endswith(")"):
+        written = member.split("(", 1)[0]
+        parameters = _split_parameters(member.split("(", 1)[1][:-1])
+    else:
+        written, parameters = member, ()
+    name = written.split("<", 1)[0]
+    # ``M<T>()`` and ``M()`` are different overloads, so the arity decides which one an override is.
+    declared = _type_parameters(written[len(name) :])
+    return _MemberSignature(name, parameters, declared)
+
+
+def _type_parameters(written: str) -> tuple[str, ...]:
+    """The type parameters a written ``<T, U>`` suffix declares, or none without one."""
+    inside = written.strip()
+    if not (inside.startswith("<") and inside.endswith(">")):
+        return ()
+    return _split_parameters(inside[1:-1])
+
+
+def _split_parameters(written: str) -> tuple[str, ...]:
+    """The individual parameters of a written parameter list, past nested commas."""
+    inside = written.strip()
+    if not inside:
+        return ()
+    parameters: list[str] = []
+    depth = 0
+    start = 0
+    quote = ""
+    index = 0
+    while index < len(inside):
+        char = inside[index]
+        if quote:
+            # A default value's literal may spell a delimiter; only its closing quote is structural.
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char in "\"'":
+            quote = char
+            index += 1
+            continue
+        if char == "=" and inside[index + 1 : index + 2] != "=":
+            # A default value's expression may spell any delimiter or a quoted literal; none of it
+            # is structural, and the comparison drops it anyway, so cut it here.
+            index = _skip_default_expression(inside, index + 1)
+            continue
+        depth += char in "(<["
+        depth -= char in ")>]"
+        if char == "," and depth == 0:
+            parameters.append(inside[start:index].strip())
+            start = index + 1
+        index += 1
+    parameters.append(inside[start:].strip())
+    return tuple(parameter for parameter in parameters if parameter)
+
+
+def _skip_default_expression(inside: str, start: int) -> int:
+    """Index just past a default value's expression, so its operators delimit nothing."""
+    depth = 0
+    quote = ""
+    for index in range(start, len(inside)):
+        char = inside[index]
+        if quote:
+            if char == quote:
+                quote = ""
+            continue
+        if char in "\"'":
+            quote = char
+            continue
+        # A comma at depth zero hands the next parameter over; the expression cannot nest in it.
+        if char in "(<[":
+            depth += 1
+        elif char in ")>]":
+            if depth == 0:
+                return index + 1
+            depth -= 1
+        elif char == "," and depth == 0:
+            return index
+    return len(inside)
+
+
+# Spelling that precedes a parameter's type rather than being part of it. ``ref``/``out``/``in`` are
+# kept, since C# overloads on them and one cannot override another.
+_PARAMETER_PREFIXES = frozenset({"params", "this", "scoped", "readonly"})
+# The passing modes a parameter may carry, which distinguish otherwise identical signatures.
+_PASSING_MODES = frozenset({"ref", "out", "in"})
+
+
+def _parameter_type(parameter: str) -> str:
+    """A parameter's whole declared type and passing mode, without the name it binds."""
+    written = _without_default(parameter).strip()
+    if not written:
+        return ""
+    mode = ""
+    while True:
+        head, _, rest = written.partition(" ")
+        if head in _PARAMETER_PREFIXES:
+            written = rest.strip()
+            continue
+        if head in _PASSING_MODES and not mode:
+            mode = head
+            written = rest.strip()
+            continue
+        break
+    # The name is the last identifier; everything before it is the type, spaces included,
+    # because a function-pointer or tuple type spells legal internal ones.
+    segments = written.split()
+    if len(segments) > 1 and re.fullmatch(r"@?[^\W\d]\w*", segments[-1]):
+        written = written[: written.rfind(segments[-1])].rstrip()
+    declared = _normalized_type(written)
+    return f"{mode} {declared}" if mode else declared
+
+
+def _normalized_type(written: str) -> str:
+    """Whitespace-insensitive where delimiters carry the structure; a tuple element's name keeps its space."""
+    return re.sub(r"\s*([,<>[\]()])\s*", r"\1", " ".join(written.split()))
+
+
+def _without_default(parameter: str) -> str:
+    """*parameter* up to its default value's ``=``, past an ``=`` inside a literal."""
+    quote = ""
+    for index, char in enumerate(parameter):
+        if quote:
+            if char == quote:
+                quote = ""
+            continue
+        if char in "\"'":
+            quote = char
+            continue
+        if char == "=":
+            return parameter[:index]
+    return parameter
 
 
 def _derived_types(dispatch: DispatchIndex, roots: list[SymbolInfo]) -> list[SymbolInfo]:
@@ -757,6 +1368,17 @@ def _constructor_called(
     if len(matching) > 1:
         return None
     return matching[0] if matching else candidates[0]
+
+
+def _type_parameter_names(name: str) -> list[str]:
+    """A generic type's own type parameters, in the order it declares them: ``Pool<T, U>`` is ``T, U``."""
+    _, _, parameters = name.partition("<")
+    if not parameters:
+        return []
+    inside = parameters.rstrip(">").strip()
+    if not inside:
+        return []
+    return [parameter.strip().split()[0] for parameter in inside.split(",") if parameter.strip()]
 
 
 def _parameter_count(qualified_name: str) -> int | None:
