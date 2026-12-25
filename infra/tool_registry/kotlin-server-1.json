@@ -1,11 +1,11 @@
 {
-  "version": "271.4960.0",
+  "version": "271.6135.0",
   "sha256": {
-    "kotlin-server-271.4960.0.tar.gz": "97f7b150f2e5fa99ef6839f9aa6c1d2a66a9abcce04b1a6d5ba1379f9ee5ebaf",
-    "kotlin-server-271.4960.0-aarch64.tar.gz": "d65821b18221e2bcdcc6a482d0567ac178c3e3047d3491f2fead9fc23e55bb56",
-    "kotlin-server-271.4960.0.sit": "e82dea84a057592512e4073b396a483dbaf98846fe007d27d0a4dd6d82e82a18",
-    "kotlin-server-271.4960.0-aarch64.sit": "075d383fb5401de7c57e71599ea141b83e242f1cf73280676bf742ced5169c7e",
-    "kotlin-server-271.4960.0.win.zip": "830f093864695e44eecada7c9fde8c5b3817aff318fddac2bfd10b04bb514303",
-    "kotlin-server-271.4960.0-aarch64.win.zip": "c235e2e2b37047bb4b12e9eccdcdbdc6984e19b09cd8182c60c522e17dc6c44e"
+    "kotlin-server-271.6135.0.tar.gz": "e0407b58bd94622dad6ceb8752cb146b970fdaa12ee6ea8d34d36a1b1f9fd08d",
+    "kotlin-server-271.6135.0-aarch64.tar.gz": "275753f169c46c596d09caae44858077b625a57e164ddea5273441b7fd783353",
+    "kotlin-server-271.6135.0.sit": "cce783ac0fc597393cbe50b5fc932be447ce08416f7e128ab966d55b3bf9cc5f",
+    "kotlin-server-271.6135.0-aarch64.sit": "12292300886d9c796b7fa85aebf9d20ad48817777f5e236c287f0a3bb092cb9e",
+    "kotlin-server-271.6135.0.win.zip": "2f64aa45b87fc5defde63ca67c1bd63eda582a4b2c352f39901201ebc6316e0f",
+    "kotlin-server-271.6135.0-aarch64.win.zip": "22b2c3b8dd9138a012c5ffdf252f8d867dd0e08d4e3c9b36f04f2a5a7be13f9b"
   }
 }
