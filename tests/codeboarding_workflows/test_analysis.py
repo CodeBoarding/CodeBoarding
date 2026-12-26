@@ -72,6 +72,7 @@ def patched(tmp_path: Path):
             patch(
                 "codeboarding_workflows.analysis.load_analysis_metadata",
                 return_value={
+                    "source_tree_hash": "",
                     "depth_level": 1,
                     "depth_cap": 1,
                     "format_version": ANALYSIS_FORMAT_VERSION,

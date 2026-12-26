@@ -11,7 +11,7 @@ from pathlib import Path
 
 from agents import LLM_VERSION
 from agents.agent_responses import AnalysisInsights
-from agents.content_hash import compute_source_tree_hash
+from agents.content_hash import compute_source_tree_hash, tree_hash_from_file_hashes
 from agents.llm_config import get_current_agent_model_ref
 from agents.scope_ids import ROOT_SCOPE_ID
 from codeboarding_workflows.fingerprint_diff import BaselineUnavailableError, detect_changes_from_fingerprint
@@ -24,6 +24,7 @@ from diagram_analysis.io_utils import (
     load_analysis_metadata,
     load_expandable_component_ids,
     load_full_analysis,
+    read_fingerprint,
     restore_analysis,
     snapshot_analysis,
 )
@@ -222,7 +223,7 @@ def update_analysis(
       about what changed or opened. A language whose adapter ``VERSION`` moved (``static_keys``; a server bump
       that changes calls bumps it) is analysed again in full, alone; the members it now calls differently count as changed, so
       when it finds the same calls the analysis is only resaved. Files or a language changed with no such cache,
-      or no fingerprint, leave nothing to diff against: regroup, keeping names.
+      or no fingerprint of its tree, leave nothing to diff against: regroup, keeping names.
 
     With ``depth_cap`` Core decides everything, and a missing or unreadable analysis is a full run that reuses
     whatever static cache the directory holds (the GitHub Action). Without it the stored depth stands, and every
@@ -278,6 +279,9 @@ def update_analysis(
 
     if changes is None:
         return regroup(Carry.NAMES, "it has no fingerprint of the tree it was built from")
+    # Why: a save that ended early leaves the fingerprint of another tree, whose diff misses a file reverted since.
+    if tree_hash_from_file_hashes(read_fingerprint(output_dir) or {}) != metadata.get("source_tree_hash"):
+        return regroup(Carry.NAMES, "its fingerprint is of another tree")
     recorded_keys = built_with["static_keys"]
     moved = sorted(moved_languages(recorded_keys, recorded_keys.keys()))
     if not changes.files and not moved and depth == stored_depth and built_with["output_version"] == OUTPUT_VERSION:

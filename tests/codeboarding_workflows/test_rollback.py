@@ -13,7 +13,7 @@ from agents.agent_responses import AnalysisInsights
 from agents.content_hash import hash_repo_source_files
 from agents.llm_config import get_current_agent_model_ref
 from agents.scope_ids import ROOT_SCOPE_ID
-from codeboarding_workflows.analysis import run_full, run_incremental, run_partial
+from codeboarding_workflows.analysis import BaselineUnavailableError, run_full, run_incremental, run_partial
 from codeboarding_workflows.fingerprint_diff import detect_changes_from_fingerprint
 from diagram_analysis.analysis_json import OUTPUT_VERSION, BuiltWith
 from diagram_analysis.diagram_generator import DiagramGenerator
@@ -66,6 +66,27 @@ def test_a_final_save_that_fails_midway_leaves_the_update_to_do_again(paths: Run
 
     assert _description(paths.output_dir) == "A = 1\n"
     assert _changed(paths) == ["a.py"]
+
+
+@pytest.mark.parametrize("edits_another_file", [False, True])
+def test_a_reverted_file_is_not_missed_after_a_save_without_its_fingerprint(
+    paths: RunPaths, edits_another_file: bool
+) -> None:
+    """Why: the old fingerprint describes the reverted file again, and the saved diagram does not."""
+    _run_full(paths)
+    (paths.repo_path / "a.py").write_text("A = 2\n")
+    with patch("diagram_analysis.diagram_generator.write_fingerprint"):
+        _run_full(paths)
+    (paths.repo_path / "a.py").write_text("A = 1\n")
+    if edits_another_file:
+        (paths.repo_path / "b.py").write_text("B = 1\n")
+
+    assert "a.py" not in _changed(paths)
+    with (
+        patch.object(DiagramGenerator, "generate_analysis", _publish),
+        pytest.raises(BaselineUnavailableError, match="fingerprint is of another tree"),
+    ):
+        run_incremental(paths, RUN_CONTEXT)
 
 
 @pytest.mark.parametrize("has_baseline", [True, False])

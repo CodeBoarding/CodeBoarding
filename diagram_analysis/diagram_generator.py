@@ -1812,7 +1812,7 @@ class DiagramGenerator:
                 self._persist_static_analysis_artifact()
                 self._static_analysis_unsaved = False
             self._write_file_coverage()
-            # Why before the fingerprint: an old one beside the new diagram repeats an update, the reverse skips one.
+            # Why before the fingerprint: the analysis is finished, and the next update notices an old one beside it.
             self.result_saved = True
             # Whole-tree sidecar (not the component-only files block) so the next
             # incremental diffs the same set source_tree_hash covers.

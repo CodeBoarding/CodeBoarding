@@ -245,7 +245,7 @@ for the actual depth. Existing baseline loading behavior is unchanged: prefer
 > or moved file is described again, keeping its name while most of its code stays); a language whose
 > adapter moved is analysed again alone, and only the components whose calls changed are described
 > again (none when it finds the same calls); a new static-analysis or grouping version, or a missing
-> pkl or `fingerprint.json`, regroups it keeping component names; a new LLM version or model regroups
+> pkl, or a `fingerprint.json` that is missing or of another tree, regroups it keeping component names; a new LLM version or model regroups
 > it keeping component ids; with no analysis it runs in full. The stdout JSON says which in `reuse`
 > (`unchanged`, `resaved`, `incremental`, `depth`, `regrouped`, `full`). A language moves when its
 > adapter's `VERSION` is bumped; a language-server upgrade that changes no call bumps nothing, so it

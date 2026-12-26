@@ -14,7 +14,7 @@ import pytest
 
 from agents import LLM_VERSION
 from agents.agent_responses import AnalysisInsights, Component
-from agents.content_hash import hash_repo_source_files, tree_hash_from_file_hashes
+from agents.content_hash import compute_source_tree_hash, hash_repo_source_files, tree_hash_from_file_hashes
 from agents.llm_errors import LLMQuotaError
 from codeboarding_cli.main import main
 from agents.llm_config import get_current_agent_model_ref
@@ -66,7 +66,7 @@ def analysed(repo: Path) -> Path:
         ),
         output_dir,
         repo,
-        source_tree_hash="abc",
+        source_tree_hash=compute_source_tree_hash(repo),
         record=RunRecord(
             2,
             BuiltWith(
