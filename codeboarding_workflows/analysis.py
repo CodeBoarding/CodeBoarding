@@ -7,12 +7,7 @@ repo path and the minimum context needed to run; they are source-agnostic
 """
 
 import logging
-from collections.abc import Callable
-from functools import wraps
 from pathlib import Path
-from typing import Concatenate
-
-from filelock import FileLock, Timeout
 
 from agents import LLM_VERSION
 from agents.agent_responses import AnalysisInsights
@@ -20,6 +15,7 @@ from agents.content_hash import compute_source_tree_hash
 from agents.llm_config import get_current_agent_model_ref
 from agents.scope_ids import ROOT_SCOPE_ID
 from codeboarding_workflows.fingerprint_diff import BaselineUnavailableError, detect_changes_from_fingerprint
+from codeboarding_workflows.run_lock import exclusive_run
 from diagram_analysis import DiagramGenerator
 from diagram_analysis.analysis_json import OUTPUT_VERSION, require_format_version
 from diagram_analysis.diagram_generator import component_depth
@@ -51,33 +47,6 @@ __all__ = [
 ]
 
 
-RUN_LOCK_FILENAME = "analysis_run.lock"
-RUN_LOCK_TIMEOUT = 60 * 60
-# One instance per output directory: a ``FileLock`` is reentrant only through the same instance.
-_run_locks: dict[Path, FileLock] = {}
-
-
-def _exclusive[**P, R](workflow: Callable[Concatenate[RunPaths, P], R]) -> Callable[Concatenate[RunPaths, P], R]:
-    """Run *workflow* alone in its output directory, so a failed run cannot undo another run's result."""
-
-    @wraps(workflow)
-    def locked(run_paths: RunPaths, *args: P.args, **kwargs: P.kwargs) -> R:
-        output_dir = run_paths.output_dir.resolve()
-        output_dir.mkdir(parents=True, exist_ok=True)
-        lock = _run_locks.setdefault(output_dir, FileLock(output_dir / RUN_LOCK_FILENAME))
-        try:
-            lock.acquire(blocking=False)
-        except Timeout:
-            logger.warning("Another analysis is running in '%s'; waiting for it to finish.", output_dir)
-            lock.acquire(timeout=RUN_LOCK_TIMEOUT)
-        try:
-            return workflow(run_paths, *args, **kwargs)
-        finally:
-            lock.release()
-
-    return locked
-
-
 def build_generator(
     run_paths: RunPaths,
     run_context: RunContext,
@@ -106,7 +75,7 @@ def build_generator(
     )
 
 
-@_exclusive
+@exclusive_run
 def run_full(
     run_paths: RunPaths,
     run_context: RunContext,
@@ -139,7 +108,7 @@ def run_full(
         raise
 
 
-@_exclusive
+@exclusive_run
 def run_partial(
     run_paths: RunPaths,
     run_context: RunContext,
@@ -233,7 +202,7 @@ def run_incremental(
     )[1]
 
 
-@_exclusive
+@exclusive_run
 def update_analysis(
     run_paths: RunPaths,
     run_context: RunContext,
