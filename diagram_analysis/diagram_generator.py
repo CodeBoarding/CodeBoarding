@@ -686,6 +686,8 @@ class DiagramGenerator:
         # The static cache came back as it is, so there is nothing to write; or the run rebuilt a language and saves
         # it only with the finished analysis.
         self._static_analysis_unsaved = False
+        # The finished analysis is on disk, so an interrupt after this point keeps it.
+        self.result_saved = False
         # Incremental-only baseline captured at the top of ``generate_analysis_incremental``,
         # so the save-time global relation rebuild can carry an edge between two unchanged
         # components over verbatim instead of re-deriving (and re-labelling) it.
@@ -1810,6 +1812,8 @@ class DiagramGenerator:
                 self._persist_static_analysis_artifact()
                 self._static_analysis_unsaved = False
             self._write_file_coverage()
+            # Why before the fingerprint: the analysis is finished, and the next update notices an old one beside it.
+            self.result_saved = True
             # Whole-tree sidecar (not the component-only files block) so the next
             # incremental diffs the same set source_tree_hash covers.
             write_fingerprint(Path(self.output_dir), self._source_tree_fingerprint_map())

@@ -72,6 +72,7 @@ def patched(tmp_path: Path):
             patch(
                 "codeboarding_workflows.analysis.load_analysis_metadata",
                 return_value={
+                    "source_tree_hash": "",
                     "depth_level": 1,
                     "depth_cap": 1,
                     "format_version": ANALYSIS_FORMAT_VERSION,
@@ -301,6 +302,7 @@ def test_run_full_restores_the_previous_analysis_when_it_fails(tmp_path: Path) -
     analysis_path.write_text("previous", encoding="utf-8")
 
     with patch("codeboarding_workflows.analysis.DiagramGenerator") as gen_cls:
+        gen_cls.return_value.result_saved = False
         gen_cls.return_value.generate_analysis.side_effect = _fail_after_a_progress_save(analysis_path)
         with pytest.raises(ScopeSemanticsError):
             run_full(
@@ -315,6 +317,7 @@ def test_run_incremental_removes_an_analysis_the_failed_run_created(tmp_path: Pa
     gen_cls, _baseline, _detect = patched
     analysis_path = tmp_path / "out" / "analysis.json"
     analysis_path.parent.mkdir()
+    gen_cls.return_value.result_saved = False
     gen_cls.return_value.generate_analysis.side_effect = _fail_after_a_progress_save(analysis_path)
 
     with pytest.raises(ScopeSemanticsError):
