@@ -7,7 +7,12 @@ repo path and the minimum context needed to run; they are source-agnostic
 """
 
 import logging
+from collections.abc import Callable
+from functools import wraps
 from pathlib import Path
+from typing import Concatenate
+
+from filelock import FileLock, Timeout
 
 from agents import LLM_VERSION
 from agents.agent_responses import AnalysisInsights
@@ -46,6 +51,33 @@ __all__ = [
 ]
 
 
+RUN_LOCK_FILENAME = "analysis_run.lock"
+RUN_LOCK_TIMEOUT = 60 * 60
+# One instance per output directory: a ``FileLock`` is reentrant only through the same instance.
+_run_locks: dict[Path, FileLock] = {}
+
+
+def _exclusive[**P, R](workflow: Callable[Concatenate[RunPaths, P], R]) -> Callable[Concatenate[RunPaths, P], R]:
+    """Run *workflow* alone in its output directory, so a failed run cannot undo another run's result."""
+
+    @wraps(workflow)
+    def locked(run_paths: RunPaths, *args: P.args, **kwargs: P.kwargs) -> R:
+        output_dir = run_paths.output_dir.resolve()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        lock = _run_locks.setdefault(output_dir, FileLock(output_dir / RUN_LOCK_FILENAME))
+        try:
+            lock.acquire(blocking=False)
+        except Timeout:
+            logger.warning("Another analysis is running in '%s'; waiting for it to finish.", output_dir)
+            lock.acquire(timeout=RUN_LOCK_TIMEOUT)
+        try:
+            return workflow(run_paths, *args, **kwargs)
+        finally:
+            lock.release()
+
+    return locked
+
+
 def build_generator(
     run_paths: RunPaths,
     run_context: RunContext,
@@ -74,6 +106,7 @@ def build_generator(
     )
 
 
+@_exclusive
 def run_full(
     run_paths: RunPaths,
     run_context: RunContext,
@@ -101,10 +134,12 @@ def run_full(
     try:
         return generator.generate_analysis()
     except BaseException:
-        restore_analysis(run_paths.output_dir, before)
+        if not generator.result_saved:
+            restore_analysis(run_paths.output_dir, before)
         raise
 
 
+@_exclusive
 def run_partial(
     run_paths: RunPaths,
     run_context: RunContext,
@@ -198,6 +233,7 @@ def run_incremental(
     )[1]
 
 
+@_exclusive
 def update_analysis(
     run_paths: RunPaths,
     run_context: RunContext,
@@ -312,7 +348,8 @@ def update_analysis(
             raise
         return regroup(Carry.NAMES, str(error))
     except BaseException:
-        restore_analysis(output_dir, before)
+        if not generator.result_saved:
+            restore_analysis(output_dir, before)
         raise
     if reuse is Reuse.RESAVED and generator.members_with_moved_calls:
         reuse = Reuse.INCREMENTAL
