@@ -1,9 +1,11 @@
 """Tests for LLM configuration and model detection."""
 
+import json
 import logging
 import os
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 
 from agents.constants import LLMDefaults
@@ -243,6 +245,38 @@ class TestProviderSelection:
     def test_native_provider_base_url_without_key_remains_valid(self):
         with patch.dict(os.environ, {"DEEPSEEK_BASE_URL": "http://localhost:8000/v1"}, clear=True):
             validate_api_key_provided()
+
+    @pytest.mark.parametrize(
+        ("provider", "choice", "options", "expected"),
+        [
+            ("deepseek", "any", {}, "none"),
+            ("deepseek", "report", {"extra_body": {"user": "test"}}, "none"),
+            ("deepseek", "required", {"extra_body": {"thinking": {"type": "enabled"}}}, None),
+            ("deepseek", "required", {"reasoning_effort": "high"}, "high"),
+            ("deepseek", "auto", {}, None),
+            ("deepseek", "none", {}, None),
+            ("openai", "any", {}, None),
+        ],
+    )
+    def test_thinking_on_tool_requests(self, provider: str, choice: str, options: dict, expected: str | None) -> None:
+        body: dict = {}
+
+        def record(request: httpx.Request) -> httpx.Response:
+            body.update(json.loads(request.content))
+            return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "ok"}}]})
+
+        with (
+            patch.dict(os.environ, {f"{provider.upper()}_BASE_URL": "http://localhost/v1"}, clear=True),
+            httpx.Client(transport=httpx.MockTransport(record)) as client,
+            patch.dict(LLM_PROVIDERS[provider].extra_args, {"http_client": client}),
+        ):
+            model = initialize_agent_llm()
+            model.bind_tools([{"name": "report"}], tool_choice=choice, **options).invoke("report")
+
+        if choice == "any":
+            assert body["tool_choice"] == "required"
+        assert body.get("reasoning_effort") == expected
+        assert body.get("thinking") == options.get("extra_body", {}).get("thinking")
 
 
 class TestLLMConfigKeyless:
