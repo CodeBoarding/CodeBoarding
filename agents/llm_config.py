@@ -1,5 +1,6 @@
 import logging
 import os
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -7,7 +8,10 @@ from botocore.config import Config as BotoConfig
 from langchain_anthropic import ChatAnthropic
 from langchain_aws import ChatBedrockConverse
 from langchain_cerebras import ChatCerebras
-from langchain_core.language_models import BaseChatModel
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
+from langchain_core.messages import AIMessage
+from langchain_core.runnables import Runnable
+from langchain_core.tools import BaseTool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_ollama import ChatOllama
 from langchain_openai import ChatOpenAI
@@ -134,6 +138,27 @@ class LLMConfig:
         return resolved
 
 
+class _DeepSeekChat(ChatOpenAI):
+    """DeepSeek rejects forced tool calls in its default thinking mode."""
+
+    def bind_tools(
+        self,
+        tools: Sequence[dict[str, Any] | type | Callable | BaseTool],
+        *,
+        tool_choice: dict | str | bool | None = None,
+        **kwargs: Any,
+    ) -> Runnable[LanguageModelInput, AIMessage]:
+        extra_body = kwargs.get("extra_body", self.extra_body) or {}
+        if (
+            tool_choice
+            and tool_choice not in ("auto", "none")
+            and self.reasoning_effort is None
+            and "thinking" not in extra_body
+        ):
+            kwargs.setdefault("reasoning_effort", "none")
+        return super().bind_tools(tools, tool_choice=tool_choice, **kwargs)
+
+
 # Define supported providers in priority order
 LLM_PROVIDERS = {
     "openai": LLMConfig(
@@ -225,7 +250,7 @@ LLM_PROVIDERS = {
         base_url_env="OLLAMA_BASE_URL",
     ),
     "deepseek": LLMConfig(
-        chat_class=ChatOpenAI,
+        chat_class=_DeepSeekChat,
         selection_envs=["DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL"],
         api_key_env="DEEPSEEK_API_KEY",
         agent_model="deepseek-v4-flash",
