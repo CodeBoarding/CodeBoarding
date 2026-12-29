@@ -200,6 +200,6 @@ def component_header(component_name: str, component_id: str, expanded_components
     header_underline = "^" * len(header_text)
 
     if component_id in expanded_components:
-        return f"{header_text}\n{header_underline}\n\n:ref:`Expand <{sanitized_name}>`"
+        return f"{header_text}\n{header_underline}\n\n:doc:`Expand <{sanitized_name}>`"
     else:
         return f"{header_text}\n{header_underline}"

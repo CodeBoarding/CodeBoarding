@@ -54,10 +54,12 @@ class FileCoverageReport(BaseModel):
     summary: FileCoverageSummary = Field(description="Aggregated coverage counts.")
 
 
-OUTPUT_VERSION = 1
+OUTPUT_VERSION = 2
 """What the writer makes of the same analysis: this module, ``health/`` and ``output_generators/``. Bump it with a
 change that can alter what they write; an analysis built with another is saved again, with no LLM call.
-``test_tag_version_guard`` fails until it moves with the code."""
+``test_tag_version_guard`` fails until it moves with the code.
+
+2: the Expand links in RST pages use ``:doc:``, so Sphinx resolves them."""
 
 
 class BuiltWith(BaseModel):

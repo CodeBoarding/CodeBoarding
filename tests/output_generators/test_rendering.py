@@ -289,6 +289,20 @@ def test_render_reconciles_owned_files_and_preserves_unrelated_files(
     assert untouched_file.read_text() == "keep"
 
 
+def test_render_rst_expand_links_target_written_pages(tmp_path: Path) -> None:
+    analysis_path = tmp_path / "analysis.json"
+    analysis_path.write_text(json.dumps(_make_depth3_unified_json()))
+    output_dir = tmp_path / "docs"
+
+    render("rst", analysis_path=analysis_path, repo_name="fake", output_dir=output_dir)
+
+    pages = {path.stem: path.read_text() for path in output_dir.glob("*.rst")}
+    targets = [target for text in pages.values() for target in re.findall(r":doc:`Expand <([^>]+)>`", text)]
+    assert sorted(targets) == ["API", "Core", "Public"]
+    assert set(targets) <= set(pages)
+    assert not any(":ref:`Expand" in text for text in pages.values())
+
+
 def test_render_rejects_missing_analysis(tmp_path: Path) -> None:
     analysis_path = tmp_path / "analysis.json"
 

@@ -113,7 +113,8 @@ class TestSphinxOutput(unittest.TestCase):
 
         self.assertIn("Component1", result)
         self.assertIn("^", result)  # RST underline character
-        self.assertIn(":ref:`Expand", result)
+        self.assertIn(":doc:`Expand <Component1>`", result)
+        self.assertNotIn(":ref:", result)
 
     def test_component_header_without_link(self):
         # Test component header without link
@@ -122,6 +123,7 @@ class TestSphinxOutput(unittest.TestCase):
         self.assertIn("UnlinkedComponent", result)
         self.assertIn("^", result)
         self.assertNotIn(":ref:", result)
+        self.assertNotIn(":doc:", result)
 
     def test_component_header_length(self):
         # Test that header underline matches component name length
