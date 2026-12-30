@@ -975,6 +975,8 @@ class LSPClient:
             logger.warning("Timeout waiting for %s request %d", method, req_id)
             results[req_id] = []
 
+        if method == "textDocument/definition":
+            retryable.update(pending)
         return results, set(pending) | set(unserved), retryable
 
     # ---- Background message reader ----

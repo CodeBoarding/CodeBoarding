@@ -581,6 +581,40 @@ class TestCollectBatchResponses:
         assert results[2] == [{"b": 1}]
         assert timed_out == set()
 
+    @pytest.mark.parametrize("recovers", [True, False])
+    def test_definition_timeout_retries_only_missing_queries_once(self, recovers):
+        client = LSPClient(["cmd"], Path("/root"))
+        queries = [(Path("/root/a.py"), line, 0) for line in range(50)]
+        now = 0
+
+        def respond(deadline):
+            nonlocal now
+            if not replies:
+                now = deadline
+                return None
+            return replies.pop(0)
+
+        replies = [{"id": i, "result": [{"line": i - 1}]} for i in range(1, 23)]
+
+        def send(message):
+            if message["id"] == 51:
+                replies.append({"id": 23, "result": []})
+            if message["id"] > 50 and recovers:
+                replies.append({"id": message["id"], "result": [message["params"]["position"]]})
+
+        with (
+            patch("static_analyzer.engine.lsp_client.time.monotonic", side_effect=lambda: now),
+            patch.object(client, "_write_message", side_effect=send) as write,
+            patch.object(client, "_next_response", side_effect=respond),
+        ):
+            if recovers:
+                results = client.send_definition_batch(queries)
+                assert [result[0]["line"] for result in results] == list(range(50))
+            else:
+                with pytest.raises(StaticAnalysisFatalError, match="28 of 50"):
+                    client.send_definition_batch(queries)
+            assert write.call_count == 78
+
     def test_reports_timed_out_ids(self):
         client = LSPClient(["cmd"], Path("/root"))
         client._process = MagicMock()
