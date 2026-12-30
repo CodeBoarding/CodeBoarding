@@ -1319,15 +1319,21 @@ class TestMemberReads:
 
 class TestReceiverMemberFallback:
     @pytest.mark.parametrize("annotation", ["Context", "models.Context", "Context | Other", "list[Context]"])
-    def test_only_a_single_named_field_type_can_supply_a_missing_method(self, tmp_path: Path, annotation: str):
+    @pytest.mark.parametrize(
+        "declaration", ["    data: {}", "    def __init__(self): self.data: {} = factory()"], ids=["class", "instance"]
+    )
+    def test_only_a_single_named_field_type_can_supply_a_missing_method(
+        self, tmp_path: Path, annotation: str, declaration: str
+    ):
         lsp = _make_lsp()
         ctx, adapter = _definitions_ctx(lsp)
         src = tmp_path / "reader.py"
+        declaration = declaration.format(annotation)
         src.write_text(
             "class Context:\n"
             "    def fetch(self): pass\n"
             "class Reader:\n"
-            f"    data: {annotation}\n"
+            f"{declaration}\n"
             "    def run(self): return self.data.fetch()\n"
         )
         owner = _sym("Context", "reader.Context", NodeType.CLASS, str(src), 0, 6, 1)
@@ -1343,7 +1349,7 @@ class TestReceiverMemberFallback:
         )
         run = _sym("run", "reader.Reader.run", NodeType.METHOD, str(src), 4, 8, 4)
         _register(ctx, src, [owner, fetch, run])
-        _answer(lsp, {(4, 31): (3, 4), (3, 10 + annotation.index("Context")): (0, 6)}, src)
+        _answer(lsp, {(4, 31): (3, declaration.index("data")), (3, declaration.index("Context")): (0, 6)}, src)
 
         edges = build_edges_via_definitions(adapter, ctx, [src])
         expected = {"reader.Context", "reader.Context.fetch"} if annotation in ("Context", "models.Context") else set()

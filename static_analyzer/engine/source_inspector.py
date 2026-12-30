@@ -854,9 +854,14 @@ class SourceInspector:
         if parsed is None:
             return None
         point = (line, parsed.byte_column(line, character))
-        name = parsed.tree.root_node.named_descendant_for_point_range(point, point)
-        assignment = name.parent if name else None
-        if not assignment or assignment.type != "assignment" or assignment.child_by_field_name("left") != name:
+        target = parsed.tree.root_node.named_descendant_for_point_range(point, point)
+        if not target or target.type != "identifier":
+            return None
+        parent = target.parent
+        if parent and parent.type == "attribute" and parent.child_by_field_name("attribute") == target:
+            target = parent
+        assignment = target.parent
+        if not assignment or assignment.type != "assignment" or assignment.child_by_field_name("left") != target:
             return None
         annotation = assignment.child_by_field_name("type")
         if not annotation or annotation.named_child_count != 1:

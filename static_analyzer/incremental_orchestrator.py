@@ -239,6 +239,7 @@ def _restore_inbound_edges_via_definitions(
                     if member and member.is_callable():
                         targets = targets_through(index, source_inspector, member, CALL, adapter, call_site)
                         reachable.update(node.fully_qualified_name for node in targets.nodes)
+                        owed.extend(targets.implementations)
             for definition in definitions:
                 location = definition_location(definition)
                 if location is None:
