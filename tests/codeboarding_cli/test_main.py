@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
@@ -12,15 +13,23 @@ from codeboarding_cli import main
 from agents.llm_config import CODEBOARDING_KEY_TAIL, LLM_PROVIDERS, OIDC_RELAY_PLACEHOLDER_KEY, initialize_agent_llm
 from agents.llm_errors import LLMAuthError, LLMQuotaError
 from agents.scope_analysis_agent import TransientErrorRetry
-from codeboarding_cli.commands.full_analysis import _run_remote, run_from_args, validate_arguments
+from codeboarding_cli.commands.full_analysis import (
+    _process_one_remote,
+    _run_remote,
+    run_from_args,
+    validate_arguments,
+)
+from codeboarding_cli.commands.partial_analysis import run_from_args as partial_run
 from codeboarding_workflows.analysis import BaselineUnavailableError, run_full, run_incremental, run_partial
-from codeboarding_workflows.sources import local_source, onboarding_materials_exist, remote_source
+from codeboarding_workflows.sources import SourceContext, local_source, onboarding_materials_exist, remote_source
 from diagram_analysis.diagram_generator import DiagramGenerator
 from diagram_analysis.exceptions import ScopeSemanticsError
 from diagram_analysis.run_context import RunContext, RunPaths
 from infra.repo_utils.change_detector import ChangeSet
 from infra.analysis_format import ANALYSIS_FORMAT_VERSION
 from infra.monitoring.telemetry.schemas import Carry
+from infra.constants import CODEBOARDINGIGNORE_FILENAME
+from infra.utils import CODEBOARDING_DIR_NAME
 from static_analyzer.clustering.models import ClusterScopeResult
 
 
@@ -484,6 +493,22 @@ class TestFullCliLocal(unittest.TestCase):
 
         self.assertTrue(mock_run_full.call_args.kwargs["force_full"])
 
+    @patch("codeboarding_cli.commands.full_analysis.run_full")
+    @patch("codeboarding_workflows.orchestration.RunContext")
+    @patch("codeboarding_cli.commands.full_analysis.bootstrap_environment")
+    def test_custom_output_dir_initializes_repo_ignore_file(self, _mock_bootstrap, mock_run_context, _mock_run_full):
+        mock_run_context.resolve.return_value = MagicMock(run_id="r", log_path="l")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_path = Path(temp_dir) / "repo"
+            repo_path.mkdir()
+            output_dir = Path(temp_dir) / "external-out"
+
+            run_from_args(self._make_args(repo_path, output_dir=output_dir), MagicMock())
+
+            self.assertTrue((repo_path / CODEBOARDING_DIR_NAME / CODEBOARDINGIGNORE_FILENAME).is_file())
+            self.assertFalse((output_dir / CODEBOARDINGIGNORE_FILENAME).exists())
+
 
 class TestFullCliRemote(unittest.TestCase):
     def _run(self, process_side_effect) -> Mock:
@@ -512,6 +537,37 @@ class TestFullCliRemote(unittest.TestCase):
 
         self.assertEqual(process.call_count, 2)
 
+    def test_remote_initializes_ignore_in_output_dir_not_cloned_repo(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            cloned_repo = root / "cloned"
+            artifact_dir = root / "artifacts"
+            workspace_root = root / "workspace"
+            cloned_repo.mkdir()
+            artifact_dir.mkdir()
+            workspace_root.mkdir()
+            source = SourceContext(repo_path=cloned_repo, artifact_dir=artifact_dir, project_name="proj")
+
+            with (
+                patch("codeboarding_workflows.orchestration.RunContext.resolve"),
+                patch("codeboarding_cli.commands.full_analysis.remote_source", return_value=nullcontext(source)),
+                patch("codeboarding_cli.commands.full_analysis.monitor_execution"),
+                patch("codeboarding_cli.commands.full_analysis.render_docs"),
+                patch("codeboarding_cli.commands.full_analysis.get_branch", return_value="main"),
+                patch("codeboarding_cli.commands.full_analysis.get_current_commit", return_value="sha"),
+                patch("codeboarding_cli.commands.full_analysis.run_full"),
+            ):
+                _process_one_remote(
+                    repo_url="https://github.com/a/proj",
+                    workspace_root=workspace_root,
+                    depth_cap=1,
+                    upload=False,
+                    should_monitor=False,
+                )
+
+            self.assertTrue((workspace_root / "proj" / CODEBOARDING_DIR_NAME / CODEBOARDINGIGNORE_FILENAME).is_file())
+            self.assertFalse((cloned_repo / CODEBOARDING_DIR_NAME).exists())
+
 
 class TestPartialCliLocal(unittest.TestCase):
     """CLI-level composition: `partial` dispatches to run_partial with the component id."""
@@ -520,8 +576,6 @@ class TestPartialCliLocal(unittest.TestCase):
     @patch("codeboarding_workflows.orchestration.RunContext")
     @patch("codeboarding_cli.commands.partial_analysis.bootstrap_environment")
     def test_dispatch(self, _mock_bootstrap, mock_run_context, mock_run_partial):
-        from codeboarding_cli.commands.partial_analysis import run_from_args as partial_run
-
         mock_run_context.resolve.return_value = MagicMock(run_id="r", log_path="l")
 
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -540,6 +594,30 @@ class TestPartialCliLocal(unittest.TestCase):
 
         mock_run_partial.assert_called_once()
         self.assertEqual(mock_run_partial.call_args.kwargs["component_id"], "c1")
+
+    @patch("codeboarding_cli.commands.partial_analysis.run_partial")
+    @patch("codeboarding_workflows.orchestration.RunContext")
+    @patch("codeboarding_cli.commands.partial_analysis.bootstrap_environment")
+    def test_custom_output_dir_initializes_repo_ignore_file(self, _mock_bootstrap, mock_run_context, _mock_run_partial):
+        mock_run_context.resolve.return_value = MagicMock(run_id="r", log_path="l")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_path = Path(temp_dir) / "repo"
+            repo_path.mkdir()
+            output_dir = Path(temp_dir) / "external-out"
+
+            args = MagicMock()
+            args.local = repo_path
+            args.output_dir = output_dir
+            args.project_name = None
+            args.binary_location = None
+            args.component_id = "c1"
+            args.enable_monitoring = False
+
+            partial_run(args, MagicMock())
+
+            self.assertTrue((repo_path / CODEBOARDING_DIR_NAME / CODEBOARDINGIGNORE_FILENAME).is_file())
+            self.assertFalse((output_dir / CODEBOARDINGIGNORE_FILENAME).exists())
 
     def test_requires_local(self):
         from codeboarding_cli.commands.partial_analysis import validate_arguments as partial_validate
