@@ -832,6 +832,42 @@ class SourceInspector:
             node = node.parent
         return (line, character)
 
+    def python_field_receiver(self, site: CallSite) -> tuple[int, int, str] | None:
+        """For obj.field.method(), return field's position and the method name."""
+        parsed = self._parse(Path(site.file))
+        if parsed is None:
+            return None
+        point = (site.lsp_line, parsed.byte_column(site.lsp_line, site.lsp_column))
+        name = parsed.tree.root_node.named_descendant_for_point_range(point, point)
+        access = name.parent if name else None
+        if not name or not access or access.child_by_field_name("attribute") != name:
+            return None
+        receiver = access.child_by_field_name("object")
+        field = receiver.child_by_field_name("attribute") if receiver else None
+        if not field:
+            return None
+        return (*parsed.lsp_position(field.start_point), parsed.content[name.start_byte : name.end_byte].decode())
+
+    def python_field_annotation(self, path: Path, line: int, character: int) -> tuple[int, int] | None:
+        """The named type in a field declaration like field: module.Context = factory()."""
+        parsed = self._parse(path)
+        if parsed is None:
+            return None
+        point = (line, parsed.byte_column(line, character))
+        name = parsed.tree.root_node.named_descendant_for_point_range(point, point)
+        assignment = name.parent if name else None
+        if not assignment or assignment.type != "assignment" or assignment.child_by_field_name("left") != name:
+            return None
+        annotation = assignment.child_by_field_name("type")
+        if not annotation or annotation.named_child_count != 1:
+            return None
+        declared = annotation.named_children[0]
+        if declared.type == "attribute":
+            declared = declared.child_by_field_name("attribute")
+        if not declared or declared.type != "identifier":
+            return None
+        return parsed.lsp_position(declared.start_point)
+
     def receivers_of(self, file_path: Path, sites: list[CallSite]) -> dict[tuple[int, int], tuple[CallSite, str]]:
         """The *sites* that call ``receiver.member(...)`` on a bare-name receiver, by the receiver's position.
 

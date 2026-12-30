@@ -155,6 +155,8 @@ python codeboarding_cli/render.py ../../demo/markitdown/.codeboarding/analysis.j
 
 An analysis downloads the language servers its repository's languages need into `~/.codeboarding/servers/` the first time it needs them, shared across projects; `python -m infra.install` and `codeboarding-setup` download all of them up front. Node.js (and its bundled `npm`) is required for the Python, TypeScript, JavaScript, and PHP language servers; if neither `node` nor `CODEBOARDING_NODE_PATH` is set, setup downloads a pinned Node.js runtime into `~/.codeboarding/servers/nodeenv/` automatically.
 
+For Python projects, CodeBoarding starts Pyright with an empty virtual environment so packages installed for CodeBoarding cannot affect import resolution. Pyright still resolves project code and standard-library stubs. To include third-party types from an existing project environment, set `venvPath` and `venv` in the project's `pyrightconfig.json`. CodeBoarding does not install project dependencies.
+
 ## Configuration
 
 On first run, CodeBoarding creates `~/.codeboarding/config.toml`. Set one provider there or use environment variables.

@@ -135,6 +135,40 @@ def potential_calls(
     return PotentialCalls(call_sites, method_group, member_read, member_write, collection, iterated, runtime_reference)
 
 
+def field_call_receivers(
+    client: LSPClient, inspector: SourceInspector, sites: Iterable[CallSite], callable_names: Collection[str]
+) -> dict[tuple[str, int, int], tuple[dict, str]]:
+    """Resolve missing Python method calls through a field's explicit type.
+
+    Pyright can lose the type of an inherited field when its class derives from an unavailable
+    library. It still resolves both the field declaration and the class named in its annotation.
+    """
+    receivers = {}
+    for site in sites:
+        receiver = inspector.python_field_receiver(site)
+        if receiver and receiver[2] in callable_names:
+            line, column, member = receiver
+            receivers[Path(site.file), line, column] = ((site.file, site.line, site.column), member)
+    if not receivers:
+        return {}
+
+    annotations = defaultdict(list)
+    for call, definitions in zip(receivers.values(), client.send_definition_batch(list(receivers))):
+        if len(definitions) != 1 or not (location := definition_location(definitions[0])):
+            continue
+        if annotation := inspector.python_field_annotation(*location):
+            annotations[location[0], *annotation].append(call)
+    if not annotations:
+        return {}
+
+    resolved = {}
+    for calls, definitions in zip(annotations.values(), client.send_definition_batch(list(annotations))):
+        if len(definitions) == 1:
+            for position, member in calls:
+                resolved[position] = (definitions[0], member)
+    return resolved
+
+
 def resolve_declaration[T](
     inspector: SourceInspector,
     file_path: Path,

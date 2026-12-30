@@ -96,7 +96,7 @@ OUTPUT_FILES = (
 )
 
 # The version, and the digest of its sources it was last bumped (or confirmed) for.
-SHARED = ("v22", "8e3a196c83eb83846dca2958792149744decbad81ca4de8ee363bdd26abd97a6")
+SHARED = ("v22", "94c655b44f1ddad92dcb0f45b88f3ae0566be7ad5b05452f53b495fa58bca1a9")
 LANGUAGES = {
     "cpp": (1, "fc73f91fb1fd532c65ad4946bc88d83f9b7fb286522d8ca8a7a9c4f84df69eeb"),
     "csharp": (1, "4c57a4fabea9cb44900e8383850956967bf9bd12d3f065af42d2e8c11c1a78a9"),
@@ -105,7 +105,7 @@ LANGUAGES = {
     "java": (1, "bdb03900c58fedf65d8ad60655db1013c7d604ae5d6611cea4dbc3af014a8825"),
     "kotlin": (1, "05290c4edb0d10bd9126a35c08e10c2c42af9aaa3ef4bd00bd6eb2cb2a5ca13e"),
     "php": (1, "03cc193bbcb96e24193c30bf29866974aa5bde373454191fb5e3f38f960f26c4"),
-    "python": (1, "315523bd03ed6072c12207301578a62c528adffb05965705fb3b7d99afa408d4"),
+    "python": (2, "d4b0cb7afe5594aa4ea98815d82c3b0b5d8be98479cb9b9de23b5adac60d3f9f"),
     "rust": (1, "efac0ef5482aa5e44693cebf2c9d77988950dc11c2e36fb144c56622c93dee5c"),
     "typescript": (1, "54f92f95dd83890edae1d833094546d30be2dd727c6bc789d6cdc99a38c8e6d4"),
 }

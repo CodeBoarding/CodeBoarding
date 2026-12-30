@@ -14,7 +14,7 @@ from pathlib import Path
 
 from static_analyzer.engine.edge_build_context import EdgeBuildContext
 from static_analyzer.engine.progress import ProgressLogger
-from static_analyzer.config import NodeType
+from static_analyzer.config import NodeType, SourceSuffix
 from static_analyzer.engine.lsp_constants import (
     CALLABLE_KINDS,
     CLASS_LIKE_KINDS,
@@ -37,6 +37,7 @@ from static_analyzer.graph_definitions import (
     OVERRIDE,
     RECEIVER,
     RUNTIME_REFERENCE,
+    field_call_receivers,
     potential_calls,
     resolve_declaration,
 )
@@ -362,6 +363,7 @@ def _resolve_definitions(
         unresolved: list[CallSite] = []
 
         results = ctx.lsp.send_definition_batch([(file_path, site.lsp_line, site.lsp_column) for site in call_sites])
+        missing: list[CallSite] = []
         for call_site, defs in zip(call_sites, results):
             position = (call_site.lsp_line, call_site.lsp_column)
             kind = potential.definition_kind_at(position)
@@ -369,6 +371,8 @@ def _resolve_definitions(
             if not defs:
                 if kind == CALL:
                     unresolved.append(call_site)
+                    if file_path.suffix == SourceSuffix.PY:
+                        missing.append(call_site)
                 continue
 
             caller = _caller_at(ctx, file_path, call_site.lsp_line, call_site.lsp_column)
@@ -412,6 +416,18 @@ def _resolve_definitions(
 
             if not resolved_here and kind == CALL:
                 unresolved.append(call_site)
+
+        fields = field_call_receivers(ctx.lsp, si, missing, index.callable_names)
+        for position_key, (definition, member) in fields.items():
+            site = CallSite(*position_key)
+            owner = index.resolve(definition)
+            if owner is None or not adapter.is_class_like(owner.kind):
+                continue
+            target = st.symbols.get(f"{owner.qualified_name}.{member}")
+            caller = _caller_at(ctx, file_path, site.lsp_line, site.lsp_column)
+            if caller and target and adapter.is_callable(target.kind):
+                sink.add(caller, target, site)
+                total_resolved += 1
 
         total_resolved += _resolve_through_receivers(ctx, index, sink, file_path, unresolved)
 
