@@ -601,6 +601,46 @@ class TestRestoringCachedEdges:
     def _csharp_adapter(self) -> CSharpAdapter:
         return CSharpAdapter()
 
+    def test_instance_field_restores_the_declared_method_and_its_implementation(self, tmp_path: Path) -> None:
+        caller = tmp_path / "reader.py"
+        caller.write_text(
+            "class Reader:\n"
+            "    def __init__(self):\n"
+            "        self.data: Context = factory()\n"
+            "    def run(self): return self.data.fetch()\n"
+        )
+        model = tmp_path / "model.py"
+        model.write_text(
+            "class Context:\n    def fetch(self): pass\nclass Derived(Context):\n    def fetch(self): pass\n"
+        )
+        graph = CallGraph(language="python")
+        source = Node("reader.Reader.run", NodeType.METHOD, str(caller), 4, 4, 8)
+        graph.add_node(source)
+        graph.add_node(Node("model.Context", NodeType.CLASS, str(model), 1, 2, 6))
+        graph.add_node(Node("model.Context.fetch", NodeType.METHOD, str(model), 2, 2, 8))
+        graph.add_node(Node("model.Derived.fetch", NodeType.METHOD, str(model), 4, 4, 8))
+        sites: list[CallSiteLocation] = [{"file": str(caller), "line": 4, "column": 37}]
+        destinations = {"model.Context", "model.Context.fetch", "model.Derived.fetch"}
+        invalidated: list[InvalidatedEdge] = [
+            (source.fully_qualified_name, dst, source, graph.nodes[dst], sites) for dst in destinations
+        ]
+
+        def location(path: Path, line: int, column: int) -> dict:
+            return {"uri": path.as_uri(), "range": {"start": {"line": line, "character": column}}}
+
+        definitions = {(caller, 3, 31): [location(caller, 2, 13)], (caller, 2, 19): [location(model, 0, 6)]}
+        client = MagicMock()
+        client.send_definition_batch.side_effect = lambda queries: [definitions.get(q, []) for q in queries]
+        client.send_implementation_batch.side_effect = lambda queries: [
+            [location(model, 3, 8)] if q == (model, 1, 8) else [] for q in queries
+        ]
+
+        _restore_inbound_edges_via_definitions(
+            GraphIndex(graph), invalidated, {str(model)}, PythonAdapter(), client, SourceInspector()
+        )
+
+        assert {edge.get_destination() for edge in graph.edges} == destinations
+
     def test_an_enumerated_type_is_asked_for_with_a_type_query(self, tmp_path: Path) -> None:
         """``foreach`` names a value; only a type query reaches the type it enumerates.
 

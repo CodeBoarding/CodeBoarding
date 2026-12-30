@@ -28,7 +28,15 @@ from static_analyzer.engine.models import CallSite, SymbolInfo
 from static_analyzer.engine.result_converter import convert_to_codeboarding_format
 from static_analyzer.engine.source_inspector import SourceInspector
 from static_analyzer.engine.utils import definition_location
-from static_analyzer.graph_definitions import GraphIndex, implemented_by, potential_calls, targets_for
+from static_analyzer.graph_definitions import (
+    CALL,
+    GraphIndex,
+    field_call_receivers,
+    implemented_by,
+    potential_calls,
+    targets_for,
+    targets_through,
+)
 from static_analyzer.internal_references import parent_qualified_name, simple_name
 
 logger = logging.getLogger(__name__)
@@ -212,6 +220,10 @@ def _restore_inbound_edges_via_definitions(
         answers = send(
             [(Path(call_site.file), call_site.lsp_line, call_site.lsp_column) for _, _, call_site, _ in entries]
         )
+        fields = {}
+        if adapter.language_enum == Language.PYTHON:
+            missing = (site for (_, _, site, kind), defs in zip(entries, answers) if not defs and kind == CALL)
+            fields = field_call_receivers(engine_client, source_inspector, missing, index.callable_names)
         for (edge, site, call_site, kind), definitions in zip(entries, answers):
             # A polymorphic call resolves to the interface or base declaration, never
             # to the implementation the cached edge names, so exact equality alone
@@ -219,6 +231,15 @@ def _restore_inbound_edges_via_definitions(
             # changed -- silently, while the update reports success.
             reachable: set[str] = set()
             owed: list[tuple[str, int, int]] = []
+            field = fields.get((call_site.file, call_site.line, call_site.column))
+            if field and (at := definition_location(field[0])):
+                owner = index.declaration_at(source_inspector, str(at[0]), at[1], at[2])
+                if owner and owner.is_class():
+                    member = index.node(f"{owner.fully_qualified_name}.{field[1]}")
+                    if member and member.is_callable():
+                        targets = targets_through(index, source_inspector, member, CALL, adapter, call_site)
+                        reachable.update(node.fully_qualified_name for node in targets.nodes)
+                        owed.extend(targets.implementations)
             for definition in definitions:
                 location = definition_location(definition)
                 if location is None:
