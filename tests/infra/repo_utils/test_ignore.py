@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import shutil
 from pathlib import Path
+from unittest.mock import patch
 
 from infra.constants import CODEBOARDINGIGNORE_FILENAME
 from infra.repo_utils.ignore import RepoIgnoreManager, initialize_codeboardingignore
@@ -265,6 +266,13 @@ class TestInitializeCodeboardingignore(unittest.TestCase):
         initialize_codeboardingignore(self.repo_path)
 
         self.assertEqual("keep_me/\n", ignore_file.read_text(encoding="utf-8"))
+
+    def test_unreadable_codeboarding_dir_only_warns(self):
+        with (
+            patch.object(Path, "exists", side_effect=PermissionError("denied")),
+            self.assertLogs("infra.repo_utils.ignore", level="WARNING"),
+        ):
+            initialize_codeboardingignore(self.repo_path)
 
 
 if __name__ == "__main__":

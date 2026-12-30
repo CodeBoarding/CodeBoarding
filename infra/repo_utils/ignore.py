@@ -340,10 +340,10 @@ def initialize_codeboardingignore(repo_root: Path) -> None:
     codeboarding_dir = repo_root / CODEBOARDING_DIR_NAME
     codeboardingignore_path = codeboarding_dir / CODEBOARDINGIGNORE_FILENAME
 
-    if not codeboardingignore_path.exists():
-        try:
+    try:
+        if not codeboardingignore_path.exists():
             codeboarding_dir.mkdir(parents=True, exist_ok=True)
             codeboardingignore_path.write_text(CODEBOARDINGIGNORE_TEMPLATE, encoding="utf-8")
             logger.debug(f"Created .codeboardingignore file at {codeboardingignore_path}")
-        except Exception as e:
-            logger.warning(f"Failed to create .codeboardingignore at {codeboardingignore_path}: {e}")
+    except Exception as e:
+        logger.warning(f"Failed to create .codeboardingignore at {codeboardingignore_path}: {e}")

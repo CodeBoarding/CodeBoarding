@@ -19,6 +19,7 @@ from codeboarding_cli.commands.full_analysis import (
     run_from_args,
     validate_arguments,
 )
+from codeboarding_cli.commands.partial_analysis import run_from_args as partial_run
 from codeboarding_workflows.analysis import BaselineUnavailableError, run_full, run_incremental, run_partial
 from codeboarding_workflows.sources import SourceContext, local_source, onboarding_materials_exist, remote_source
 from diagram_analysis.diagram_generator import DiagramGenerator
@@ -575,8 +576,6 @@ class TestPartialCliLocal(unittest.TestCase):
     @patch("codeboarding_workflows.orchestration.RunContext")
     @patch("codeboarding_cli.commands.partial_analysis.bootstrap_environment")
     def test_dispatch(self, _mock_bootstrap, mock_run_context, mock_run_partial):
-        from codeboarding_cli.commands.partial_analysis import run_from_args as partial_run
-
         mock_run_context.resolve.return_value = MagicMock(run_id="r", log_path="l")
 
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -600,8 +599,6 @@ class TestPartialCliLocal(unittest.TestCase):
     @patch("codeboarding_workflows.orchestration.RunContext")
     @patch("codeboarding_cli.commands.partial_analysis.bootstrap_environment")
     def test_custom_output_dir_initializes_repo_ignore_file(self, _mock_bootstrap, mock_run_context, _mock_run_partial):
-        from codeboarding_cli.commands.partial_analysis import run_from_args as partial_run
-
         mock_run_context.resolve.return_value = MagicMock(run_id="r", log_path="l")
 
         with tempfile.TemporaryDirectory() as temp_dir:
