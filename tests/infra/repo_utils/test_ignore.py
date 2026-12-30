@@ -5,7 +5,8 @@ import unittest
 import shutil
 from pathlib import Path
 
-from infra.repo_utils.ignore import RepoIgnoreManager
+from infra.constants import CODEBOARDINGIGNORE_FILENAME
+from infra.repo_utils.ignore import RepoIgnoreManager, initialize_codeboardingignore
 from infra.utils import CODEBOARDING_DIR_NAME
 
 
@@ -234,6 +235,36 @@ class TestCheckedIgnorePaths(unittest.TestCase):
 
         self.assertTrue(manager.should_ignore(Path("src/app.py")))
         self.assertTrue(manager.should_ignore(self.repo_path / "src" / "app.py"))
+
+
+class TestInitializeCodeboardingignore(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp()
+        self.repo_path = Path(self.temp_dir)
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    def test_creates_under_codeboarding_dir_and_is_loaded_by_manager(self):
+        initialize_codeboardingignore(self.repo_path)
+
+        ignore_file = self.repo_path / CODEBOARDING_DIR_NAME / CODEBOARDINGIGNORE_FILENAME
+        self.assertTrue(ignore_file.is_file())
+        self.assertFalse((self.repo_path / CODEBOARDINGIGNORE_FILENAME).exists())
+
+        ignore_file.write_text("custom_excluded/\n", encoding="utf-8")
+        manager = RepoIgnoreManager(self.repo_path)
+        self.assertTrue(manager.should_ignore(Path("custom_excluded/app.py")))
+
+    def test_does_not_overwrite_existing_file(self):
+        ignore_dir = self.repo_path / CODEBOARDING_DIR_NAME
+        ignore_dir.mkdir(parents=True)
+        ignore_file = ignore_dir / CODEBOARDINGIGNORE_FILENAME
+        ignore_file.write_text("keep_me/\n", encoding="utf-8")
+
+        initialize_codeboardingignore(self.repo_path)
+
+        self.assertEqual("keep_me/\n", ignore_file.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

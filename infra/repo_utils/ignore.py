@@ -217,7 +217,7 @@ class RepoIgnoreManager:
             with codeboardingignore_path.open("r", encoding="utf-8") as f:
                 return f.readlines()
         except FileNotFoundError:
-            pass
+            logger.debug(f"No .codeboardingignore found at {codeboardingignore_path}; using default ignore patterns")
         except OSError as e:
             logger.warning(f"Failed to read .codeboardingignore at {codeboardingignore_path}: {e}")
 
@@ -331,16 +331,18 @@ class RepoIgnoreManager:
             return "other"
 
 
-def initialize_codeboardingignore(output_dir: Path) -> None:
-    """Initialize .codeboardingignore file in the .codeboarding directory if it doesn't exist.
+def initialize_codeboardingignore(repo_root: Path) -> None:
+    """Initialize .codeboardingignore under the repository's .codeboarding directory if it doesn't exist.
 
     Args:
-        output_dir: Path to the .codeboarding directory
+        repo_root: Path to the repository root directory
     """
-    codeboardingignore_path = output_dir / CODEBOARDINGIGNORE_FILENAME
+    codeboarding_dir = repo_root / CODEBOARDING_DIR_NAME
+    codeboardingignore_path = codeboarding_dir / CODEBOARDINGIGNORE_FILENAME
 
     if not codeboardingignore_path.exists():
         try:
+            codeboarding_dir.mkdir(parents=True, exist_ok=True)
             codeboardingignore_path.write_text(CODEBOARDINGIGNORE_TEMPLATE, encoding="utf-8")
             logger.debug(f"Created .codeboardingignore file at {codeboardingignore_path}")
         except Exception as e:
